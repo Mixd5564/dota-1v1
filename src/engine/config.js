@@ -1,5 +1,10 @@
 export const GLYPH = { buildingDuration: 7, creepDuration: 3, maxCharges: 2, initialCharges: 1, rechargeTime: 360 };
-export const GAME_VERSION = '3.2.0';
+export const GAME_VERSION = '3.3.0';
+export const FEAST = {
+  name: 'Feast of Souls', mana: 75, souls: 5, cooldown: 16, duration: 8,
+  attackSpeed: [40, 50, 60, 70], castSpeed: .20, bonusSouls: 1,
+  description: 'Ускоряет атаки и заклинания. Добивания и убийства дают дополнительную душу.',
+};
 export const PREMATCH_DURATION = 90;
 export const NECROMASTERY = {
   limit: 20,

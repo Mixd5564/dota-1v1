@@ -1,5 +1,6 @@
 import { BLINK_COOLDOWN, isItemEnabled, isWtfMode, LEVEL_THRESHOLDS, MOVE_MARKER_DURATION, PASSIVE_GOLD_PER_SECOND, WORLD } from './config.js';
-import { learnAbility, prepareCast } from './abilities.js';
+import { activateFeast, learnAbility, prepareCast } from './abilities.js';
+import { syncAttackCooldown } from './attributes.js';
 import { createBot } from './bot.js';
 import { checkMatchResult, createGameState } from './gameState.js';
 import { respawnHero, updateCombat } from './combat.js';
@@ -16,7 +17,7 @@ import { getNextAffordableQuickbuyItem, getQuickbuyComponents, isQuickbuyStepRea
 import { findRuneAt, pickupRune, spawnPowerRune, updateRunes } from './runes.js';
 import { queueSound } from './soundEvents.js';
 import { updateSellTimers } from './sellback.js';
-import { getSoulLimit, learnTalent } from './talents.js';
+import { getSoulLimit, learnTalent, nextTalentTier } from './talents.js';
 import { canDeny, isEnemy, setAttackTarget } from './targeting.js';
 import { dropTowerAggro } from './towers.js';
 import { canPlantTree, findTreeApproachPath, updateTrees } from './trees.js';
@@ -105,10 +106,14 @@ export function createEngine({ random = Math.random, botEnabled = true, mode, bo
     const unit = getHero(heroId);
     const cast = prepareCast(unit, slot, unit && isWtfMode(state, unit));
     if (!cast) {
-      if (unit?.alive && (state.mode === 'multiplayer' || unit.team === 'radiant') && !unit.casting && ['Q', 'W', 'E', 'R'].includes(slot)) {
+      if (unit?.alive && (state.mode === 'multiplayer' || unit.team === 'radiant') && !unit.casting && ['Q', 'W', 'E', 'D', 'R'].includes(slot)) {
         queueSound(state, 'error', unit);
       }
       return false;
+    }
+    if (slot === 'D') {
+      activateFeast(state, unit, cast);
+      return true;
     }
     halt(unit);
     unit.casting = cast;
@@ -472,7 +477,7 @@ export function createEngine({ random = Math.random, botEnabled = true, mode, bo
     sandboxAddGold: sandboxAction((amount = 1000) => {
       if (Number.isFinite(amount) && amount > 0) state.hero.gold += amount;
     }),
-    sandboxMaxSouls: sandboxAction(() => { state.hero.souls = getSoulLimit(state.hero); }),
+    sandboxMaxSouls: sandboxAction(() => { state.hero.souls = getSoulLimit(); }),
     sandboxSkipPrematch: sandboxAction(skipSandboxPrematch),
     sandboxToggleDayNight: sandboxAction(() => toggleDayNight(state.dayNight, state.matchTime)),
     sandboxRefresh: sandboxAction(() => {
@@ -532,7 +537,16 @@ export function createEngine({ random = Math.random, botEnabled = true, mode, bo
     sellItem: sell,
     moveItem: (heroId, from, to) => moveItem(state, getHero(heroId), from, to),
     useItem: (heroId, slotIndex) => useItem(state, getHero(heroId), slotIndex),
-    learnTalent: (heroId, level, side) => learnTalent(getHero(heroId), level, side),
+    learnTalent(heroId, level, side) {
+      const hero = getHero(heroId);
+      if (!learnTalent(hero, level, side)) return false;
+      if (hero.modifiers.feast) syncAttackCooldown(hero);
+      return true;
+    },
+    learnNextTalent(heroId, side) {
+      const hero = getHero(heroId);
+      return commands.learnTalent(heroId, nextTalentTier(hero, side), side);
+    },
     consumeSoundEvents() {
       const events = state.soundEvents;
       state.soundEvents = [];
@@ -541,6 +555,7 @@ export function createEngine({ random = Math.random, botEnabled = true, mode, bo
     levelUpAbility(heroId, abilityKey) {
       const hero = getHero(heroId);
       const learned = learnAbility(hero, abilityKey);
+      if (learned && abilityKey === 'feast' && hero.modifiers.feast) syncAttackCooldown(hero);
       if (!learned && hero && (state.mode === 'multiplayer' || hero.team === 'radiant') && Object.hasOwn(hero.abilities, abilityKey)) queueSound(state, 'error', hero);
       return learned;
     },

@@ -147,8 +147,8 @@ export function createBot(engine) {
 
   function levelAbilities() {
     while (hero.skillPoints > 0) {
-      const choices = hard ? ['left', 'left', 'right', 'left'] : easy ? ['right', 'right', 'left', 'right']
-        : ['right', 'left', 'left', 'right'];
+      const choices = hard ? ['right', 'left', 'right', 'left'] : easy ? ['left', 'right', 'left', 'right']
+        : ['left', 'left', 'right', 'right'];
       if (TALENT_TIERS.some(({ level }, index) => {
         const preferred = choices[index];
         return engine.learnTalent(hero.id, level, preferred)
@@ -156,6 +156,7 @@ export function createBot(engine) {
       })) continue;
       if (engine.levelUpAbility(hero.id, 'raze')) continue;
       if (engine.levelUpAbility(hero.id, 'requiem')) continue;
+      if (engine.levelUpAbility(hero.id, 'feast')) continue;
       if (!engine.levelUpAbility(hero.id, 'presence')) break;
     }
   }
@@ -178,6 +179,10 @@ export function createBot(engine) {
         || magicDamage(rival, estimateRequiemDamage(hero, rival, requiem)) >= rival.hp)
       && engine.castAbility(hero.id, 'R')) return true;
 
+    if (!retreatOnly && !hero.modifiers.feast && hero.mana >= 150
+      && (distance <= hero.attackRange + 100 || enemies.filter((creep) => inRange(hero, creep)).length >= 2)) {
+      if (prepareCast(hero, 'D')) engine.castAbility(hero.id, 'D');
+    }
     const razes = RAZE_BANDS.map(([slot, min, max]) => ({ slot, min, max, cast: prepareCast(hero, slot) }))
       .filter(({ cast }) => cast);
     const heroRaze = rivalVisible && state.matchTime >= nextHeroRazeAt

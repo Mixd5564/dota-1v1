@@ -94,6 +94,7 @@ function replica(send) {
     'castAbility',
     'levelUpAbility',
     'learnTalent',
+    'learnNextTalent',
     'moveItem',
     'sellItem',
     'issueFaceCommand',

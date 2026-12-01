@@ -380,9 +380,10 @@ test('HUD exposes the original hero, skill costs, scoreboard and timed debuffs',
   const hud = createHUD(root, engine);
   assert.deepEqual(Object.keys(UI_LABELS), ['heroName', 'innate', 'razeQ', 'razeW', 'razeE', 'auraD', 'ultR']);
   for (const name of Object.values(UI_LABELS)) assert.ok(root.innerHTML.includes(escapeLabel(name)));
-  for (const key of ['razeQ', 'razeW', 'razeE', 'auraD', 'ultR']) {
+  for (const key of ['razeQ', 'razeW', 'razeE', 'ultR']) {
     assert.ok(SETTINGS_MARKUP.includes(escapeLabel(UI_LABELS[key])));
   }
+  assert.ok(SETTINGS_MARKUP.includes('Feast of Souls'));
   assert.equal(escapeLabel('A & <B> "C"'), 'A &amp; &lt;B&gt; &quot;C&quot;');
   const { hero, score } = engine.state;
   score.radiant = 1;
@@ -400,6 +401,39 @@ test('HUD exposes the original hero, skill costs, scoreboard and timed debuffs',
   assert.equal(field('time-razeStack'), '×2');
   assert.match(field('effect-remaining-razeStack'), /3\.5/);
   assert.equal(root.querySelector('[data-effect="razeStack"]').style['--effect-progress'], '50%');
+});
+
+test('open talent tree takes contextual binds before inventory and displays the current key', () => {
+  const game = createEngine({ mode: 'sandbox', botEnabled: false });
+  const root = new MockElement(), surface = new MockElement(), events = new EventTarget();
+  const hud = createHUD(root, game);
+  createInputHandler(surface, game, new Camera(), hud, { events });
+  const { hero } = game.state;
+  hero.level = 15;
+  hero.skillPoints = 2;
+  hero.mana = 25;
+  assert.ok(game.buyItem(hero.id, 'enchanted_mango'));
+  assert.ok(game.buyItem(hero.id, 'enchanted_mango'));
+  assert.ok(game.buyItem(hero.id, 'salve'));
+  hud.settings.setBind('item0', 'Digit1');
+  const press = (code) => events.dispatchEvent(Object.assign(new Event('keydown', { cancelable: true }), { code }));
+  root.querySelector('.talent-medallion').dispatchEvent(new Event('click'));
+  assert.equal(root.querySelector('[data-talent="10-left"]').querySelector('kbd').textContent, '[1]');
+  assert.equal(root.querySelector('[data-talent="10-right"]').querySelector('kbd').textContent, '[2]');
+  press('Digit1');
+  assert.ok(hero.talents.feastAttackSpeed);
+  assert.equal(hero.inventory[0].charges, 2);
+  hud.settings.setBind('talentRight', 'Digit2');
+  press('Digit2');
+  assert.ok(hero.talents.presenceBuildings);
+  assert.equal(hero.inventory[1].charges, 1);
+  press('Digit2');
+  assert.equal(hero.inventory[1].charges, 1);
+  hud.closeTalents();
+  press('Digit1');
+  assert.equal(hero.inventory[0].charges, 1);
+  press('Digit2');
+  assert.equal(hero.inventory[1], null);
 });
 
 test('the innate tooltip uses the protected label, original icon and configured scaling', () => {
@@ -428,11 +462,12 @@ test('the innate tooltip uses the protected label, original icon and configured 
       assert.equal(field(`soul-stage-${stage}`).classes.get('current'), stage === level);
     }
   }
-  hero.talents.soulLimit = true;
-  const increasedLimit = NECROMASTERY.limit + TALENT_VALUES.soulLimit;
+  const before = soulDamagePerSoul(hero);
+  hero.talents.soulDamage = true;
   hud.draw(hero);
-  assert.equal(field('souls').textContent, `${hero.souls}/${increasedLimit}`);
-  assert.equal(field('soul-limit').textContent, increasedLimit);
+  assert.equal(field('souls').textContent, hero.souls);
+  assert.equal(field('soul-limit').textContent, NECROMASTERY.limit);
+  assert.equal(field('soul-unit-damage').textContent, `+${before + TALENT_VALUES.soulDamage}`);
 });
 
 test('the portrait countdown updates separately from the level badge and clears on respawn', () => {
@@ -519,7 +554,7 @@ test('version belongs to Debug, matches the package, and respects its visibility
   const root = new MockElement();
   const hud = createHUD(root, engine);
   const version = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')).version;
-  assert.equal(GAME_VERSION, '3.2.0');
+  assert.equal(GAME_VERSION, '3.3.0');
   assert.equal(GAME_VERSION, version);
   assert.doesNotMatch(root.innerHTML, /class="game-version"/);
   assert.ok(root.innerHTML.match(/<dl class="debug-panel"[\s\S]*?<\/dl>/)[0].includes(`<dt>VER</dt><dd data-field="debug-version">v${GAME_VERSION}</dd>`));

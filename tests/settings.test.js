@@ -274,3 +274,15 @@ test('Alt right-click uses directional move for the initial order and the repeat
   dispatch(canvas, 'mousedown', { button: 2, altKey: true, clientX: 500, clientY: 360 });
   assert.equal(hero.directionalMove, false);
 });
+test('contextual talent binds survive reload without clearing an inventory bind and reset to 1 / 2', () => {
+  const entries = new Map();
+  const storage = { getItem: (key) => entries.get(key), setItem: (key, value) => entries.set(key, value) };
+  const settings = createSettingsStore(storage);
+  assert.equal(settings.setBind('talentLeft', 'Digit3'), null);
+  const copy = createSettingsStore(storage);
+  assert.equal(copy.getSettings().binds.talentLeft, 'Digit3');
+  assert.equal(copy.getSettings().binds.item2, 'Digit3');
+  copy.resetBinds();
+  assert.equal(copy.getSettings().binds.talentLeft, 'Digit1');
+  assert.equal(copy.getSettings().binds.talentRight, 'Digit2');
+});

@@ -46,12 +46,12 @@ test('all four tiers open on schedule and the level 30 pool covers all spells an
     grantXp(state, hero, LEVEL_THRESHOLDS[extraLevel - 1] - hero.xp);
     choose(game, hero, level, 'right');
   }
-  for (const [ability, ranks] of [['raze', 4], ['presence', 4], ['requiem', 3]]) {
+  for (const [ability, ranks] of [['raze', 4], ['feast', 4], ['presence', 4], ['requiem', 3]]) {
     for (let rank = 0; rank < ranks; rank++) assert.ok(game.levelUpAbility(hero.id, ability));
   }
   assert.equal(hero.level, 30);
   assert.equal(Object.keys(hero.talents).length, 8);
-  assert.equal(hero.skillPoints, 11);
+  assert.equal(hero.skillPoints, 7);
   game.resetMatch();
   assert.deepEqual(state.hero.talents, {});
 });
@@ -61,7 +61,7 @@ test(`${UI_LABELS.razeQ} gains 30 extra damage per existing stack`, () => {
   hero.level = 10;
   hero.skillPoints = 2;
   assert.ok(game.levelUpAbility(hero.id, 'raze'));
-  choose(game, hero, 10, 'left');
+  choose(game, hero, 10, 'right');
   game.sandboxToggleWtf();
   assert.ok(game.castAbility(hero.id, 'Q'));
   game.update(.55);
@@ -71,44 +71,68 @@ test(`${UI_LABELS.razeQ} gains 30 extra damage per existing stack`, () => {
   near(rival.hp, 600 - (90 + 90 + 80) * .734);
 });
 
-test('attack speed talent combines additively with Agility Treads and persists when unequipped', () => {
+test('level 15 left adds 120 base damage to every Shadowraze and to actual hits', () => {
+  const { game, hero, rival } = setup();
+  hero.level = 15;
+  hero.skillPoints = 2;
+  assert.ok(game.levelUpAbility(hero.id, 'raze'));
+  choose(game, hero, 15, 'left');
+  for (const slot of ['Q', 'W', 'E']) assert.equal(getAbilityStats(hero, slot).damage, 210);
+  assert.ok(game.castAbility(hero.id, 'Q'));
+  game.update(.55);
+  near(rival.maxHp - rival.hp, 210 * .734);
+});
+
+test('Feast speed talent applies only while active and adds to Agility Treads', () => {
   const { game, hero } = setup();
   hero.level = 10;
-  choose(game, hero, 10, 'right');
-  near(hero.attackCooldown, 180 / 177);
+  hero.skillPoints = 2;
+  choose(game, hero, 10, 'left');
+  assert.ok(game.levelUpAbility(hero.id, 'feast'));
   game.sandboxAddGold(2000);
   assert.ok(game.buyItem(hero.id, 'power_treads'));
   game.useItem(hero.id, 0);
   game.useItem(hero.id, 0);
-  near(hero.attackCooldown, 180 / 212);
+  assert.equal(getAbilityStats(hero, 'D').attackSpeed, 70);
+  hero.souls = 5;
+  assert.ok(game.castAbility(hero.id, 'D'));
+  near(hero.attackCooldown, 180 / 252);
   game.sellItem(hero.id, 0);
-  near(hero.attackCooldown, 180 / 177);
+  near(hero.attackCooldown, 180 / 217);
+  game.update(8);
+  near(hero.attackCooldown, 180 / 147);
 });
 
-test(`${UI_LABELS.auraD} reduces armor by an additional 1.5`, () => {
+test(`${UI_LABELS.auraD} talent extends the aura to T1 and amplifies physical damage`, () => {
   const { game, state, hero, rival } = setup();
   hero.level = 15;
   hero.skillPoints = 2;
   game.levelUpAbility(hero.id, 'presence');
+  const tower = state.entities.direT1;
+  Object.assign(tower, { x: hero.x + 450, y: hero.y });
   assert.equal(getArmorReduction(state, rival), 4);
-  choose(game, hero, 15, 'left');
-  assert.equal(getArmorReduction(state, rival), 5.5);
-  assert.equal(getAbilityStats(hero, 'D').armorReduction, 5.5);
+  assert.equal(getArmorReduction(state, tower), 0);
+  const before = physicalDamage(state, tower, 100);
+  choose(game, hero, 15, 'right');
+  assert.equal(getArmorReduction(state, rival), 4);
+  assert.equal(getArmorReduction(state, tower), 4);
+  assert.ok(physicalDamage(state, tower, 100) > before);
+  assert.equal(getAbilityStats(hero, 'P').affectsBuildings, true);
 });
 
-test(`${UI_LABELS.innate} awards two additional souls for kills and supports a 25-soul cap`, () => {
+test(`${UI_LABELS.innate} talent grants two damage per soul without changing the cap`, () => {
   const { game, state, hero, rival } = setup();
   hero.level = 20;
   hero.skillPoints = 2;
-  choose(game, hero, 15, 'right');
-  choose(game, hero, 20, 'left');
+  choose(game, hero, 20, 'right');
   rival.hp = 1;
   state.projectiles.push({ x: rival.x, y: rival.y, speed: 800, damage: 52, attackerId: hero.id, targetId: rival.id });
   game.update(1 / 120);
-  assert.equal(hero.souls, 5);
-  assert.equal(getSoulLimit(hero), 25);
+  assert.equal(hero.souls, 3);
+  assert.equal(soulDamage(hero), 18);
+  assert.equal(getSoulLimit(), 20);
   gainSouls(hero, 30);
-  assert.equal(hero.souls, 25);
+  assert.equal(hero.souls, 20);
 });
 
 for (const talented of [false, true]) {
@@ -118,7 +142,7 @@ for (const talented of [false, true]) {
       hero.level = 20;
       hero.skillPoints = 2;
       game.levelUpAbility(hero.id, 'requiem');
-      if (talented) choose(game, hero, 20, 'right');
+      if (talented) choose(game, hero, 20, 'left');
       hero.souls = waves;
       rival.x = hero.x + 1;
       rival.mana = 280;
@@ -126,7 +150,7 @@ for (const talented of [false, true]) {
       assert.ok(game.castAbility(hero.id, 'R'));
       game.update(1.67);
       game.update(1 / 120);
-      near(rival.modifiers.fear.remaining, waves === 1 ? (talented ? .9 : .7) : (talented ? 2.75 : 2.15));
+      near(rival.modifiers.fear.remaining, waves === 1 ? (talented ? .9 : .7) : (talented ? 2.15 * .9 / .7 : 2.15));
       const x = rival.x;
       assert.equal(game.castAbility(rival.id, 'Q'), false);
       assert.equal(game.issueTpToFountain(rival.id), false);
@@ -166,18 +190,23 @@ test(`${UI_LABELS.razeQ} deals full physical attack damage to heroes and creeps 
   near(hero.cooldownRemaining, .95);
 });
 
-test('cast point talent shortens the actual windup of all four active spells by 30%', () => {
+test('Feast cast-speed talent yields 50% cast speed during Feast for all Razes and Requiem', () => {
   for (const slot of ['Q', 'W', 'E', 'R']) {
     const { game, hero } = setup();
     hero.level = 25;
-    hero.skillPoints = 3;
+    hero.skillPoints = 4;
     game.levelUpAbility(hero.id, 'raze');
     game.levelUpAbility(hero.id, 'requiem');
+    game.levelUpAbility(hero.id, 'feast');
     const before = getAbilityStats(hero, slot).castPoint;
     choose(game, hero, 25, 'right');
+    near(getAbilityStats(hero, slot).castPoint, before);
+    hero.mana = hero.maxMana = 400;
+    hero.souls = 10;
+    assert.ok(game.castAbility(hero.id, 'D'));
     assert.ok(game.castAbility(hero.id, slot));
-    near(hero.casting.castPoint, before * .7);
-    game.update(before * .7 - .01);
+    near(hero.casting.castPoint, before / 1.5);
+    game.update(before / 1.5 - .01);
     assert.ok(hero.casting);
     game.update(.01);
     assert.equal(hero.casting, null);

@@ -1,8 +1,8 @@
 import {
-  ABILITY_KEYS, ABILITY_SLOTS, canLevelUpAbility,
+  ABILITY_KEYS, ABILITY_SLOTS, canLevelUpAbility, describeFeast,
   getAbilityStats, nextAbilityLevelRequirement, soulDamage, soulDamagePerSoul,
 } from '../engine/abilities.js';
-import { BACKPACK_ACTIVATION_DELAY, BACKPACK_SIZE, FOUNTAIN_REJUVENATION, GLYPH, GAME_VERSION,
+import { BACKPACK_ACTIVATION_DELAY, BACKPACK_SIZE, FEAST, FOUNTAIN_REJUVENATION, GLYPH, GAME_VERSION,
   HASTE_MOVE_SPEED, INVENTORY_SIZE, isWtfMode, NECROMASTERY } from '../engine/config.js';
 import { GLYPH_DURATION, GLYPH_COOLDOWN, canActivateGlyph, glyphCooldown } from '../engine/glyph.js';
 import { getAttackSpeed, getAttribute, getMagicResistanceBreakdown } from '../engine/attributes.js';
@@ -12,7 +12,7 @@ import { distanceBetween } from '../engine/movement.js';
 import { getLevelProgress } from '../engine/progression.js';
 import { RUNES, getNextRuneInfo } from '../engine/runes.js';
 import { canCastTp, TP_COOLDOWN, TP_MANA } from '../engine/tp.js';
-import { getHeroSoulGain, getSoulLimit } from '../engine/talents.js';
+import { getSoulLimit, getTalentBonus } from '../engine/talents.js';
 import { getInspectableUnit } from '../engine/vision.js';
 import { createShop, itemStatsText, shopMarkup } from './shop.js';
 import { createSettingsStore, formatBindLabel } from '../settings/settingsStore.js';
@@ -27,6 +27,7 @@ import { createTalentPanel, TALENT_MARKUP } from './talentPanel.js';
 
 const DEBUG_INTERVAL_MS = 100;
 const SOUL_STAGES = NECROMASTERY.damageLevels.map((level) => ({ level, damage: soulDamagePerSoul({ level }) }));
+const abilityName = (slot) => slot === 'D' ? FEAST.name : ABILITY_LABELS[slot === 'P' ? 'D' : slot];
 const UNIT_LABELS = { tower: 'Башня T1', courier: 'Курьер', melee: 'Крип ближнего боя', ranged: 'Крип дальнего боя' };
 
 function courierStatus(courier, hero) {
@@ -70,6 +71,7 @@ const EFFECTS = {
   razeStack: [ABILITY_LABELS.Q, 'Q', 7, 'Замедляет и усиливает следующие попадания разлома.', true],
   fear: ['Страх', 'fear', null, `Герой бежит от точки применения ${UI_LABELS.ultR}.`, true],
   requiemSlow: [ABILITY_LABELS.R, 'R', 2.5, 'Скорость передвижения снижена на 25%.', true],
+  feast: [FEAST.name, 'feast', FEAST.duration, FEAST.description],
   cyclone: ['Cyclone', 'cyclone', 2.5, 'Герой поднят в воздух и неуязвим.', true],
   blood_grenade: ['Blood Grenade', 'blood_grenade', 5, '15 маг. урона в секунду и −15% скорости передвижения.', true],
   presence: [ABILITY_LABELS.D, 'D', null, 'Броня снижена, пока герой в зоне вражеской ауры.', true],
@@ -126,11 +128,12 @@ function drawCooldown(target, timer, remaining, duration) {
 }
 
 function describe(slot, stats) {
-  if (slot === 'D') {
+  if (slot === 'D') return describeFeast(stats);
+  if (slot === 'P') {
     const reduction = stats.rank ? `−${stats.armorReduction} брони` : '0 брони · не изучена';
-    return `Вражеские герои и крипы в радиусе ${stats.radius} px\nСнижение: ${reduction}`;
+    return `Вражеские герои и крипы${stats.affectsBuildings ? ', включая вражеские постройки' : ''} в радиусе ${stats.radius} px\nСнижение: ${reduction}`;
   }
-  if (slot === 'R') return `${stats.damage} урона и ${stats.fearDuration.toFixed(1)} с страха за волну (до ${stats.fearCap} с). Число волн зависит от запаса душ.`;
+  if (slot === 'R') return `${stats.damage} урона и ${stats.fearDuration.toFixed(1)} с страха за волну (до ${stats.fearCap.toFixed(2)} с). Число волн зависит от запаса душ.`;
   return `${stats.damage} урона и +${stats.stackDamage} за каждый стак.\nДальность ${stats.distance} px · радиус ${stats.radius} px`;
 }
 
@@ -283,22 +286,22 @@ export function createHUD(root, engine, onRematch = () => {}, {
             </div>
           </div>
           ${ABILITY_SLOTS.map((slot) => {
-            const name = escapeLabel(ABILITY_LABELS[slot]);
-            return `
+            const name = escapeLabel(abilityName(slot));
+            return `${slot === 'D' ? '<div class="ability-pair">' : ''}
               <div class="ability" data-slot="${slot}">
                 <button type="button" class="ability-upgrade" aria-label="Прокачать: ${name}" hidden>+</button>
                 <button type="button" class="ability-icon" aria-label="${name}, ${slot}" aria-describedby="ability-tip-${slot}">
-                  ${iconMarkup(slot)}
-                  <kbd class="ability-hotkey" data-field="bind-ability${slot}"></kbd>
-                  <span class="cooldown"></span>${slot !== 'D' ? '<small class="mana-cost"></small>' : ''}
+                  ${iconMarkup(slot === 'D' ? 'feast' : slot === 'P' ? 'D' : slot)}
+                  ${slot === 'P' ? '' : `<kbd class="ability-hotkey" data-field="bind-ability${slot}"></kbd>`}
+                  <span class="cooldown"></span>${slot !== 'P' ? '<small class="mana-cost"></small>' : ''}
                 </button>
                 <div class="ability-rank" aria-hidden="true"></div>
                 <div class="ability-tooltip" id="ability-tip-${slot}" role="tooltip">
-                  <strong>${name}</strong><small>${slot === 'D' ? 'Пассивная' : 'Активная'}</small>
-                  <div class="tooltip-costs" ${slot === 'D' ? 'hidden' : ''}><b data-field="mana-tip-${slot}"></b><b data-field="cooldown-tip-${slot}"></b></div>
+                  <strong>${name}</strong><small>${slot === 'P' ? 'Пассивная' : 'Активная'}</small>
+                  <div class="tooltip-costs" ${slot === 'P' ? 'hidden' : ''}><b data-field="mana-tip-${slot}"></b><b data-field="cooldown-tip-${slot}"></b></div>
                   <span></span>
                 </div>
-              </div>`;
+              </div>${slot === 'P' ? '</div>' : ''}`;
           }).join('')}
         </div>
         <div class="resource health" role="meter" aria-label="Здоровье"><i></i><span></span><small data-field="hp-regen"></small></div>
@@ -400,7 +403,7 @@ export function createHUD(root, engine, onRematch = () => {}, {
   const economyDock = root.querySelector('.economy-dock');
   const sandboxPanel = createSandboxPanel(root, engine, onRematch);
   let inspectedId = null, inspectedForHero = null;
-  const talentPanel = createTalentPanel(root, engine, () => Boolean(inspectedUnit()));
+  const talentPanel = createTalentPanel(root, engine, () => Boolean(inspectedUnit()), settings);
   function inspect(id) {
     const next = getInspectableUnit(engine.state, id);
     if (inspectedId === (next?.id ?? null) && inspectedForHero === engine.state.hero) return;
@@ -597,11 +600,11 @@ export function createHUD(root, engine, onRematch = () => {}, {
     const upgrade = wrapper.querySelector('.ability-upgrade');
     trackRangeHover(icon, { ability: slot });
     upgrade.addEventListener('click', () => { if (!inspectedUnit()) engine.levelUpAbility(engine.state.hero.id, ABILITY_KEYS[slot]); });
-    if (slot !== 'D') icon.addEventListener('click', () => { if (!inspectedUnit()) engine.castAbility(engine.state.hero.id, slot); });
+    if (slot !== 'P') icon.addEventListener('click', () => { if (!inspectedUnit()) engine.castAbility(engine.state.hero.id, slot); });
     return {
       slot, wrapper, icon, upgrade, timer: wrapper.querySelector('.cooldown'),
       rank: wrapper.querySelector('.ability-rank'),
-      manaCost: slot === 'D' ? null : wrapper.querySelector('.mana-cost'),
+      manaCost: slot === 'P' ? null : wrapper.querySelector('.mana-cost'),
       tooltip: wrapper.querySelector('.ability-tooltip span'),
     };
   });
@@ -627,9 +630,10 @@ export function createHUD(root, engine, onRematch = () => {}, {
 
   function renderBindings({ binds, soundEnabled }) {
     for (const { slot, icon } of slots) {
+      if (slot === 'P') continue;
       const key = formatBindLabel(binds[`ability${slot}`]);
       fields[`bind-ability${slot}`].textContent = key;
-      icon.setAttribute('aria-label', `${ABILITY_LABELS[slot]}, ${key}`);
+      icon.setAttribute('aria-label', `${abilityName(slot)}, ${key}`);
     }
     inventory.forEach((_, index) => {
       fields[`bind-item${index}`].textContent = formatBindLabel(binds[`item${index}`]);
@@ -659,6 +663,8 @@ export function createHUD(root, engine, onRematch = () => {}, {
     toggleQuickPause,
     inspect,
     closeTalents: talentPanel.close,
+    learnNextTalent: talentPanel.learnNext,
+    get talentsOpen() { return talentPanel.open; },
     get inspectedUnit() { return inspectedUnit(); },
     get inspectedUnitId() { return inspectedUnit()?.id ?? null; },
     get rangeHover() { return inspectedUnit() ? null : rangeHover; },
@@ -740,21 +746,23 @@ export function createHUD(root, engine, onRematch = () => {}, {
       const bonus = isHero ? soulDamage(hero) : 0;
       fields.damage.textContent = Number.isFinite(unit.attackDamage)
         ? Number((getAttackDamage(unit) + bonus).toFixed(1)) : '—';
-      const soulLimit = getSoulLimit(hero);
+      const soulLimit = getSoulLimit();
       const soulTotal = `${hero.souls} / ${soulLimit}`;
       fields.souls.textContent = soulLimit === NECROMASTERY.limit ? hero.souls : `${hero.souls}/${soulLimit}`;
       fields.souls.title = soulTotal;
       fields['soul-total'].textContent = soulTotal;
       fields['soul-limit'].textContent = soulLimit;
-      fields['soul-gain'].textContent = `${NECROMASTERY.creepSouls} / ${getHeroSoulGain(hero)}`;
+      const extraSouls = hero.modifiers.feast ? FEAST.bonusSouls : 0;
+      fields['soul-gain'].textContent = `${NECROMASTERY.creepSouls + extraSouls} / ${NECROMASTERY.heroSouls + extraSouls}`;
       fields['soul-damage-bonus'].textContent = `+${bonus}`;
       const perSoul = soulDamagePerSoul(hero);
       if (shownSoulDamage !== perSoul) {
         shownSoulDamage = perSoul;
         fields['soul-unit-damage'].textContent = `+${perSoul}`;
+        const base = perSoul - getTalentBonus(hero, 'soulDamage');
         for (const { marker, damage } of soulStages) {
-          marker.classList.toggle('current', damage === perSoul);
-          marker.setAttribute('aria-current', String(damage === perSoul));
+          marker.classList.toggle('current', damage === base);
+          marker.setAttribute('aria-current', String(damage === base));
         }
       }
       const armor = getEffectiveArmor(engine.state, unit);
@@ -800,7 +808,7 @@ export function createHUD(root, engine, onRematch = () => {}, {
           ? `${Math.min(100, 100 * remaining / maxDuration)}%` : '100%');
         fields[`time-${id}`].textContent = id === 'presence' ? `−${reduction}`
           : effect?.stacks > 0 ? `×${effect.stacks}` : Number.isFinite(remaining)
-            ? `${id === 'cyclone' ? remaining.toFixed(1) : Math.ceil(remaining)}с` : '';
+            ? `${id === 'cyclone' || id === 'feast' ? remaining.toFixed(1) : Math.ceil(remaining)}с` : '';
         fields[`effect-remaining-${id}`].textContent = Number.isFinite(remaining)
           ? `Осталось ${remaining.toFixed(1)} с` : '';
       }
@@ -893,11 +901,13 @@ export function createHUD(root, engine, onRematch = () => {}, {
         const stats = getAbilityStats(hero, slot);
         const cooldown = hero.abilityCooldowns[slot] ?? 0;
         const lowMana = !wtf && stats.rank > 0 && hero.mana < stats.mana;
+        const lowSouls = slot === 'D' && stats.rank > 0 && hero.souls < stats.souls;
         wrapper.classList.toggle('unlearned', stats.rank === 0);
         wrapper.classList.toggle('low-mana', lowMana);
+        wrapper.classList.toggle('low-souls', lowSouls);
         wrapper.classList.toggle('casting', hero.casting?.slot === slot);
-        icon.setAttribute('aria-disabled', String(readOnly || slot === 'D' || !hero.alive || !stats.rank || lowMana
-          || cooldown > 0 || Boolean(hero.casting || hero.tpChannel)));
+        icon.setAttribute('aria-disabled', String(readOnly || slot === 'P' || !hero.alive || !stats.rank || lowMana || lowSouls
+          || cooldown > 0 || Boolean(hero.casting || hero.tpChannel || hero.modifiers.cyclone || hero.modifiers.fear)));
         const key = ABILITY_KEYS[slot];
         upgrade.hidden = readOnly || !canLevelUpAbility(hero, key);
         drawCooldown(icon, timer, cooldown);
@@ -913,7 +923,8 @@ export function createHUD(root, engine, onRematch = () => {}, {
         }
         const requiredLevel = nextAbilityLevelRequirement(hero, key);
         const next = requiredLevel && hero.level < requiredLevel ? `\nСледующий ранг с уровня ${requiredLevel}` : '';
-        tooltip.textContent = describe(slot, stats) + next;
+        const shortage = lowSouls ? `\nНужно ${stats.souls} душ · сейчас ${hero.souls}` : '';
+        tooltip.textContent = describe(slot, stats) + next + shortage;
       }
     },
   };

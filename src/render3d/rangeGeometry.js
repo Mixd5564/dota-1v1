@@ -26,7 +26,7 @@ export function hoverRanges(hero, hover) {
   ];
 
   let radius;
-  if (ability === 'D') radius = PRESENCE.radius;
+  if (ability === 'P') radius = PRESENCE.radius;
   if (ability === 'R') radius = WAVE_RANGE + WAVE_RADIUS;
   if (item === WARD_ITEM || item === SENTRY_ITEM) radius = getWardPlacementRange(item);
   if (item === 'cyclone' || item === 'blood_grenade') radius = ITEMS[item].range;

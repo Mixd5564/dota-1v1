@@ -1,6 +1,7 @@
 import * as T from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { NECROMASTERY } from '../engine/config.js';
+export const HERO_MODEL_SCALE = .88;
 
 const shell = new T.MeshStandardMaterial({ vertexColors: true, roughness: 0.64, metalness: 0.23 });
 const flame = new T.MeshStandardMaterial({ color: 0xffc180, emissive: 0xff3d12, emissiveIntensity: 1.6, roughness: .4 });
@@ -188,8 +189,9 @@ function heroModel(root, team, design) {
     root.add(shoulder);
     shoulder.add(wrist);
     mesh(shoulder, upper);
-    mesh(wrist, claw);
-    return { side, shoulder, wrist };
+    const talons = mesh(wrist, claw, accent.clone());
+    talons.name = 'Animated talons';
+    return { side, shoulder, wrist, talons };
   });
   const motes = new T.Points(design.embers, new T.ShaderMaterial({
     transparent: true, depthWrite: false, blending: T.AdditiveBlending,
@@ -246,8 +248,10 @@ export function createActorModel(type, team) {
   templates ??= { hero: buildHero(), radiant: buildCourier(false), dire: buildCourier(true) };
   const root = new T.Group();
   root.name = type === 'hero' ? 'Ember Revenant' : team === 'radiant' ? 'Radiant pack donkey' : 'Dire ash courier';
-  if (type === 'hero') heroModel(root, team, templates.hero);
-  else courierModel(root, templates[team]);
+  if (type === 'hero') {
+    heroModel(root, team, templates.hero);
+    root.scale.setScalar(HERO_MODEL_SCALE);
+  } else courierModel(root, templates[team]);
   return root;
 }
 
@@ -255,15 +259,17 @@ export function animateActorModel(rig, unit, time, speed, stride, attack, cast, 
   if (rig.core) {
     const souls = Math.min(1, (unit.souls ?? 0) / NECROMASTERY.limit);
     const charge = cast === 'R' ? Math.max(progress, souls) : souls;
+    const feast = Boolean(unit.modifiers?.feast);
     const pulse = .9 + .1 * Math.sin(time * (3 + charge * 4));
     rig.core.scale.setScalar((4 + charge * 3.5) * pulse);
     rig.core.rotation.y = time * (1 + charge * 2);
-    rig.core.material.emissiveIntensity = (.55 + charge * 2.7) * pulse;
-    rig.edges.material.emissiveIntensity = .13 + charge * .86 * pulse;
+    rig.core.material.emissiveIntensity = (.55 + charge * 2.7 + (feast ? 4.1 : 0)) * pulse;
+    rig.edges.material.emissiveIntensity = .13 + (charge * .86 + (feast ? 2.2 : 0)) * pulse;
     rig.robe.rotation.y = time * (1.3 + speed * 1.7);
     rig.motes.material.uniforms.clock.value = time;
     rig.motes.material.uniforms.charge.value = charge;
-    for (const { side, shoulder, wrist } of rig.arms) {
+    for (const { side, shoulder, wrist, talons } of rig.arms) {
+      talons.material.emissiveIntensity = feast ? 1.65 * pulse : .11;
       const sweep = side === 1 ? attack : attack * .42;
       const castLift = cast ? Math.sin(progress * Math.PI / (cast === 'R' ? 2 : 1.2)) : 0;
       shoulder.rotation.z = .04 - sweep * .87 + castLift * (cast === 'R' ? 1.65 : 2);

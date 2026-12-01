@@ -1,8 +1,8 @@
 import { WORLD } from '../engine/config.js';
 import { map, worldToLane, isInStairsCorridor, getElevation } from '../engine/map.js';
-export const DEFAULT_ZOOM_DISTANCE = 660;
+export const DEFAULT_ZOOM_DISTANCE = 840;
 export const MAX_ZOOM_DISTANCE = DEFAULT_ZOOM_DISTANCE;
-export const MIN_ZOOM_DISTANCE = DEFAULT_ZOOM_DISTANCE * 0.5;
+export const MIN_ZOOM_DISTANCE = 330;
 export const clampZoomDistance = (distance) =>
   Math.min(MAX_ZOOM_DISTANCE, Math.max(MIN_ZOOM_DISTANCE, distance));
 

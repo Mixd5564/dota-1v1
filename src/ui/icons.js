@@ -71,6 +71,7 @@ const PNG_FILES = {
   portrait: 'hero.png',
   innate: 'ability_innate.png',
   Q: 'ability_q.png', W: 'ability_w.png', E: 'ability_e.png', D: 'ability_d.png', R: 'ability_r.png',
+  feast: 'nevermore_frenzy.png',
   iron_branch: 'item_iron_branch.png', tango: 'item_tango.png', faerie_fire: 'item_faerie_fire.png',
   salve: 'item_salve.png', boots: 'item_boots.png', wraith_band: 'item_wraith_band.png',
   bottle_3: 'item_bottle_3.png', bottle_2: 'item_bottle_2.png',

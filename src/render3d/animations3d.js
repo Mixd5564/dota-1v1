@@ -1,8 +1,10 @@
-import { animateActorModel } from './actorModels.js';
+import { getAttackPoint } from '../engine/attributes.js';
+import { animateActorModel, HERO_MODEL_SCALE } from './actorModels.js';
 
 export function attackPose(unit) {
-  if (unit.windupRemaining != null && unit.attackPoint > 0)
-    return -(1 - Math.max(0, unit.windupRemaining) / unit.attackPoint);
+  const attackPoint = getAttackPoint(unit);
+  if (unit.windupRemaining != null && attackPoint > 0)
+    return -(1 - Math.max(0, unit.windupRemaining) / attackPoint);
   const age = unit.attackCooldown - unit.cooldownRemaining;
   return age >= 0 && age < .13 ? 1 - age / .13 : 0;
 }
@@ -28,7 +30,7 @@ export function animateActor(actor, unit, time) {
   if (unit.type === 'creep') mesh.position.y += Math.abs(Math.sin(actor.stride)) * speed * 4;
   actor.lift = (actor.lift || 0) + ((ultimate ? progress * (24 + Math.sin(time * 48) * 3) : 0) - (actor.lift || 0)) * blend;
   mesh.position.y += actor.lift;
-  if (unit.type === 'hero') mesh.scale.setScalar(Math.min(1, .3 + (time - (unit.respawnedAt ?? -Infinity)) * 3));
+  if (unit.type === 'hero') mesh.scale.setScalar(HERO_MODEL_SCALE * Math.min(1, .3 + (time - (unit.respawnedAt ?? -Infinity)) * 3));
   if (mesh.userData.rig) animateActorModel(mesh.userData.rig, unit, time, speed, actor.stride, attack, cast?.slot, progress);
   actor.time = time;
   actor.x = unit.x;

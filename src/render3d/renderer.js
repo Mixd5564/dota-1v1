@@ -9,6 +9,7 @@ import { terrainHeight } from './coords.js';
 import { makeTerrain } from './terrain3d.js';
 import { model, part, heights, tintModel, animateTower, disposeModel, TOWER_CRYSTAL_Y } from './models3d.js';
 import { animateActor } from './animations3d.js';
+import { HERO_MODEL_SCALE } from './actorModels.js';
 import { loadModel } from './modelLoader.js';
 import { effects } from './effects3d.js';
 import { createRangeIndicators } from './rangeIndicators.js';
@@ -240,7 +241,7 @@ export function createRenderer(canvas, fog, camera) {
             a.deathTime ??= state.matchTime;
             const fade = (state.matchTime - a.deathTime) / .45;
             if (fade < 1) {
-              a.mesh.scale.setScalar(1 - fade);
+              a.mesh.scale.setScalar((u.type === 'hero' ? HERO_MODEL_SCALE : 1) * (1 - fade));
               a.mesh.rotation.z = fade * 1.4;
               a.mesh.position.y = terrainHeight(u.x, u.y) - fade * 12;
               continue;

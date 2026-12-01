@@ -45,7 +45,10 @@ test('Power Treads change displayed attributes, resistance and the same attack-s
   assert.equal(getAttackSpeed(hero), 155);
   near(computeMagicResistance(hero), .266);
   game.sandboxMaxLevel();
-  assert.ok(game.learnTalent(hero.id, 10, 'right'));
-  assert.equal(getAttackSpeed(hero), 272);
+  assert.ok(game.learnTalent(hero.id, 10, 'left'));
+  assert.ok(game.levelUpAbility(hero.id, 'feast'));
+  hero.souls = 5;
+  assert.ok(game.castAbility(hero.id, 'D'));
+  assert.equal(getAttackSpeed(hero), 312);
   near(hero.attackCooldown, 180 / getAttackSpeed(hero));
 });

@@ -1,13 +1,20 @@
 import { changeGraphics, normalizeGraphics } from './graphicsPresets.js';
+import { FEAST } from '../engine/config.js';
 
 export const SETTINGS_KEY = 'dota1v1_settings_v1';
 export const CAMERA_SPEED = { min: 400, max: 1600, step: 50 };
 export const MASTER_VOLUME = { min: 0, max: 100, step: 5 };
+export const TALENT_BINDS = { left: 'talentLeft', right: 'talentRight' };
+export const isTalentBind = (action) => action === 'talentLeft' || action === 'talentRight';
 export const BIND_GROUPS = [
   { label: 'Способности', actions: [
     ['abilityQ', null, 'KeyQ'], ['abilityW', null, 'KeyW'],
-    ['abilityE', null, 'KeyE'], ['abilityD', null, 'KeyD'],
+    ['abilityE', null, 'KeyE'], ['abilityD', FEAST.name, 'KeyD'],
     ['abilityR', null, 'KeyR'],
+  ] },
+  { label: 'Древо талантов', actions: [
+    [TALENT_BINDS.left, 'Талант: левая ветка', 'Digit1'],
+    [TALENT_BINDS.right, 'Талант: правая ветка', 'Digit2'],
   ] },
   { label: 'Предметы', actions: [
     ...Array.from({ length: 6 }, (_, i) => [`item${i}`, `Слот ${i + 1}`, i === 0 ? 'Space' : `Digit${i + 1}`]),
@@ -92,7 +99,8 @@ function normalizedOption(name, value) {
 }
 
 function assignBind(binds, action, bind) {
-  const conflict = bind && Object.keys(binds).find((id) => id !== action && binds[id] === bind);
+  const conflict = bind && Object.keys(binds).find((id) =>
+    id !== action && isTalentBind(action) === isTalentBind(id) && binds[id] === bind);
   if (conflict) binds[conflict] = null;
   binds[action] = bind;
   return conflict || null;

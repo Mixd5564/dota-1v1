@@ -19,9 +19,10 @@ const schemas = {
   issueFaceCommand: [coord, coord],
   issueStopCommand: [],
   issueHoldCommand: [],
-  castAbility: [choice('Q', 'W', 'E', 'R')],
+  castAbility: [choice('Q', 'W', 'E', 'D', 'R')],
   levelUpAbility: [id],
   learnTalent: [choice(10, 15, 20, 25), choice('left', 'right')],
+  learnNextTalent: [choice('left', 'right')],
   buyItem: [item],
   sellItem: [slot, storage],
   useItem: [slot],
@@ -59,6 +60,7 @@ export function applyCommand(engine, side, name, args) {
     case 'useItem':
     case 'issueFaceCommand':
     case 'learnTalent':
+    case 'learnNextTalent':
       return engine[name](hero, ...args);
     case 'issueMoveCommand':
       return engine[name](args[0], args[1], hero, { directional: args[2] });

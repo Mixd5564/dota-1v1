@@ -1,28 +1,43 @@
-import { NECROMASTERY } from './config.js';
-import { syncAttackCooldown } from './attributes.js';
+import { FEAST, NECROMASTERY } from './config.js';
 
 export const TALENT_TIERS = [
-  { level: 10, extraLevel: 27, left: 'razeStackDamage', right: 'attackSpeed' },
-  { level: 15, extraLevel: 28, left: 'presenceArmor', right: 'heroSoulGain' },
-  { level: 20, extraLevel: 29, left: 'soulLimit', right: 'fearPerWave' },
-  { level: 25, extraLevel: 30, left: 'razeAttack', right: 'castSpeed' },
+  { level: 10, extraLevel: 27, left: 'feastAttackSpeed', right: 'razeStackDamage' },
+  { level: 15, extraLevel: 28, left: 'razeDamage', right: 'presenceBuildings' },
+  { level: 20, extraLevel: 29, left: 'fearPerWave', right: 'soulDamage' },
+  { level: 25, extraLevel: 30, left: 'razeAttack', right: 'feastCastSpeed' },
 ];
 
 export const TALENT_VALUES = {
-  razeStackDamage: 30, attackSpeed: 30, presenceArmor: 1.5, heroSoulGain: 2,
-  soulLimit: 5, fearPerWave: .2, razeAttack: 1, castSpeed: .30,
+  feastAttackSpeed: 30, razeStackDamage: 30, razeDamage: 120, presenceBuildings: 1,
+  fearPerWave: .2, soulDamage: 2, razeAttack: 1, feastCastSpeed: .30,
+};
+
+export const TALENT_LABELS = {
+  feastAttackSpeed: `+${TALENT_VALUES.feastAttackSpeed} к скорости атаки от Feast of Souls`,
+  razeStackDamage: `+${TALENT_VALUES.razeStackDamage} к доп. урону за попадание Shadowraze`,
+  razeDamage: `+${TALENT_VALUES.razeDamage} к урону от Shadowraze`,
+  presenceBuildings: 'Presence of the Dark Lord действует на постройки',
+  fearPerWave: '+0,2 с страха за волну Requiem of Souls',
+  soulDamage: `+${TALENT_VALUES.soulDamage} к урону за душу`,
+  razeAttack: 'Shadowraze наносит урон от атак',
+  feastCastSpeed: `Feast of Souls ускоряет заклинания на ${TALENT_VALUES.feastCastSpeed * 100}%`,
 };
 
 export function getTalentBonus(hero, id) {
   return hero.talents?.[id] ? TALENT_VALUES[id] : 0;
 }
 
-export function getSoulLimit(hero) {
-  return NECROMASTERY.limit + getTalentBonus(hero, 'soulLimit');
+export function getSoulLimit() {
+  return NECROMASTERY.limit;
 }
 
-export function getHeroSoulGain(hero) {
-  return NECROMASTERY.heroSouls + getTalentBonus(hero, 'heroSoulGain');
+export function getFeastAttackSpeed(hero) {
+  const rank = hero.abilities?.feast ?? 0;
+  return (FEAST.attackSpeed[Math.max(0, rank - 1)] ?? 0) + getTalentBonus(hero, 'feastAttackSpeed');
+}
+
+export function getFeastCastSpeed(hero) {
+  return FEAST.castSpeed + getTalentBonus(hero, 'feastCastSpeed');
 }
 
 export function canLearnTalent(hero, level, side) {
@@ -37,9 +52,9 @@ export function learnTalent(hero, level, side) {
   const talent = TALENT_TIERS.find((entry) => entry.level === level)[side];
   hero.talents[talent] = true;
   hero.skillPoints--;
-  if (talent === 'attackSpeed') {
-    hero.attackSpeedBonus += TALENT_VALUES.attackSpeed;
-    syncAttackCooldown(hero);
-  }
   return true;
+}
+
+export function nextTalentTier(hero, side) {
+  return TALENT_TIERS.find(({ level }) => canLearnTalent(hero, level, side))?.level;
 }

@@ -33,13 +33,14 @@ function placeCreeps(game, placements) {
   return remaining;
 }
 
-test('Dire prioritizes Raze and Presence and banks points for Requiem at 6/12/18', () => {
+test('Dire prioritizes Raze and Feast and learns Requiem at 6/12/18', () => {
   const { bot, update } = setup();
   const build = {
-    1: 'raze', 2: 'presence', 3: 'raze', 4: 'presence', 5: 'raze', 6: 'requiem',
-    7: 'raze', 8: 'presence', 9: 'presence', 12: 'requiem', 18: 'requiem',
+    1: 'raze', 2: 'feast', 3: 'raze', 4: 'feast', 5: 'raze', 6: 'requiem',
+    7: 'raze', 8: 'feast', 9: 'feast', 11: 'presence', 12: 'requiem', 13: 'presence', 14: 'presence',
+    16: 'presence', 18: 'requiem',
   };
-  const expected = { raze: 0, presence: 0, requiem: 0 };
+  const expected = { raze: 0, feast: 0, presence: 0, requiem: 0 };
   for (let level = 1; level <= 18; level++) {
     bot.level = level;
     if (level > 1) bot.skillPoints++;

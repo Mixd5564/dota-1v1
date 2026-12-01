@@ -1,7 +1,7 @@
 import * as T from 'three';
 import { RUNES } from '../engine/runes.js';
 import { loadModel } from './modelLoader.js';
-import { createActorModel } from './actorModels.js';
+import { createActorModel, HERO_MODEL_SCALE } from './actorModels.js';
 const shapes = {
   gem: new T.OctahedronGeometry(1),
   plinth: new T.CylinderGeometry(.86, 1, 2, 8),
@@ -14,6 +14,7 @@ const shapes = {
 const materials = new Map();
 export const hoverColors = { ally: 0xc3ef65, enemy: 0xff6842 };
 const tintColors = { hit: 0xffc0a8, ...hoverColors };
+const fixedGlow = new Set(['Soul core', 'Soul seams', 'Faction ring', 'Animated talons']);
 const tintMaterials = new WeakMap();
 function tintMaterial(original, tint) {
   let variants = tintMaterials.get(original);
@@ -31,7 +32,7 @@ function tintMaterial(original, tint) {
 export function tintModel(root, tint) {
   root.userData.tint = tint;
   root.traverse((part) => {
-    if (!part.isMesh || part.name === 'Soul core' || part.name === 'Soul seams' || part.name === 'Faction ring') return;
+    if (!part.isMesh || fixedGlow.has(part.name)) return;
     const original = part.userData.originalMaterial ?? part.material;
     if (tint) {
       part.userData.originalMaterial = original;
@@ -65,7 +66,7 @@ export function part(group, shape, color, x, y, z, w, h, d = w) {
 }
 export const TOWER_CRYSTAL_Y = 96;
 export const heights = {
-  hero: 80,
+  hero: 80 * HERO_MODEL_SCALE,
   tower: 116,
   creep_melee: 27,
   creep_ranged: 32,

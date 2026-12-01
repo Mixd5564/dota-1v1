@@ -1,14 +1,15 @@
-import { isWtfMode, NECROMASTERY, PRESENCE, RAZE, REQUIEM_LEVELS } from './config.js';
+import { FEAST, isWtfMode, ITEM_EFFECT_DURATION, NECROMASTERY, PRESENCE, RAZE, REQUIEM_LEVELS } from './config.js';
+import { getAttackPoint, syncAttackCooldown } from './attributes.js';
 import { isEnemy, setAttackTarget } from './targeting.js';
 import { queueSound } from './soundEvents.js';
 import { addItemEffect, chargeEnergyItem } from './items.js';
 import { clearPath } from './movement.js';
-import { getSoulLimit, getTalentBonus } from './talents.js';
+import { getFeastAttackSpeed, getFeastCastSpeed, getSoulLimit, getTalentBonus } from './talents.js';
 import { cancelTpOrder } from './tp.js';
 
-export const ABILITY_SLOTS = ['Q', 'W', 'E', 'D', 'R'];
-export const ABILITY_KEYS = { Q: 'raze', W: 'raze', E: 'raze', D: 'presence', R: 'requiem' };
-const MAX_RANK = { raze: 4, presence: PRESENCE.reductions.length - 1, requiem: 3 };
+export const ABILITY_SLOTS = ['Q', 'W', 'E', 'D', 'P', 'R'];
+export const ABILITY_KEYS = { Q: 'raze', W: 'raze', E: 'raze', D: 'feast', P: 'presence', R: 'requiem' };
+const MAX_RANK = { raze: 4, feast: 4, presence: PRESENCE.reductions.length - 1, requiem: 3 };
 export const { limit: SOUL_LIMIT, damageLevels: SOUL_DAMAGE_LEVELS } = NECROMASTERY;
 const RAZE_DURATION = 0.9;
 export const WAVE_RADIUS = 36;
@@ -18,8 +19,8 @@ const EPSILON = 1e-8;
 
 export function createAbilityState() {
   return {
-    abilities: { raze: 0, presence: 0, requiem: 0 },
-    abilityCooldowns: { Q: 0, W: 0, E: 0, R: 0 },
+    abilities: { raze: 0, feast: 0, presence: 0, requiem: 0 },
+    abilityCooldowns: { Q: 0, W: 0, E: 0, D: 0, R: 0 },
     casting: null,
     souls: 0,
     talents: {},
@@ -48,22 +49,28 @@ export function getAbilityStats(hero, slot) {
   const rank = hero.abilities[ABILITY_KEYS[slot]] ?? 0;
   const index = Math.max(0, rank - 1);
   const { manaMultiplier = 1, cooldownMultiplier = 1 } = hero.modifiers.arcane ?? {};
-  const castScale = 1 - getTalentBonus(hero, 'castSpeed');
+  const castScale = 1 / (1 + (hero.modifiers.feast ? getFeastCastSpeed(hero) : 0));
   if (slot === 'D') return {
+    rank, maxRank: MAX_RANK.feast, castPoint: 0, mana: FEAST.mana * manaMultiplier,
+    cooldown: FEAST.cooldown * cooldownMultiplier, souls: FEAST.souls, duration: FEAST.duration,
+    attackSpeed: getFeastAttackSpeed(hero), castSpeed: getFeastCastSpeed(hero), bonusSouls: FEAST.bonusSouls,
+  };
+  if (slot === 'P') return {
     rank, maxRank: MAX_RANK.presence, radius: PRESENCE.radius,
-    armorReduction: rank ? PRESENCE.reductions[rank] + getTalentBonus(hero, 'presenceArmor') : 0,
+    armorReduction: PRESENCE.reductions[rank], affectsBuildings: Boolean(getTalentBonus(hero, 'presenceBuildings')),
   };
   if (slot === 'R') {
-    const fearBonus = getTalentBonus(hero, 'fearPerWave');
+    const fearDuration = .7 + getTalentBonus(hero, 'fearPerWave');
     return {
       rank, maxRank: 3, castPoint: 1.67 * castScale, mana: [150, 175, 200][index] * manaMultiplier,
       cooldown: [90, 80, 70][index] * cooldownMultiplier, damage: [80, 120, 160][index],
-      fearDuration: .7 + fearBonus, fearCap: fearBonus ? 2.75 : 2.15,
+      fearDuration, fearCap: 2.15 * (fearDuration / .7),
     };
   }
   if (Object.hasOwn(RAZE.distances, slot)) return {
     rank, maxRank: 4, castPoint: 0.55 * castScale, mana: 75 * manaMultiplier, cooldown: 10 * cooldownMultiplier,
-    damage: [90, 160, 230, 300][index], stackDamage: [50, 60, 70, 80][index] + getTalentBonus(hero, 'razeStackDamage'),
+    damage: [90, 160, 230, 300][index] + getTalentBonus(hero, 'razeDamage'),
+    stackDamage: [50, 60, 70, 80][index] + getTalentBonus(hero, 'razeStackDamage'),
     addsAttack: Boolean(getTalentBonus(hero, 'razeAttack')),
     distance: RAZE.distances[slot],
     radius: RAZE.radius,
@@ -72,15 +79,20 @@ export function getAbilityStats(hero, slot) {
 }
 
 export function prepareCast(hero, slot, wtf = false) {
-  if (!hero?.alive || !hero.abilities || slot === 'D' || hero.casting || hero.tpChannel || hero.modifiers.fear
+  if (!hero?.alive || !hero.abilities || slot === 'P' || hero.casting || hero.tpChannel || hero.modifiers.fear
     || hero.modifiers.cyclone) return null;
   const stats = getAbilityStats(hero, slot);
-  if (!stats?.rank || (!wtf && (hero.abilityCooldowns[slot] > EPSILON || hero.mana < stats.mana))) return null;
+  if (!stats?.rank || (slot === 'D' && hero.souls < stats.souls)
+    || (!wtf && (hero.abilityCooldowns[slot] > EPSILON || hero.mana < stats.mana))) return null;
   return { slot, remaining: stats.castPoint, ...stats, angle: hero.angle };
 }
 
+export function describeFeast(stats) {
+  return `Тратит ${stats.souls} душ. На ${stats.duration} с даёт +${stats.attackSpeed} к скорости атаки и +${Math.round(stats.castSpeed * 100)}% к скорости каста.\n+${stats.bonusSouls} душа за добивание, денай или убийство героя.`;
+}
+
 export function soulDamagePerSoul(hero) {
-  return SOUL_DAMAGE_LEVELS.findLastIndex((level) => hero.level >= level) + 1;
+  return SOUL_DAMAGE_LEVELS.findLastIndex((level) => hero.level >= level) + 1 + getTalentBonus(hero, 'soulDamage');
 }
 
 export function soulDamage(hero) {
@@ -88,7 +100,25 @@ export function soulDamage(hero) {
 }
 
 export function gainSouls(hero, amount) {
-  if (hero?.type === 'hero') hero.souls = Math.min(getSoulLimit(hero), hero.souls + amount);
+  if (hero?.type === 'hero') {
+    hero.souls = Math.min(getSoulLimit(), hero.souls + amount + (hero.modifiers.feast ? FEAST.bonusSouls : 0));
+  }
+}
+
+export function activateFeast(state, hero, cast) {
+  const wtf = isWtfMode(state, hero);
+  const oldPoint = getAttackPoint(hero);
+  if (!wtf) hero.mana -= cast.mana;
+  hero.souls -= cast.souls;
+  hero.abilityCooldowns.D = wtf ? 0 : cast.cooldown;
+  hero.modifiers.feast = { remaining: cast.duration, duration: cast.duration };
+  syncAttackCooldown(hero);
+  if (hero.windupRemaining != null) hero.windupRemaining *= getAttackPoint(hero) / oldPoint;
+  hero.cooldownRemaining = Math.min(hero.cooldownRemaining, hero.attackCooldown);
+  chargeEnergyItem(state, hero);
+  state.itemEffects.push({ id: 'feast', unitId: hero.id, x: hero.x, y: hero.y, team: hero.team,
+    expiresAt: state.matchTime + ITEM_EFFECT_DURATION });
+  queueSound(state, 'feast', hero);
 }
 
 function canHit(hero, target) {
@@ -112,7 +142,7 @@ function releaseRaze(state, hero, cast, dealMagicDamage, dealAttackDamage) {
     const stacks = target.modifiers.razeStack?.stacks ?? 0;
     dealMagicDamage(state, hero, target, cast.damage + stacks * cast.stackDamage);
     if (state.matchResult) return;
-    if (target.alive && cast.addsAttack && (target.type === 'hero' || target.type === 'creep')) {
+    if (target.alive && cast.addsAttack) {
       dealAttackDamage(state, hero, target);
       if (state.matchResult) return;
     }

@@ -688,6 +688,16 @@
   font: 11px/1.2 system-ui, sans-serif;
 }
 .talent-row > button.available { color: #f0dfab; border-color: #a0895a; }
+.talent-row kbd:not([hidden]) {
+  display: inline-block;
+  margin-inline-start: 4px;
+  padding: 1px 3px;
+  border: 1px solid #937047;
+  border-radius: 2px;
+  color: #ffe6af;
+  background: #302619;
+  font: 700 10px ui-monospace, monospace;
+}
 .talent-row > button.available:enabled { cursor: pointer; }
 .talent-row > button.available:enabled:hover, .talent-row > button.learned {
   background: #4a3b24;
@@ -697,6 +707,18 @@
 .ability {
   text-align: center;
 }
+.ability-pair {
+  display: grid;
+  grid-template-columns: minmax(0, 1.12fr) minmax(0, .88fr);
+  gap: 2px;
+  min-width: 0;
+  min-height: 0;
+}
+.ability-pair .ability { grid-template-rows: minmax(0, 1fr) var(--hud-rank-height); }
+.ability-pair .ability-icon { height: 100%; aspect-ratio: auto; }
+.ability-pair .ability-icon img { object-fit: contain; }
+.ability-pair .ability-rank { gap: 1px; }
+.ability-pair .ability-hotkey, .ability-pair .mana-cost { max-width: calc(100% - 4px); padding-inline: 1px; }
 .ability-hotkey {
   position: absolute;
   z-index: 2;
@@ -767,6 +789,9 @@
   text-align: center;
 }
 .ability.unlearned .ability-icon img { filter: saturate(.45) brightness(.63); }
+.ability.low-souls .ability-icon img { filter: saturate(.55) brightness(.46); }
+.ability.low-souls .ability-icon { border-color: #a46b7f; }
+.ability.low-souls .ability-tooltip span { color: #f2b1c6; }
 .ability.low-mana .ability-icon { border-color: #69adff; }
 .ability.low-mana .ability-icon::after {
   content: '';

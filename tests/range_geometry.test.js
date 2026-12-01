@@ -18,7 +18,8 @@ test('directional ranges track the hero position and current heading', () => {
       assert.equal(range.guideFrom, hero);
     }
   }
-  assert.equal(hoverRanges(hero, { ability: 'D' })[0].radius, 480, UI_LABELS.auraD);
+  assert.equal(hoverRanges(hero, { ability: 'P' })[0].radius, 480, UI_LABELS.auraD);
+  assert.deepEqual(hoverRanges(hero, { ability: 'D' }), []);
   assert.equal(hoverRanges(hero, { ability: 'R' })[0].radius, 536, UI_LABELS.ultR);
 });
 

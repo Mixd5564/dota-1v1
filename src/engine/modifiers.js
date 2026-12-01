@@ -76,12 +76,14 @@ export function interruptRegeneration(target, attacker, damage) {
 }
 
 export function getArmorReduction(state, unit) {
-  if (!unit.alive || unit.type === 'tower' || unit.type === 'courier') return 0;
+  if (!unit.alive || unit.type === 'courier') return 0;
   if (unit.visibleArmorReduction !== undefined) return unit.visibleArmorReduction;
   const source = state.entities[unit.team === 'radiant' ? 'direHero' : 'radiantHero'];
+  const structure = unit.type === 'tower' || unit.type === 'building' || unit.isBuilding;
+  if (structure && !getTalentBonus(source, 'presenceBuildings')) return 0;
   const rank = source.abilities.presence;
   if (!source.alive || !rank || Math.hypot(unit.x - source.x, unit.y - source.y) > PRESENCE.radius) return 0;
-  return PRESENCE.reductions[rank] + getTalentBonus(source, 'presenceArmor');
+  return PRESENCE.reductions[rank];
 }
 
 export function getEffectiveArmor(state, unit) {

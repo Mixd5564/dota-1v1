@@ -128,6 +128,24 @@ export function effects(scene) {
     }
     for (const p of state.itemEffects) if (isEntityVisible(state, state.hero.team, p)) {
       const t = 1 - (p.expiresAt - state.matchTime) / ITEM_EFFECT_DURATION;
+      if (p.id === 'feast') {
+        const owner = state.entities[p.unitId];
+        const point = owner?.alive && isEntityVisible(state, state.hero.team, owner) ? owner : p;
+        const pull = Math.min(1, t / .71);
+        const travel = (1 - pull) ** 2;
+        if (pull < 1) for (let soul = 0; soul < 5; soul++) {
+          const angle = soul * Math.PI * .4 + pull * .72;
+          const height = 33 + (soul % 3 - 1) * 21 * travel + 10 * Math.sin(pull * Math.PI);
+          const orbMesh = mark(point, 6.8 - pull * 3.2, soul % 2 ? 0x7d1429 : 0x3f1224, orb, height);
+          orbMesh.position.x += Math.cos(angle) * 78 * travel;
+          orbMesh.position.z += Math.sin(angle) * 78 * travel;
+          orbMesh.scale.x *= 1.8;
+          orbMesh.rotation.y = -angle;
+        }
+        fade(mark(p, 18 + t * 88, 0xff5d2c), 1 - t);
+        fade(mark(point, 16 * (1 - Math.abs(t - .67)), 0xff9b54, orb, 33), Math.sin(Math.PI * t) * .8);
+        continue;
+      }
       if (p.id === 'tree_cut') {
         sparks.treeCut(p, t);
         continue;
@@ -187,7 +205,14 @@ export function effects(scene) {
           u.radius + (u === state.hero ? pulse * 8 : 0),
           u.id === hover ? hoverColors[u.team === state.hero.team ? 'ally' : 'enemy'] : u.team !== state.hero.team ? 0xfb7373 : 0x88ef9d,
         );
-      if (u.type === 'hero')
+      if (u.modifiers?.feast) {
+        const beat = .5 + .5 * Math.sin(state.matchTime * 9.5);
+        fade(mark(u, 30 + beat * 5, 0xff581e), .57 + beat * .27);
+        fade(mark(u, 27 + beat * 3, 0xab1834, disc), .2 + beat * .12);
+        const elapsed = u.modifiers.feast.duration - u.modifiers.feast.remaining;
+        sparks.spray(u, elapsed * .77 % 1, 0xd8273f, 20, 33, 79);
+      }
+      if (u.type === 'hero' && !u.modifiers?.feast)
         for (let i = 0; i < u.souls; i++) {
           const angle = state.matchTime * 1.8 + (i * 2 * Math.PI) / u.souls;
           mark(

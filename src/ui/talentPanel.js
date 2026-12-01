@@ -1,19 +1,6 @@
-import { canLearnTalent, TALENT_TIERS, TALENT_VALUES } from '../engine/talents.js';
-import { UI_LABELS, escapeLabel } from './labels.js';
-
-const raze = UI_LABELS.razeQ.replace(/\s*\([^()]*\)$/u, '');
-const values = TALENT_VALUES;
-const decimal = (n) => String(n).replace('.', ',');
-const labels = {
-  razeStackDamage: `+${values.razeStackDamage} урона за стак ${raze}`,
-  attackSpeed: `+${values.attackSpeed} к скорости атаки`,
-  presenceArmor: `+${decimal(values.presenceArmor)} к снижению брони от ${UI_LABELS.auraD}`,
-  heroSoulGain: `+${values.heroSoulGain} души за убийство героя`,
-  soulLimit: `+${values.soulLimit} к максимуму душ у ${UI_LABELS.innate}`,
-  fearPerWave: `+${decimal(values.fearPerWave)} с страха за волну ${UI_LABELS.ultR}`,
-  razeAttack: `${raze} наносит урон от атаки`,
-  castSpeed: `−${values.castSpeed * 100}% ко времени каста`,
-};
+import { canLearnTalent, nextTalentTier, TALENT_LABELS, TALENT_TIERS } from '../engine/talents.js';
+import { formatBindLabel, TALENT_BINDS } from '../settings/settingsStore.js';
+import { escapeLabel } from './labels.js';
 const rows = [...TALENT_TIERS].reverse();
 const branches = ['left', 'right'];
 
@@ -30,14 +17,14 @@ export const TALENT_MARKUP = `
       <strong>Древо талантов</strong>
       ${rows.map(({ level, extraLevel, left, right }) => `
         <div class="talent-row">
-          <button type="button" data-talent="${level}-left" title="Открывается на ${level} уровне · вторая ветка на ${extraLevel}">${escapeLabel(labels[left])}</button>
+          <button type="button" data-talent="${level}-left" title="Открывается на ${level} уровне · вторая ветка на ${extraLevel}">${escapeLabel(TALENT_LABELS[left])}<kbd hidden></kbd></button>
           <b>${level}</b>
-          <button type="button" data-talent="${level}-right" title="Открывается на ${level} уровне · вторая ветка на ${extraLevel}">${escapeLabel(labels[right])}</button>
+          <button type="button" data-talent="${level}-right" title="Открывается на ${level} уровне · вторая ветка на ${extraLevel}">${escapeLabel(TALENT_LABELS[right])}<kbd hidden></kbd></button>
         </div>`).join('')}
     </section>
   </div>`;
 
-export function createTalentPanel(root, engine, isInspecting) {
+export function createTalentPanel(root, engine, isInspecting, settings) {
   const slot = root.querySelector('.talent-slot');
   const icon = root.querySelector('.talent-medallion');
   const panel = root.querySelector('.talent-tree');
@@ -52,7 +39,7 @@ export function createTalentPanel(root, engine, isInspecting) {
         draw(engine.state.hero, false);
       }
     });
-    return { row, side, button, node };
+    return { row, side, button, node, key: button.querySelector('kbd') };
   }));
   function show(next) {
     if (open !== next) slot.classList.toggle('suppress-preview', !next);
@@ -67,7 +54,9 @@ export function createTalentPanel(root, engine, isInspecting) {
   }
   function draw(hero, inspected) {
     let available = false;
-    for (const { row, side, button, node } of buttons) {
+    const binds = settings.getSettings().binds;
+    const left = nextTalentTier(hero, 'left'), right = nextTalentTier(hero, 'right');
+    for (const { row, side, button, node, key } of buttons) {
       const learned = Boolean(hero?.talents?.[row[side]]);
       const ready = !inspected && !engine.paused && canLearnTalent(hero, row.level, side);
       available ||= ready;
@@ -76,6 +65,9 @@ export function createTalentPanel(root, engine, isInspecting) {
       button.classList.toggle('available', ready);
       button.disabled = !open || !ready;
       button.setAttribute('aria-pressed', String(learned));
+      const bind = binds[TALENT_BINDS[side]];
+      key.hidden = !(open && ready && bind && row.level === (side === 'left' ? left : right));
+      if (!key.hidden) key.textContent = `[${formatBindLabel(bind)}]`;
     }
     icon.classList.toggle('available', available);
     plus.hidden = !available;
@@ -90,5 +82,16 @@ export function createTalentPanel(root, engine, isInspecting) {
   root.ownerDocument?.addEventListener('pointerdown', (event) => {
     if (open && !slot.contains(event.target)) close();
   });
-  return { close, draw };
+  return {
+    get open() { return open; },
+    learnNext(side) {
+      if (!open || isInspecting() || engine.paused || engine.state.matchResult) return false;
+      const hero = engine.state.hero;
+      if (!nextTalentTier(hero, side)) return false;
+      const learned = engine.learnNextTalent(hero.id, side);
+      if (learned) draw(hero, false);
+      return learned;
+    },
+    close, draw,
+  };
 }

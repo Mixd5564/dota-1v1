@@ -6,7 +6,7 @@ import { findTreeAt } from '../engine/trees.js';
 import { getTreeItem, ITEMS } from '../engine/items.js';
 import { getInspectableUnit, isEntityVisible, isPointVisible } from '../engine/vision.js';
 import { getWardItem } from '../engine/wards.js';
-import { createSettingsStore, matchKeyboardEvent, matchMouseEvent } from '../settings/settingsStore.js';
+import { createSettingsStore, isTalentBind, matchKeyboardEvent, matchMouseEvent, TALENT_BINDS } from '../settings/settingsStore.js';
 
 const HOLD_MS = 180;
 const PULSE_MS = 450;
@@ -151,7 +151,16 @@ export function createInputHandler(canvas, engine, camera, hud, {
 
   function runBinding(event, matches, source) {
     const { binds } = settings.getSettings();
-    const action = Object.keys(binds).find((id) => matches(event, binds[id]));
+    if (hud?.talentsOpen) {
+      const side = matches(event, binds[TALENT_BINDS.left]) ? 'left'
+        : matches(event, binds[TALENT_BINDS.right]) ? 'right' : null;
+      if (side) {
+        event.preventDefault();
+        if (!event.repeat && !event.ctrlKey) hud.learnNextTalent(side);
+        return true;
+      }
+    }
+    const action = Object.keys(binds).find((id) => !isTalentBind(id) && matches(event, binds[id]));
     if (!action || (event.ctrlKey && !action.startsWith('ability'))) return false;
     event.preventDefault();
     if (event.repeat) return true;
@@ -159,7 +168,7 @@ export function createInputHandler(canvas, engine, camera, hud, {
     if (action.startsWith('ability')) {
       const slot = action.at(-1);
       if (event.ctrlKey) engine.levelUpAbility(id, ABILITY_KEYS[slot]);
-      else if (slot !== 'D' && engine.castAbility(id, slot)) stopRightRepeat();
+      else if (engine.castAbility(id, slot)) stopRightRepeat();
     } else if (action.startsWith('item')) {
       activateItem(Number(action.at(-1)));
     } else if (action === 'tpScroll') {
@@ -370,7 +379,7 @@ export function createInputHandler(canvas, engine, camera, hud, {
     }
     if (blocked()) return;
     if (event.code === 'F1' && !event.altKey && !event.ctrlKey && !event.shiftKey && !event.metaKey
-      && !Object.values(settings.getSettings().binds).includes('F1')) {
+      && !Object.entries(settings.getSettings().binds).some(([id, bind]) => !isTalentBind(id) && bind === 'F1')) {
       event.preventDefault();
       if (!event.repeat) selectHero(event.code);
       return;

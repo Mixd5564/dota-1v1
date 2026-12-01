@@ -1,4 +1,5 @@
 import { HERO_ATTRIBUTES, HERO_ATTRIBUTE_GROWTH, BASE_ATTACK_SPEED, BASE_HERO_MR, MR_PER_INT } from './config.js';
+import { getFeastAttackSpeed } from './talents.js';
 
 const finite = (value, fallback = 0) => Number.isFinite(value) ? value : fallback;
 const limit = (value) => Math.max(-1, Math.min(1, value));
@@ -9,8 +10,9 @@ export function getAttribute(unit, key) {
   return { base, bonus, total: base + bonus };
 }
 
-export function getAttackSpeed(unit) {
-  if (unit.type === 'hero') return Math.max(20, BASE_ATTACK_SPEED + getAttribute(unit, 'agi').total + (unit.attackSpeedBonus ?? 0));
+export function getAttackSpeed(unit, includeFeast = true) {
+  if (unit.type === 'hero') return Math.max(20, BASE_ATTACK_SPEED + getAttribute(unit, 'agi').total + (unit.attackSpeedBonus ?? 0)
+    + (includeFeast && unit.modifiers?.feast ? getFeastAttackSpeed(unit) : 0));
   return Number.isFinite(unit.attackCooldown) ? BASE_ATTACK_SPEED : null;
 }
 
@@ -18,6 +20,9 @@ export function syncAttackCooldown(hero) {
   hero.attackCooldown = hero.baseAttackTime * BASE_ATTACK_SPEED / getAttackSpeed(hero);
 }
 
+export function getAttackPoint(unit) {
+  return unit.modifiers?.feast ? unit.attackPoint * getAttackSpeed(unit, false) / getAttackSpeed(unit) : unit.attackPoint;
+}
 export function getMagicResistanceBreakdown(unit) {
   const hero = unit.type === 'hero';
   const base = limit(finite(unit.magicResistance, hero ? BASE_HERO_MR : 0));

@@ -2,7 +2,7 @@ import {
   COMBAT_TEXT_DURATION, HERO_KILL_GOLD, HERO_RESPAWN_TIME, HIGH_GROUND_MISS_CHANCE, isItemEnabled, NECROMASTERY, SANDBOX_RESPAWN_TIME,
 } from './config.js';
 import { gainSouls, soulDamage, updateAbilities } from './abilities.js';
-import { magicDamage } from './attributes.js';
+import { getAttackPoint, magicDamage, syncAttackCooldown } from './attributes.js';
 import { chooseCreepTarget } from './creeps.js';
 import { COURIER_BOUNTY, COURIER_RESPAWN_TIME } from './courier.js';
 import { checkMatchResult } from './gameState.js';
@@ -17,7 +17,6 @@ import { canDeny, inRange, isEnemy, nearestEnemyIn, setAttackTarget } from './ta
 import { chooseTowerTarget, defendAgainstHeroHit } from './towers.js';
 import { advanceTp, finishTp } from './tp.js';
 import { isEntityVisible, revealAttacker } from './vision.js';
-import { getHeroSoulGain } from './talents.js';
 import { updateSellTimers } from './sellback.js';
 
 const EPSILON = 1e-8;
@@ -32,11 +31,12 @@ function attackDamageAgainst(unit, target) {
 
 function aimAndAttack(state, unit, target, dt, random) {
   const facingTime = unit.type === 'tower' ? dt : turnToward(unit, target.x, target.y, dt);
+  const attackPoint = getAttackPoint(unit);
   // The windup can occupy the end of the interval between launches.
-  const wait = Math.max(0, unit.cooldownRemaining - unit.attackPoint);
+  const wait = Math.max(0, unit.cooldownRemaining - attackPoint);
   const available = Math.min(facingTime, dt - wait);
   if (available <= 0) return;
-  unit.windupRemaining = (unit.windupRemaining ?? unit.attackPoint) - available;
+  unit.windupRemaining = (unit.windupRemaining ?? attackPoint) - available;
   if (unit.windupRemaining > EPSILON || unit.cooldownRemaining > dt + EPSILON) return;
 
   unit.windupRemaining = null;
@@ -193,6 +193,7 @@ function kill(state, unit, killer) {
     return;
   }
   if (unit.type === 'hero') {
+    syncAttackCooldown(unit);
     state.matchStats[unit.team].deaths++;
     unit.respawnTimer = state.mode === 'sandbox' ? SANDBOX_RESPAWN_TIME : HERO_RESPAWN_TIME;
     finishTp(state, unit);
@@ -210,7 +211,7 @@ function kill(state, unit, killer) {
       const type = state.score.radiant + state.score.dire === 1 ? 'first_blood' : 'hero_kill';
       recordMatchEvent(state, type, killer.team, unit.id);
       queueSound(state, 'kill', { team: killer.team, x: unit.x, y: unit.y }, true);
-      gainSouls(killer, getHeroSoulGain(killer));
+      gainSouls(killer, NECROMASTERY.heroSouls);
       if (killer.type === 'hero') {
         awardGold(state, killer, HERO_KILL_GOLD);
         addCombatText(state, unit, `+${HERO_KILL_GOLD}`, 'gold', 42);
@@ -360,7 +361,12 @@ export function updateCombat(state, dt, random) {
       tpSlot.cooldown = tpSlot.cooldown > dt + EPSILON ? tpSlot.cooldown - dt : 0;
     }
     tickItemModifiers(state, unit, dt);
+    const feastPoint = unit.modifiers.feast && getAttackPoint(unit);
     tickModifiers(unit, dt);
+    if (feastPoint && !unit.modifiers.feast) {
+      syncAttackCooldown(unit);
+      if (unit.windupRemaining != null) unit.windupRemaining *= unit.attackPoint / feastPoint;
+    }
     updateHealth(state, unit, dt);
     if (state.matchResult) return;
     if (unit.type === 'hero') updateItems(state, unit, dt);

@@ -6,6 +6,7 @@ import { createEngine } from '../src/engine/engine.js';
 import { laneToWorld } from '../src/engine/map.js';
 import { GAME_VERSION } from '../src/engine/config.js';
 import { CHANGELOG } from '../src/ui/changelogData.js';
+import { TALENT_VALUES } from '../src/engine/talents.js';
 import { createGameServer } from '../server/index.js';
 import { fogFilter } from '../server/fogFilter.js';
 import { applyCommand } from '../server/commands.js';
@@ -84,6 +85,49 @@ async function client(url) {
   return { socket, until, send, cmd: (name, ...args) => send('cmd', { name, args }) };
 }
 
+test('both clients learn all eight talents and receive Feast, visible VFX and building armor', async (t) => {
+  const server = createGameServer();
+  server.http.listen(0, '127.0.0.1');
+  await once(server.http, 'listening');
+  t.after(() => server.close());
+  const url = 'ws://127.0.0.1:' + server.http.address().port + '/ws';
+  const [a, b] = await Promise.all([client(url), client(url)]);
+  a.send('create');
+  const { code } = await a.until('room');
+  b.send('join', { code });
+  await b.until('room');
+  a.send('prematch', { skip: true });
+  a.send('ready');
+  b.send('ready');
+  await a.until('room', (msg) => msg.skipPrematch && msg.players.every((player) => player.ready));
+  a.send('start');
+  const sides = await Promise.all([a, b].map(async (socket) => [socket, (await socket.until('snapshot')).state.localSide]));
+  const { engine } = server.manager.rooms.get(code).match;
+  for (const [socket, side] of sides) {
+    const hero = engine.state.entities[side + 'Hero'];
+    const rival = side === 'radiant' ? 'dire' : 'radiant';
+    const tower = engine.state.entities[rival + 'T1'];
+    Object.assign(hero, laneToWorld(0, side === 'radiant' ? -40 : 40), { level: 30, skillPoints: 20, souls: 20 });
+    Object.assign(tower, laneToWorld(0, side === 'radiant' ? -450 : 450), { attackRange: 0 });
+    engine.issueStopCommand(hero.id);
+    for (const branch of ['left', 'right']) for (let i = 0; i < 4; i++) socket.cmd('learnNextTalent', branch);
+    socket.cmd('levelUpAbility', 'feast');
+    socket.cmd('levelUpAbility', 'presence');
+    socket.cmd('castAbility', 'D');
+  }
+  for (const [socket, side] of sides) {
+    const own = (msg) => msg.state.entities.find(({ id }) => id === side + 'Hero');
+    const snapshot = await socket.until('snapshot', (msg) => own(msg)?.modifiers.feast
+      && msg.state.itemEffects.filter((effect) => effect.id === 'feast').length === 2);
+    assert.deepEqual(Object.keys(own(snapshot).talents).sort(), Object.keys(TALENT_VALUES).sort());
+    assert.equal(own(snapshot).abilities.feast, 1);
+    assert.equal(own(snapshot).souls, 15);
+    assert.ok(own(snapshot).modifiers.feast.remaining > 7.5);
+    assert.ok(snapshot.state.entities.filter(({ type }) => type === 'tower')
+      .every(({ visibleArmorReduction }) => visibleArmorReduction === 4));
+  }
+});
+
 test('both clients receive the full-price countdown and its immediate reset after a real attack', async (t) => {
   const server = createGameServer();
   server.http.listen(0, '127.0.0.1');
@@ -142,7 +186,7 @@ test('two sockets play, reconnect, rematch with swapped sides, and time out', as
     url = 'ws://' + host + '/ws';
   assert.deepEqual(await (await fetch('http://' + host + '/health')).json(), {
     ok: true,
-    version: '3.2.0',
+    version: '3.3.0',
   });
   assert.equal(CHANGELOG[0].version, GAME_VERSION);
   const a = await client(url),

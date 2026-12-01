@@ -33,7 +33,7 @@ test('Q/W/E share an upgrade and use independent cooldowns and cast centers', ()
   assert.equal(hero.mana, 280);
   assert.equal(engine.state.razeBursts.length, 0);
   engine.update(0.01);
-  assert.deepEqual(hero.abilityCooldowns, { Q: 10, W: 0, E: 0, R: 0 });
+  assert.deepEqual(hero.abilityCooldowns, { Q: 10, W: 0, E: 0, D: 0, R: 0 });
   assert.equal(engine.state.razeBursts[0].x, 1305);
   assert.equal(engine.state.razeBursts[0].radius, 80);
   assert.equal(engine.castAbility(hero.id, 'Q'), false);
@@ -187,20 +187,20 @@ test('basic abilities unlock at 1/3/5/7 and rejected upgrades preserve points', 
   for (let level = 1; level <= 10; level++) {
     const { engine, hero } = setup();
     hero.level = level;
-    hero.skillPoints = 10;
+    hero.skillPoints = 15;
     const cap = Math.min(4, Math.ceil(level / 2));
-    for (const key of ['raze', 'presence']) {
+    for (const key of ['raze', 'presence', 'feast']) {
       for (let i = 0; i < cap; i++) assert.equal(engine.levelUpAbility(hero.id, key), true);
       const points = hero.skillPoints;
       assert.equal(engine.levelUpAbility(hero.id, key), false);
       assert.equal(hero.abilities[key], cap);
       assert.equal(hero.skillPoints, points);
     }
-    assert.deepEqual(engine.consumeSoundEvents().map(({ id }) => id), ['error', 'error']);
+    assert.deepEqual(engine.consumeSoundEvents().map(({ id }) => id), ['error', 'error', 'error']);
   }
 });
 
-test('D reduces armor on nearby enemies, including reciprocal auras, but never affects towers', () => {
+test('Presence reduces armor on nearby enemies and needs a talent to affect towers', () => {
   const { engine, hero, rival, tower } = setup(true);
   const { state } = engine;
   const enemy = state.entities['dire-1-0'];
@@ -214,17 +214,17 @@ test('D reduces armor on nearby enemies, including reciprocal auras, but never a
   hero.level = 7;
   hero.skillPoints = 5;
   for (const reduction of [4, 5, 6, 7]) {
-    assert.equal(engine.levelUpAbility(hero.id, ABILITY_KEYS.D), true);
-    assert.equal(getAbilityStats(hero, 'D').armorReduction, reduction);
+    assert.equal(engine.levelUpAbility(hero.id, ABILITY_KEYS.P), true);
+    assert.equal(getAbilityStats(hero, 'P').armorReduction, reduction);
     assert.equal(getEffectiveArmor(state, rival), rival.armor - reduction);
     assert.equal(getEffectiveArmor(state, enemy), enemy.armor - reduction);
   }
-  assert.equal(engine.levelUpAbility(hero.id, ABILITY_KEYS.D), false);
-  assert.equal(engine.castAbility(hero.id, 'D'), false);
+  assert.equal(engine.levelUpAbility(hero.id, ABILITY_KEYS.P), false);
+  assert.equal(engine.castAbility(hero.id, 'P'), false);
   assert.equal(getEffectiveArmor(state, tower), tower.armor);
   assert.equal(getEffectiveArmor(state, ally), ally.armor);
 
-  engine.levelUpAbility(rival.id, ABILITY_KEYS.D);
+  engine.levelUpAbility(rival.id, ABILITY_KEYS.P);
   assert.equal(getEffectiveArmor(state, hero), -2);
   assert.equal(getEffectiveArmor(state, rival), -5);
   rival.x += 0.01;
@@ -235,11 +235,11 @@ test('D reduces armor on nearby enemies, including reciprocal auras, but never a
   assert.equal(getEffectiveArmor(state, enemy), enemy.armor);
 });
 
-test('negative armor from D increases actual autoattack damage above its raw damage', () => {
+test('negative armor from Presence increases actual autoattack damage above its raw damage', () => {
   const hits = [];
   for (const withAura of [false, true]) {
     const { engine, hero, rival } = setup();
-    if (withAura) engine.levelUpAbility(hero.id, ABILITY_KEYS.D);
+    if (withAura) engine.levelUpAbility(hero.id, ABILITY_KEYS.P);
     engine.issueAttackCommand(rival.id);
     engine.update(0.65);
     hits.push(rival.maxHp - rival.hp);
