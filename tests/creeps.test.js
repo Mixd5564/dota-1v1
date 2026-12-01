@@ -3,6 +3,7 @@ import test from 'node:test';
 import { createLaneMatch } from './laneMatch.js';
 import { createEngine } from '../src/engine/engine.js';
 import { getElevation, laneToWorld } from '../src/engine/map.js';
+import { getMoveSpeed, toWorldSpeed } from '../src/engine/modifiers.js';
 
 function setup() {
   const engine = createLaneMatch({ random: () => 0.9, botEnabled: false });
@@ -31,7 +32,8 @@ test('waves spawn together at 0s and every 30s with three melee and one ranged p
 
 test('opposing waves exchange damage on the river; overlapping creeps separate', () => {
   const game = setup();
-  game.update(9.5);
+  const { creeps, map } = game.state;
+  game.update(map.creepSpawnDistance / toWorldSpeed(getMoveSpeed(creeps[0])) + 0.4);
   for (const team of ['radiant', 'dire']) {
     assert.ok(game.state.creeps.some((creep) => creep.team === team
       && getElevation(creep.x, creep.y) === 0 && creep.hp < creep.maxHp

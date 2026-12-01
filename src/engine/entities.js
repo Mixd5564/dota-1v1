@@ -22,6 +22,7 @@ function createHero(id, team, spawn, angle) {
   const hero = {
     ...createUnit(id, 'hero', team, spawn, HERO),
     ...createAbilityState(),
+    hasAghsShard: false,
     mana: 280,
     maxMana: 280,
     baseAttackDamage: HERO.attackDamage,

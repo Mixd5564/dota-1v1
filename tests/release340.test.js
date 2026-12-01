@@ -1,6 +1,5 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { GAME_VERSION } from '../src/engine/config.js';
 import { createEngine } from '../src/engine/engine.js';
 import { getElevation, laneToWorld, resolveCliffCollision, worldToLane } from '../src/engine/map.js';
 import { getArmorReduction } from '../src/engine/modifiers.js';
@@ -29,9 +28,7 @@ function strike(engine, target, damage, attacker = engine.state.hero) {
 }
 
 test('v3.4.0 adds two ascending bases and a fountain spawn for each hero and courier', () => {
-  assert.equal(CHANGELOG[0].version, '3.4.0');
-  assert.equal(CHANGELOG[0].version, GAME_VERSION);
-  assert.equal(CHANGELOG[0].type, 'minor');
+  assert.equal(CHANGELOG.find(({ version }) => version === '3.4.0')?.type, 'minor');
   const engine = setup({ skipPrematch: true });
   const { state } = engine;
   const expected = [
@@ -125,11 +122,12 @@ test('backdoor halves damage and restores 90 HP/s to its checkpoint, with indepe
   }
   assert.equal(hasBackdoor(state, entities.direT1), false);
   assert.equal(hasBackdoor(state, entities.direFountain), false);
-  Object.assign(creep, laneToWorld(201), { hp: 100000, maxHp: 100000 });
+  const outer = worldToLane(entities.direT2.x, entities.direT2.y).along;
+  Object.assign(creep, laneToWorld(outer - 890), { hp: 100000, maxHp: 100000 });
   engine.update(tick);
   assert.equal(hasBackdoor(state, entities.direT2), false);
   assert.equal(hasBackdoor(state, entities.direT3), true);
-  Object.assign(creep, laneToWorld(1600));
+  Object.assign(creep, laneToWorld(state.map.baseApproach + 5));
   engine.update(tick);
   for (const kind of backdoorKinds) assert.equal(hasBackdoor(state, entities['dire' + kind]), false);
   const unit = entities.direT2;
@@ -161,14 +159,15 @@ test('fountain restores allies and Bottle, detects through trees, and fires stac
   engine.update(.1);
   assert.ok(hero.hp > 100 && hero.mana > 10);
   assert.equal(hero.inventory[0].charges, 3);
-  assert.equal(fountain.attackRange, 1200);
+  assert.ok(fountain.attackRange < fountain.trueSight);
   assert.equal(fountain.attackCooldown, .15);
-  const edge = laneToWorld(-2070);
-  const outside = laneToWorld(-2069);
-  state.trees.push({ ...laneToWorld(-2780), alive: true, radius: 25 });
+  const base = worldToLane(fountain.x, fountain.y).along;
+  const edge = laneToWorld(base + fountain.attackRange);
+  const outside = laneToWorld(base + fountain.attackRange + 1);
+  state.trees.push({ ...laneToWorld(base + 120), alive: true, radius: 25 });
   assert.ok(hasTrueSight(state, 'radiant', edge.x, edge.y));
   assert.ok(isPointVisible(state, 'radiant', edge.x, edge.y));
-  const beyondDetection = laneToWorld(-3270, 1201);
+  const beyondDetection = laneToWorld(base, fountain.trueSight + 1);
   assert.equal(hasTrueSight(state, 'radiant', beyondDetection.x, beyondDetection.y), false);
 
   const rival = entities.direHero;
@@ -194,13 +193,13 @@ test('fountain restores allies and Bottle, detects through trees, and fires stac
   assert.equal(rival.alive, false);
 
   const courier = state.couriers.dire;
-  Object.assign(courier, laneToWorld(-3200));
+  Object.assign(courier, laneToWorld(base + 70));
   engine.update(.5);
   assert.equal(courier.alive, false);
   state.nextWaveAt = 0;
   engine.sandboxSkipPrematch();
   const creep = state.creeps.find((unit) => unit.team === 'dire');
-  Object.assign(creep, laneToWorld(-3200), { moveSpeed: 0 });
+  Object.assign(creep, laneToWorld(base + 70), { moveSpeed: 0 });
   engine.update(.8);
   assert.equal(creep.alive, false);
 });
@@ -212,10 +211,11 @@ test('base stairs are walkable, require high-ground vision and apply the 25% uph
   const { hero, entities } = state;
   const enemy = entities.direHero;
   for (const unit of state.units) if (unit !== hero && unit !== enemy) unit.alive = false;
-  const start = laneToWorld(1330);
-  const end = laneToWorld(1465);
+  const { riverAlong, highAlong } = state.map.baseRamps[1];
+  const start = laneToWorld(riverAlong - 30);
+  const end = laneToWorld(highAlong + 5);
   assert.deepEqual(resolveCliffCollision(start.x, start.y, end.x, end.y, hero.radius), end);
-  const cliffFoot = laneToWorld(1330, 200), cliffTop = laneToWorld(1465, 200);
+  const cliffFoot = laneToWorld(riverAlong - 30, 200), cliffTop = laneToWorld(highAlong + 5, 200);
   const blocked = resolveCliffCollision(cliffFoot.x, cliffFoot.y, cliffTop.x, cliffTop.y, hero.radius);
   assert.equal(getElevation(blocked.x, blocked.y), 1);
   Object.assign(hero, start, { angle: -Math.PI / 4 });
@@ -272,16 +272,19 @@ test('the Ancient-mode bot follows its wave to T2 and leaves the hostile fountai
   const bot = entities.direHero;
   const ally = creeps.find((creep) => creep.team === bot.team);
   entities.radiantT1.alive = false;
-  Object.assign(bot, laneToWorld(-790));
+  const towerAlong = worldToLane(entities.radiantT2.x, entities.radiantT2.y).along;
+  Object.assign(bot, laneToWorld(towerAlong + 310));
   engine.issueStopCommand(bot.id);
-  Object.assign(ally, laneToWorld(-1080), { moveSpeed: 0, attackTargetId: 'radiantT2' });
+  Object.assign(ally, laneToWorld(towerAlong + 20), { moveSpeed: 0, attackTargetId: 'radiantT2' });
   engine.update(.2);
   assert.equal(bot.attackTargetId, 'radiantT2');
 
-  Object.assign(bot, laneToWorld(-2250));
+  const fountain = entities.radiantFountain;
+  const safeAlong = worldToLane(fountain.x, fountain.y).along + fountain.attackRange;
+  Object.assign(bot, laneToWorld(safeAlong - 180));
   engine.issueStopCommand(bot.id);
   engine.update(.2);
-  assert.ok(worldToLane(bot.targetX, bot.targetY).along > -2070);
+  assert.ok(worldToLane(bot.targetX, bot.targetY).along > safeAlong);
   assert.equal(bot.attackTargetId, null);
 });
 

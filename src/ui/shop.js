@@ -1,4 +1,5 @@
-import { canBuyItem, getAvailableItems, getItemPrice, ITEMS, UPGRADE_COMPONENTS } from '../engine/items.js';
+import { AGHANIM } from '../engine/config.js';
+import { canBuyItem, getAvailableItems, getItemPrice, hasPendingShard, ITEMS, UPGRADE_COMPONENTS } from '../engine/items.js';
 import { getQuickbuyComponents } from '../engine/quickbuy.js';
 import { WARD_ITEM } from '../engine/wards.js';
 import { attachIconFallbacks, getItemIcon, iconMarkup } from './icons.js';
@@ -8,11 +9,11 @@ const GROUPS = [
   ['base', 'Расходники', 'tp_scroll tango salve faerie_fire enchanted_mango blood_grenade bottle observer_ward ward_sentry infused_raindrops'],
   ['base', 'Атрибуты', 'iron_branch gauntlets slippers mantle circlet staff_of_wizardry'],
   ['base', 'Снаряжение', 'quelling_blade magic_stick wind_lace boots void_stone blink_dagger'],
-  ['upgrades', 'Артефакты', 'magic_wand wraith_band bracer null_talisman power_treads cyclone'],
+  ['upgrades', 'Артефакты', 'magic_wand wraith_band bracer null_talisman power_treads cyclone ultimate_scepter aghanims_shard'],
   ['upgrades', 'Рецепты', 'recipe_magic_wand recipe_wraith_band recipe_bracer recipe_null_talisman recipe_euls'],
 ];
 const FILTERS = { all: 'Все', base: 'Базовые', upgrades: 'Улучшения' };
-const STAT_LABELS = { maxHp: 'макс. HP', hpRegen: 'HP/с', attackDamage: 'урона', armor: 'брони',
+const STAT_LABELS = { maxHp: 'макс. HP', maxMana: 'макс. маны', hpRegen: 'HP/с', attackDamage: 'урона', armor: 'брони',
   attackSpeed: 'скорости атаки', moveSpeed: 'скорости передвижения', manaRegen: 'маны/с' };
 
 export function itemStatsText({ stats } = {}) {
@@ -39,6 +40,7 @@ export function shopMarkup(attributeMarkup, itemType) {
       <div class="ability-tooltip" id="shop-tip-${id}" role="tooltip">
         <strong>${escapeLabel(item.name)}</strong><small>${itemType(item)} · ${item.cost} золота</small>
         ${id === WARD_ITEM ? '<small class="ward-stock" data-field="ward-stock"></small>' : ''}
+        ${id === AGHANIM.shard.id ? '<small data-field="shop-shard-status"></small>' : ''}
         <span>${escapeLabel(item.description ?? '')}</span><span>${itemStatsText(item)}</span>
         <div data-field="attributes-shop-${id}">${attributeMarkup(item)}</div>
       </div>
@@ -147,7 +149,13 @@ export function createShop(root, engine, fields) {
     for (const { id, button, price } of purchases) {
       const parts = recipePurchase(id, hero);
       button.dataset.purchasable = String(parts ? canPurchaseParts(parts, hero) : canBuyItem(hero, id, state));
-      price.textContent = id === 'power_treads' ? getItemPrice(hero, id, state) : ITEMS[id].cost;
+      if (id === AGHANIM.shard.id) {
+        const status = hero.hasAghsShard ? 'Активно' : hasPendingShard(hero, state) ? 'Куплено'
+          : state.matchTime < 0 ? 'С 0:00' : '';
+        button.setAttribute('aria-disabled', String(Boolean(status)));
+        fields['shop-shard-status'].textContent = status;
+        price.textContent = status || ITEMS[id].cost;
+      } else price.textContent = id === 'power_treads' ? getItemPrice(hero, id, state) : ITEMS[id].cost;
     }
     drawTree(hero);
   };

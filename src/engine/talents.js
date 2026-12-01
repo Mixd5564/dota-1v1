@@ -1,4 +1,4 @@
-import { FEAST, NECROMASTERY } from './config.js';
+import { AGHANIM, FEAST, hasActiveScepter, NECROMASTERY } from './config.js';
 
 export const TALENT_TIERS = [
   { level: 10, extraLevel: 27, left: 'feastAttackSpeed', right: 'razeStackDamage' },
@@ -27,8 +27,8 @@ export function getTalentBonus(hero, id) {
   return hero.talents?.[id] ? TALENT_VALUES[id] : 0;
 }
 
-export function getSoulLimit() {
-  return NECROMASTERY.limit;
+export function getSoulLimit(hero) {
+  return NECROMASTERY.limit + (hasActiveScepter(hero) ? AGHANIM.scepter.souls : 0);
 }
 
 export function getFeastAttackSpeed(hero) {

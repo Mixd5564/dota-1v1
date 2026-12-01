@@ -89,6 +89,7 @@ const PNG_FILES = {
   circlet: 'circlet.png', slippers: 'slippers.png', mantle: 'mantle.png', gauntlets: 'gauntlets.png',
   null_talisman: 'null_talisman.png', bracer: 'bracer.png', wind_lace: 'wind_lace.png', void_stone: 'void_stone.png',
   staff_of_wizardry: 'staff_of_wizardry.png', cyclone: 'cyclone.png', recipe: 'recipe.png',
+  ultimate_scepter: 'ultimate_scepter.png', aghanims_shard: 'aghanims_shard.png',
 };
 
 export const ICONS = Object.freeze({

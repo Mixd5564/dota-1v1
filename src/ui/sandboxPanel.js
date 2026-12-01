@@ -4,7 +4,7 @@ const ACTIONS = {
   sandboxAddLevel: '+1 LVL',
   sandboxMaxLevel: 'Уровень 30',
   sandboxAddGold: '+1000 Gold',
-  sandboxMaxSouls: '+20 душ',
+  sandboxMaxSouls: 'Макс. душ',
   sandboxRefresh: 'Сброс КД',
   sandboxToggleWtf: '-WTF',
   sandboxSpawnRune: 'Спавн руны',

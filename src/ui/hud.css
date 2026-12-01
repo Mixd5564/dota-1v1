@@ -618,14 +618,47 @@
 .ability-grid {
   display: grid;
   container-type: inline-size;
-  --talent-width: calc(var(--hud-talent-size) - 8px);
-  --innate-width: calc(var(--hud-innate-size) - 9px);
-  --action-width: round(down, calc((100cqw - var(--talent-width) - var(--innate-width) - 7 * var(--hud-cell-gap)) / 6), 1px);
-  grid-template-columns: var(--talent-width) var(--innate-width) repeat(6, minmax(0, 1fr));
+  --talent-width: calc(var(--hud-talent-size) - 10px);
+  --innate-width: calc(var(--hud-innate-size) - 11px);
+  --aghanim-width: calc(38px + var(--hud-growth) * .045);
+  --action-width: round(down, calc((100cqw - var(--talent-width) - var(--innate-width) - var(--aghanim-width)
+    - 8 * var(--hud-cell-gap)) / 6), 1px);
+  grid-template-columns: var(--talent-width) var(--innate-width) repeat(6, minmax(0, 1fr)) var(--aghanim-width);
   gap: var(--hud-cell-gap);
 }
 .ability-grid > .ability[data-slot] { width: var(--action-width); max-width: 100%; justify-self: center; }
 .ability-grid > :is(.talent-slot, .innate) { translate: -2px 0; }
+.aghanim-panel {
+  position: relative;
+  display: grid;
+  grid-template-rows: repeat(2, minmax(0, 1fr));
+  gap: 1px;
+  margin-bottom: calc(var(--hud-rank-height) + var(--hud-cell-gap));
+  border: 1px solid #53667c;
+  border-radius: 4px;
+  background: #101923;
+}
+.aghanim-icon { position: relative; min-height: 0; overflow: hidden; border-radius: 3px; }
+.aghanim-icon img {
+  position: absolute;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  filter: grayscale(1) brightness(.53);
+}
+.aghanim-icon.active img { filter: saturate(1.35) brightness(1.2); }
+.aghanim-icon.active::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  box-shadow: inset 0 0 8px 2px #4baaff;
+  border: 1px solid #86d8ff;
+  border-radius: inherit;
+}
+.hero-actions .aghanim-panel .ability-tooltip { width: 245px; bottom: calc(100% + 28px); }
+.aghanim-panel:is(:hover, :focus-visible) .ability-tooltip { display: block; }
+.aghanim-panel section + section { margin-top: 8px; padding-top: 8px; border-top: 1px solid #42546a; }
+.aghanim-panel .ability-tooltip small { color: #8ed4ff; }
 .ability.innate .innate-medallion { padding: 3px; }
 .talent-slot, .ability {
   position: relative;
@@ -1012,6 +1045,7 @@
     padding: 6px;
   }
   .hero-console .inventory { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .hero-actions .aghanim-panel .ability-tooltip { left: auto; right: 0; transform: none; }
   #hero-hud { --minimap-size: min(136px, 35vw, max(62px, calc(100dvh - 250px))); }
   .hero-actions { grid-row: 2; grid-column: 1 / -1; }
   .hero-effects { grid-column: 1 / -1; }

@@ -30,8 +30,9 @@ function createStairs(side) {
 
 export const radiantStairs = createStairs(-1);
 export const direStairs = createStairs(1);
-const baseApproach = 1360;
-const baseHighGround = 1460;
+const baseApproach = 2180;
+const baseHighGround = 2280;
+const ancientDistance = 2790;
 const baseRamps = [-1, 1].map((side) => ({
   riverAlong: side * baseApproach, highAlong: side * baseHighGround, halfWidth: 134, lower: 1,
 }));
@@ -46,10 +47,10 @@ export const cliffWalls = stairs.flatMap(({ riverAlong, highAlong, halfWidth }) 
 ]);
 
 const positions = [
-  ['T1', 600, 0, 'tower'], ['T2', 1100, 0, 'tower'], ['T3', 1540, 0, 'tower'],
-  ['MeleeBarracks', 1700, -117, 'building'], ['RangedBarracks', 1700, 117, 'building'],
-  ['T4Left', 1840, -91, 'tower'], ['T4Right', 1840, 91, 'tower'],
-  ['Ancient', 1970, 0, 'building'], ['Fountain', 3270, 0, 'fountain'],
+  ['T1', 660, 0, 'tower'], ['T2', 1510, 0, 'tower'], ['T3', baseHighGround + 80, 0, 'tower'],
+  ['MeleeBarracks', 2520, -117, 'building'], ['RangedBarracks', 2520, 117, 'building'],
+  ['T4Left', 2660, -91, 'tower'], ['T4Right', 2660, 91, 'tower'],
+  ['Ancient', ancientDistance, 0, 'building'], ['Fountain', ancientDistance + 320, 0, 'fountain'],
 ];
 const structures = positions.flatMap(([kind, along, across, type]) =>
   ['radiant', 'dire'].map((faction, index) => {
@@ -71,8 +72,8 @@ export const map = {
   structures,
   bases: structures.filter(({ type }) => type === 'fountain').map(({ faction, x, y }) => ({ faction, x, y })),
   towers: structures.filter(({ type }) => type === 'tower'),
-  creepSpawnDistance: 1630,
-  creepDestinationDistance: 1970,
+  creepSpawnDistance: baseHighGround + 150,
+  creepDestinationDistance: ancientDistance,
 };
 
 export function getZone(x, y) {

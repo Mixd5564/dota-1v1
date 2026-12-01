@@ -1,4 +1,4 @@
-import { ATTRIBUTE_STATS, BACKPACK_ACTIVATION_DELAY, BACKPACK_COOLDOWN_RATE,
+import { AGHANIM, ATTRIBUTE_STATS, BACKPACK_ACTIVATION_DELAY, BACKPACK_COOLDOWN_RATE,
   BLINK_COOLDOWN, BLINK_DAMAGE_LOCK, BLINK_RANGE, HEALING_SALVE, isItemEnabled, isWtfMode,
   ITEM_EFFECT_DURATION, TANGO } from './config.js';
 import { map } from './map.js';
@@ -11,8 +11,14 @@ import { TP_COOLDOWN, TP_DURATION, TP_MANA, TP_SCROLL } from './tp.js';
 import { BRANCH_RANGE, cutTree, PLANTED_LIFETIME, plantTree, TANGO_RANGE } from './trees.js';
 import { syncAttackCooldown } from './attributes.js';
 import { FULL_SELL_TIME } from './sellback.js';
+import { getSoulLimit } from './talents.js';
 
 export const ITEMS = {
+  [AGHANIM.scepter.id]: { name: "Aghanim's Scepter", cost: 4200, attributes: { all: 10 },
+    stats: { maxHp: 175, maxMana: 175 },
+    description: `Necromastery: +${AGHANIM.scepter.souls} к лимиту душ. Requiem of Souls: −${AGHANIM.scepter.cooldown} с КД. Возвратные волны наносят ${AGHANIM.scepter.returnDamage * 100}% урона и исцеляют героя на ${AGHANIM.scepter.returnHeal * 100}% фактически нанесённого урона.` },
+  [AGHANIM.shard.id]: { name: "Aghanim's Shard", cost: 1400,
+    description: `Shadowraze: −${AGHANIM.shard.razeCooldown} с КД при попадании по вражескому герою, −${AGHANIM.shard.slowPerStack * 100}% скорости передвижения цели за каждый стак.` },
   [TP_SCROLL]: { name: 'Town Portal Scroll', cost: 100, charges: 1,
     description: `Фонтан или живая союзная постройка. Подготовка ${TP_DURATION} с, ${TP_MANA} маны, КД ${TP_COOLDOWN} с.` },
   iron_branch: { name: 'Iron Branch', short: 'BR', cost: 50, attributes: { all: 1 }, treeRange: BRANCH_RANGE,
@@ -119,6 +125,11 @@ function pendingItems(hero, state) {
   return [...hero.stash, ...(state?.couriers?.[hero.team]?.cargo ?? [])];
 }
 
+export function hasPendingShard(hero, state) {
+  const isShard = (item) => item?.id === AGHANIM.shard.id;
+  return Boolean(hero.stash?.some(isShard) || state?.couriers?.[hero.team]?.cargo?.some(isShard));
+}
+
 function carriedItems(hero) {
   return [hero.inventory, hero.backpack];
 }
@@ -152,7 +163,8 @@ function findDestination(storages, itemId, components, charges) {
 }
 
 function purchasePlan(hero, itemId, state) {
-  const remote = (state?.mode === 'duel' || state?.mode === 'multiplayer') && !isInBaseShop(hero);
+  const remote = (state?.mode === 'duel' || state?.mode === 'multiplayer'
+    || (state?.mode === 'sandbox' && itemId === AGHANIM.shard.id)) && !isInBaseShop(hero);
   const pending = pendingItems(hero, state);
   const components = [];
   const recipe = !Object.hasOwn(RECIPES, itemId) && UPGRADE_COMPONENTS[itemId];
@@ -177,6 +189,10 @@ export function canBuyItem(hero, itemId, state) {
   if (!hero || !Object.hasOwn(ITEMS, itemId)) return false;
   if (Object.hasOwn(RECIPES, itemId)) return false;
   const { price, destination, remote, pending } = purchasePlan(hero, itemId, state);
+  if (itemId === AGHANIM.shard.id) {
+    return !(state?.matchTime < 0) && hero.gold >= price && !hero.hasAghsShard
+      && !pending.some((item) => item?.id === itemId) && (!remote || Boolean(destination));
+  }
   const storages = remote ? [hero.stash] : carriedItems(hero);
   return hero.gold >= price && Boolean(destination || (!remote && itemId === TP_SCROLL)
     || findAssembly(hero, storages, state, { id: itemId }))
@@ -223,6 +239,7 @@ function changeInventory(hero, change, keepRatio = false) {
   hero.maxManaRate = after.bonuses.maxManaRate ?? 0;
   hero.maxMana *= 1 + hero.maxManaRate;
   hero.bonusAttributes = after.points;
+  hero.souls = Math.min(hero.souls, getSoulLimit(hero));
   syncAttackCooldown(hero);
   if (hero.alive && hero.maxHp !== maxHp) {
     hero.hp = keepRatio ? hero.hp * hero.maxHp / maxHp : Math.max(1, Math.min(hero.maxHp, hero.hp + hero.maxHp - maxHp));
@@ -288,6 +305,10 @@ export function buyItem(hero, itemId, state) {
   const { remote, components, price, destination } = purchasePlan(hero, itemId, state);
   const { charges = null, treadAttr } = ITEMS[itemId];
   hero.gold -= price;
+  if (!remote && itemId === AGHANIM.shard.id) {
+    hero.hasAghsShard = true;
+    return true;
+  }
   const item = { id: itemId, charges, cooldown: 0, storedRune: null, storedRuneTimer: 0,
     fullSellTimer: Math.min(FULL_SELL_TIME, ...components.map((part) => part.fullSellTimer ?? 0)) };
   if (itemId === 'blood_grenade' && state && hero.grenadeReadyAt > state.matchTime) {
@@ -348,6 +369,10 @@ function mergeCharges(target, source) {
 }
 
 export function deliverItem(hero, item, state) {
+  if (item.id === AGHANIM.shard.id) {
+    hero.hasAghsShard = true;
+    return true;
+  }
   if (item.id === TP_SCROLL) {
     mergeCharges(hero.tpSlot, item);
     return true;
@@ -376,7 +401,7 @@ export function sellItem(hero, slotIndex, state, location = 'inventory') {
   if (!ITEM_STORAGES.includes(location)) return false;
   const storage = hero?.[location];
   const item = Number.isInteger(slotIndex) && storage?.[slotIndex];
-  if (!item || isItemReserved(hero, item, state)) return false;
+  if (!item || item.id === AGHANIM.shard.id || isItemReserved(hero, item, state)) return false;
   hero.gold += getSellPrice(item);
   if (location === 'inventory') replaceItem(hero, slotIndex, null);
   else storage[slotIndex] = null;
@@ -393,8 +418,8 @@ export function moveItem(state, hero, from, to) {
   const source = hero[from.storage], destination = hero[to.storage];
   const item = source[from.slot], target = destination[to.slot];
   if (!item) return false;
-  if (fromStash && !toStash && item.id === TP_SCROLL) {
-    mergeCharges(hero.tpSlot, item);
+  if (fromStash && !toStash && [TP_SCROLL, AGHANIM.shard.id].includes(item.id)) {
+    deliverItem(hero, item, state);
     source[from.slot] = null;
     return true;
   }
@@ -420,8 +445,9 @@ export function moveItem(state, hero, from, to) {
       source[from.slot] = null;
     } else {
       const movingTp = completing?.id === TP_SCROLL;
-      if (movingTp) mergeCharges(hero.tpSlot, completing);
-      const swap = movingTp || components.includes(target) ? null : target;
+      const absorbingShard = completing?.id === AGHANIM.shard.id;
+      if (movingTp || absorbingShard) deliverItem(hero, completing, state);
+      const swap = movingTp || absorbingShard || components.includes(target) ? null : target;
       activation(item, from.storage, to.storage);
       activation(swap, to.storage, from.storage);
       source[from.slot] = swap;

@@ -43,8 +43,8 @@ test('Alt highlights living towers and active allied wards', () => {
     { x: 30, y: 40, team: 'radiant', expiresAt: state.matchTime },
     { x: 50, y: 60, team: 'dire', expiresAt: 3 },
   );
-  assert.deepEqual(mapRanges(state, true, false).map(({radius}) => radius), [400, 400, 400, 400, 680]);
+  assert.deepEqual(mapRanges(state, true, false).map(({radius}) => radius), [400, 400, 680]);
   assert.deepEqual(mapRanges(state, false, false), []);
   state.entities.direT1.alive = false;
-  assert.deepEqual(mapRanges(state, true, false).map(({radius}) => radius), [400, 400, 400, 680]);
+  assert.deepEqual(mapRanges(state, true, false).map(({radius}) => radius), [400, 680]);
 });

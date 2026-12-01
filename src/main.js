@@ -161,8 +161,9 @@ function frame(now) {
       inspectedUnit: hud.inspectedUnit,
       alt: hud.altPressed,
     });
-  // Network resource values change at the snapshot rate. Keep camera and actors on every frame.
-  if (activeEngine === localEngine || now - lastPanelDraw >= 1000 / 30 || elapsed === 0) {
+  // Keep the 3D view on every frame and refresh the HUD at the local or network UI rate.
+  const panelInterval = 1000 / (activeEngine === localEngine ? 60 : 30);
+  if (now - lastPanelDraw >= panelInterval || elapsed === 0) {
     minimap.draw(engine.state);
     hud.draw(engine.state.hero);
     lastPanelDraw = now;

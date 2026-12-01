@@ -13,7 +13,7 @@ export const STRUCTURE_STATS = {
   T4Right: { ...innerTower, trueSight: 700, backdoorGroup: 'base', requires: ['T3'] },
   Ancient: { maxHp: 4500, armor: 13, hpRegen: 12, radius: 50, backdoorGroup: 'base', requires: ['T4Left', 'T4Right'] },
   Fountain: { maxHp: 9999, armor: 0, radius: 55, visionRadius: 1200, trueSight: 1200, flyingVision: true,
-    attackRange: 1200, attackDamage: 250, attackPoint: 0, attackCooldown: .15, projectileSpeed: 1800 },
+    attackRange: 260, attackDamage: 250, attackPoint: 0, attackCooldown: .15, projectileSpeed: 1800 },
 };
 
 export const STRUCTURE_LABELS = {

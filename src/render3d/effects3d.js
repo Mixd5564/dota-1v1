@@ -134,8 +134,8 @@ export function effects(scene) {
       sparks.spray(p, t, 0xe43148, 28, 72, 115);
     }
     for (const p of state.soulWaves) if (visible(p)) {
-      trail(p, 9, Math.min(45, 1 + p.distance / 2), 0xc82546, 16);
-      mark(p, 8, 0x55112b, orb, 17);
+      trail(p, 9, p.returning ? 36 : Math.min(45, 1 + p.distance / 2), p.returning ? 0xf45368 : 0xc82546, 16);
+      mark(p, 8, p.returning ? 0x9be3a1 : 0x55112b, orb, 17);
     }
     if (!state.itemEffects.some(({ id }) => id === 'ancient_collapse')) collapseStart = undefined;
     for (const p of state.itemEffects) if (p.id === 'ancient_collapse' || isEntityVisible(state, state.hero.team, p)) {
@@ -191,6 +191,12 @@ export function effects(scene) {
       }
       if (p.id === 'requiem') {
         fade(mark(p, 15 + t * 100, 0xff4864), 1 - t);
+        continue;
+      }
+      if (p.id === 'requiem_heal') {
+        fade(mark(p, 18 + t * 58, 0x71ffa2, ring, 13 + t * 24), 1 - t);
+        fade(mark(p, 11 + t * 42, 0xff3654, ring, 5), 1 - t);
+        sparks.spray(p, t, 0xa2ffbd, 18, 38, 70);
         continue;
       }
       const color = RUNES[p.id]?.color || (p.id === 'blink' ? 0x46f4ee : p.id === 'raindrop_block' ? 0x79bcff : 0x82f79b);

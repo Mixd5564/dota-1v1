@@ -33,7 +33,8 @@ export function createTrees(seed = 2400) {
     const biome = biomeAt(side);
     for (const flank of [-1, 1]) {
       for (let row = 0; row < 5; row++) {
-        for (let depth = 218 + (row % 2) * 38; depth < 1320; depth += 82) {
+        const groveEnd = row < 2 ? map.baseApproach - 180 : 1320;
+        for (let depth = 218 + (row % 2) * 38; depth < groveEnd; depth += 82) {
           // Break up the rows with passages between the shoreline and the tower groves.
           if ((row < 3 && Math.abs(depth - (flank === side ? 426 : 500)) < 45)
             || (row > 0 && Math.abs(depth - 966) < 33)) continue;

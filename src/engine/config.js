@@ -1,5 +1,5 @@
 export const GLYPH = { buildingDuration: 7, creepDuration: 3, maxCharges: 2, initialCharges: 1, rechargeTime: 360 };
-export const GAME_VERSION = '3.4.0';
+export const GAME_VERSION = '3.5.0';
 export const FEAST = {
   name: 'Feast of Souls', mana: 75, souls: 5, cooldown: 16, duration: 8,
   attackSpeed: [40, 50, 60, 70], castSpeed: .20, bonusSouls: 1,
@@ -19,7 +19,7 @@ export const SANDBOX_RESPAWN_TIME = 3;
 export function isWtfMode(state, hero) {
   return state.mode === 'sandbox' && state.sandbox.wtfMode && hero.team === 'radiant';
 }
-export const WORLD = { width: 5000, height: 5000 };
+export const WORLD = { width: 4700, height: 4700 };
 export const MS_TO_PX = 0.55;
 export const MIN_MOVE_SPEED = 100;
 export const MAX_MOVE_SPEED = 550;
@@ -87,6 +87,13 @@ export const BACKPACK_SIZE = 3;
 export const BACKPACK_ACTIVATION_DELAY = 6;
 export const BACKPACK_COOLDOWN_RATE = 0.5;
 export const isItemEnabled = (item) => Boolean(item && !(item.backpackCooldown > 0));
+export const AGHANIM = {
+  scepter: { id: 'ultimate_scepter', souls: 5, cooldown: 30, returnDamage: 0.4, returnHeal: 1 },
+  shard: { id: 'aghanims_shard', razeCooldown: 2, slowPerStack: 0.12 },
+};
+export const hasActiveScepter = (hero) => Boolean(hero?.inventory?.some(
+  (item) => item?.id === AGHANIM.scepter.id && isItemEnabled(item),
+));
 export const FOUNTAIN_REJUVENATION = { duration: 3, hpRate: 0.05, manaRate: 0.06 };
 export const HIGH_GROUND_MISS_CHANCE = 0.25;
 export const MOVE_MARKER_DURATION = 0.42; // Seconds.

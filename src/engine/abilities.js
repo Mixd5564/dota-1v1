@@ -1,4 +1,4 @@
-import { FEAST, isWtfMode, ITEM_EFFECT_DURATION, NECROMASTERY, PRESENCE, RAZE, REQUIEM_LEVELS } from './config.js';
+import { AGHANIM, FEAST, hasActiveScepter, isWtfMode, ITEM_EFFECT_DURATION, NECROMASTERY, PRESENCE, RAZE, REQUIEM_LEVELS } from './config.js';
 import { getAttackPoint, syncAttackCooldown } from './attributes.js';
 import { isEnemy, setAttackTarget } from './targeting.js';
 import { queueSound } from './soundEvents.js';
@@ -17,6 +17,8 @@ export const WAVE_RADIUS = 36;
 export const WAVE_RANGE = 500;
 const WAVE_SPEED = 420;
 const EPSILON = 1e-8;
+const requiemCooldown = (index, multiplier, scepter) =>
+  ([90, 80, 70][index] - (scepter ? AGHANIM.scepter.cooldown : 0)) * multiplier;
 
 export function createAbilityState() {
   return {
@@ -64,7 +66,8 @@ export function getAbilityStats(hero, slot) {
     const fearDuration = .7 + getTalentBonus(hero, 'fearPerWave');
     return {
       rank, maxRank: 3, castPoint: 1.67 * castScale, mana: [150, 175, 200][index] * manaMultiplier,
-      cooldown: [90, 80, 70][index] * cooldownMultiplier, damage: [80, 120, 160][index],
+      cooldown: requiemCooldown(index, cooldownMultiplier, hasActiveScepter(hero)),
+      cooldownMultiplier, damage: [80, 120, 160][index],
       fearDuration, fearCap: 2.15 * (fearDuration / .7),
     };
   }
@@ -102,7 +105,7 @@ export function soulDamage(hero) {
 
 export function gainSouls(hero, amount) {
   if (hero?.type === 'hero') {
-    hero.souls = Math.min(getSoulLimit(), hero.souls + amount + (hero.modifiers.feast ? FEAST.bonusSouls : 0));
+    hero.souls = Math.min(getSoulLimit(hero), hero.souls + amount + (hero.modifiers.feast ? FEAST.bonusSouls : 0));
   }
 }
 
@@ -139,6 +142,9 @@ function releaseRaze(state, hero, cast, dealMagicDamage, dealAttackDamage) {
     if (!hitHero && target.type === 'hero') {
       stats.razeHits++;
       hitHero = true;
+      if (hero.hasAghsShard) {
+        hero.abilityCooldowns[cast.slot] = Math.max(0, hero.abilityCooldowns[cast.slot] - AGHANIM.shard.razeCooldown);
+      }
     }
     const stacks = target.modifiers.razeStack?.stacks ?? 0;
     dealMagicDamage(state, hero, target, cast.damage + stacks * cast.stackDamage);
@@ -147,9 +153,13 @@ function releaseRaze(state, hero, cast, dealMagicDamage, dealAttackDamage) {
       dealAttackDamage(state, hero, target);
       if (state.matchResult) return;
     }
-    if (target.alive) target.modifiers.razeStack = {
-      stacks: stacks + 1, remaining: 7, slow: Math.min(0.3, (stacks + 1) * 0.1),
-    };
+    if (target.alive) {
+      const count = stacks + 1;
+      target.modifiers.razeStack = {
+        stacks: count, remaining: 7,
+        slow: hero.hasAghsShard ? count * AGHANIM.shard.slowPerStack : Math.min(0.3, count * 0.1),
+      };
+    }
   }
 }
 
@@ -174,10 +184,11 @@ export function estimateRequiemDamage(hero, target, cast) {
 function releaseRequiem(state, hero, cast) {
   queueSound(state, 'requiem_release', hero);
   addItemEffect(state, 'requiem', hero, false);
+  const canReturn = hasActiveScepter(hero);
   for (const angle of requiemAngles(hero, cast)) {
     state.soulWaves.push({
       x: hero.x, y: hero.y, angle, distance: 0, radius: WAVE_RADIUS,
-      casterId: hero.id, damage: cast.damage, hitIds: new Set(),
+      casterId: hero.id, damage: cast.damage, hitIds: new Set(), canReturn,
       originX: hero.x, originY: hero.y, fearDuration: cast.fearDuration, fearCap: cast.fearCap,
     });
   }
@@ -200,19 +211,25 @@ function fearHero(state, target, wave) {
 }
 
 function advanceWave(state, wave, dt, dealMagicDamage) {
-  const distance = Math.min(WAVE_SPEED * dt, WAVE_RANGE - wave.distance);
+  const hero = state.entities[wave.casterId];
+  const remaining = wave.returning ? Math.hypot(hero.x - wave.x, hero.y - wave.y) : WAVE_RANGE - wave.distance;
+  if (wave.returning) wave.angle = Math.atan2(hero.y - wave.y, hero.x - wave.x);
+  const distance = Math.min(WAVE_SPEED * dt, remaining);
   const dx = Math.cos(wave.angle);
   const dy = Math.sin(wave.angle);
-  const hero = state.entities[wave.casterId];
   for (const target of state.units) {
     if (!canHit(hero, target) || wave.hitIds.has(target.id)) continue;
     const x = target.x - wave.x;
     const y = target.y - wave.y;
     if (!inWave(x, y, dx, dy, distance, wave.radius)) continue;
     wave.hitIds.add(target.id);
-    dealMagicDamage(state, hero, target, wave.damage);
+    const damage = dealMagicDamage(state, hero, target, wave.damage);
+    if (wave.returning && damage > 0 && hero.alive && hero.hp < hero.maxHp) {
+      hero.hp = Math.min(hero.maxHp, hero.hp + damage * AGHANIM.scepter.returnHeal);
+      wave.healed = true;
+    }
     if (state.matchResult) return true;
-    if (target.alive) {
+    if (!wave.returning && target.alive) {
       target.modifiers.requiemSlow = { remaining: 2.5, slow: 0.25 };
       if (target.type === 'hero' && wave.fearDuration) fearHero(state, target, wave);
     }
@@ -220,7 +237,20 @@ function advanceWave(state, wave, dt, dealMagicDamage) {
   wave.x += dx * distance;
   wave.y += dy * distance;
   wave.distance += distance;
-  return wave.distance < WAVE_RANGE - EPSILON;
+  if (distance < remaining - EPSILON) return true;
+  if (wave.returning) {
+    if (wave.healed && hero.alive && !state.itemEffects.some(
+      (effect) => effect.id === 'requiem_heal' && effect.unitId === hero.id && effect.expiresAt > state.matchTime,
+    )) addItemEffect(state, 'requiem_heal', hero, false);
+    return false;
+  }
+  if (!wave.canReturn) return false;
+  wave.returning = true;
+  wave.angle = Math.atan2(hero.y - wave.y, hero.x - wave.x);
+  wave.distance = 0;
+  wave.damage *= AGHANIM.scepter.returnDamage;
+  wave.hitIds.clear();
+  return true;
 }
 
 export function updateAbilities(state, dt, dealMagicDamage, dealAttackDamage) {
@@ -246,7 +276,9 @@ export function updateAbilities(state, dt, dealMagicDamage, dealAttackDamage) {
       continue;
     }
     if (!wtf) hero.mana -= cast.mana;
-    hero.abilityCooldowns[cast.slot] = wtf ? 0 : cast.cooldown;
+    const cooldown = cast.slot === 'R'
+      ? requiemCooldown(cast.rank - 1, cast.cooldownMultiplier, hasActiveScepter(hero)) : cast.cooldown;
+    hero.abilityCooldowns[cast.slot] = wtf ? 0 : cooldown;
     chargeEnergyItem(state, hero);
     if (cast.slot === 'R') releaseRequiem(state, hero, cast);
     else releaseRaze(state, hero, cast, dealMagicDamage, dealAttackDamage);

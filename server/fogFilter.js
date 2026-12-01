@@ -95,7 +95,7 @@ export function fogFilter(state, side) {
     razeBursts: state.razeBursts.filter(point),
     soulWaves: state.soulWaves
       .filter(point)
-      .map(({ x, y, angle, distance }) => ({ x, y, angle, distance })),
+      .map(({ x, y, angle, distance, returning }) => ({ x, y, angle, distance, returning: Boolean(returning) })),
     combatTexts: state.combatTexts.filter((p) => isPointVisible(state, side, p.x, p.originY ?? p.y)),
     moveMarkers: state.moveMarkers.filter(marker => marker.team === side),
     soundEvents: state.soundEvents

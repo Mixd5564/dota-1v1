@@ -6,9 +6,8 @@ const EPSILON = 1e-8;
 
 export function getMoveSpeed(unit) {
   const { razeStack, requiemSlow, haste, blood_grenade } = unit.modifiers ?? {};
-  if (haste) return haste.fixedMoveSpeed;
-  const speed = unit.moveSpeed * (1 - (razeStack?.slow ?? 0)) * (1 - (requiemSlow?.slow ?? 0))
-    * (1 - (blood_grenade?.slow ?? 0));
+  const speed = haste?.fixedMoveSpeed ?? (unit.moveSpeed * (1 - (razeStack?.slow ?? 0))
+    * (1 - (requiemSlow?.slow ?? 0)) * (1 - (blood_grenade?.slow ?? 0)));
   return Math.max(MIN_MOVE_SPEED, Math.min(MAX_MOVE_SPEED, speed));
 }
 

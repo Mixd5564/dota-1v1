@@ -279,9 +279,12 @@ function dealDamage(state, attacker, target, damage) {
 }
 
 function dealMagicDamage(state, attacker, target, damage) {
-  if (!target.alive || isStructure(target) || target.modifiers?.cyclone) return;
+  if (!target.alive || isStructure(target) || target.modifiers?.cyclone) return 0;
   const remaining = blockMagicDamage(state, target, damage, magicDamage(target, damage));
-  if (remaining > 0) dealDamage(state, attacker, target, remaining);
+  if (remaining <= 0) return 0;
+  const hp = target.hp;
+  dealDamage(state, attacker, target, remaining);
+  return hp - target.hp;
 }
 
 function dealAttackDamage(state, attacker, target) {

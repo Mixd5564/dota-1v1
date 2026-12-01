@@ -16,7 +16,7 @@ function setupInHeroRange(random) {
   return game;
 }
 
-test('T1 range reaches its own upper step and clears the entire river', () => {
+test('T1 range leaves its own upper step and the entire river safe', () => {
   const { state, radiantHero, radiantT1, direT1, direHero } = setup();
   const { riverHalfWidth, rampDepth } = state.map;
   const distance = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
@@ -26,7 +26,7 @@ test('T1 range reaches its own upper step and clears the entire river', () => {
     assert.ok(distance(tower, laneToWorld(side * riverHalfWidth)) > tower.attackRange);
     const upperStep = riverHalfWidth + rampDepth;
     assert.ok(distance(tower, laneToWorld(-side * upperStep)) > tower.attackRange);
-    assert.ok(Math.abs(distance(tower, laneToWorld(side * upperStep)) - tower.attackRange) < 1e-8);
+    assert.ok(distance(tower, laneToWorld(side * upperStep)) > tower.attackRange);
     assert.ok(radiantHero.attackRange < tower.attackRange);
   }
   assert.ok(distance(direHero, direT1) > direHero.radius + direT1.radius);
@@ -104,7 +104,7 @@ test('a low-ground shot records the 25% miss roll at launch', () => {
 test('chases to attack range and attack-move resumes its waypoint after a kill', () => {
   const chase = setup();
   chase.issueAttackCommand(chase.direT1.id);
-  chase.update(4.1);
+  chase.update(4.5);
   const { radiantHero: hero, direT1: tower } = chase;
   assert.ok(Math.abs(Math.hypot(hero.x - tower.x, hero.y - tower.y) - hero.attackRange) < 1e-8);
   assert.ok(chase.state.projectiles.some(({ targetId }) => targetId === tower.id));
@@ -126,7 +126,7 @@ test('chases to attack range and attack-move resumes its waypoint after a kill',
 test('T1 holds aggro against a closer enemy and releases targets out of range', () => {
   const game = setup();
   const { direT1, radiantT1, radiantHero, state } = game;
-  Object.assign(radiantHero, laneToWorld(250));
+  Object.assign(radiantHero, laneToWorld(300));
   game.issueStopCommand();
   game.update(0.25);
   assert.equal(direT1.attackTargetId, radiantHero.id);
@@ -146,7 +146,7 @@ test('T1 holds aggro against a closer enemy and releases targets out of range', 
 test('tower damage kills the player, then the fountain restores health at base', () => {
   const game = setup();
   const { radiantHero: hero } = game;
-  Object.assign(hero, laneToWorld(250), { hp: 1 });
+  Object.assign(hero, laneToWorld(300), { hp: 1 });
   game.issueStopCommand();
   for (let i = 0; i < 240 && hero.alive; i++) game.update(1 / 120);
   assert.equal(hero.alive, false);

@@ -4,9 +4,10 @@ import test from 'node:test';
 import { WebSocket } from 'ws';
 import { createEngine } from '../src/engine/engine.js';
 import { laneToWorld } from '../src/engine/map.js';
-import { GAME_VERSION } from '../src/engine/config.js';
+import { AGHANIM, GAME_VERSION } from '../src/engine/config.js';
 import { CHANGELOG } from '../src/ui/changelogData.js';
-import { TALENT_VALUES } from '../src/engine/talents.js';
+import { getSoulLimit, TALENT_VALUES } from '../src/engine/talents.js';
+import { getMoveSpeed } from '../src/engine/modifiers.js';
 import { createGameServer } from '../server/index.js';
 import { fogFilter } from '../server/fogFilter.js';
 import { applyCommand } from '../server/commands.js';
@@ -71,8 +72,8 @@ async function client(url) {
     if (queue.length > 200) queue.shift();
   });
   await once(socket, 'open');
-  async function until(type, predicate = () => true) {
-    const deadline = Date.now() + 4000;
+  async function until(type, predicate = () => true, timeout = 4000) {
+    const deadline = Date.now() + timeout;
     while (Date.now() < deadline) {
       const i = queue.findIndex((m) => m.type === type && predicate(m));
       if (i >= 0) return queue.splice(0, i + 1).at(-1);
@@ -83,6 +84,73 @@ async function client(url) {
   const send = (type, fields = {}) => socket.send(JSON.stringify({ type, ...fields }));
   return { socket, until, send, cmd: (name, ...args) => send('cmd', { name, args }) };
 }
+
+test('both WebSocket clients receive authoritative Aghanim upgrades, return waves, healing and slows', async (t) => {
+  const server = createGameServer();
+  server.http.listen(0, '127.0.0.1');
+  await once(server.http, 'listening');
+  t.after(() => server.close());
+  const url = 'ws://127.0.0.1:' + server.http.address().port + '/ws';
+  const [host, guest] = await Promise.all([client(url), client(url)]);
+  const { scepter, shard } = AGHANIM;
+  const find = (snapshot, team) => snapshot.state.entities.find(({ id }) => id === team + 'Hero');
+  const both = (predicate, timeout) => Promise.all([host, guest].map((player) =>
+    player.until('snapshot', predicate, timeout)));
+  host.send('create');
+  const { code } = await host.until('room');
+  guest.send('join', { code });
+  await guest.until('room');
+  host.send('prematch', { skip: true });
+  await guest.until('room', (msg) => msg.skipPrematch);
+  host.send('ready');
+  guest.send('ready');
+  await host.until('room', (msg) => msg.players.every(({ ready }) => ready));
+  host.send('start');
+  await both();
+  const game = server.manager.rooms.get(code).match.engine;
+  const { entities } = game.state;
+  const sides = [[host, 'radiant', 'dire', -1], [guest, 'dire', 'radiant', 1]];
+  for (const [player, team] of sides) {
+    entities[team + 'Hero'].gold = 6000;
+    player.cmd('buyItem', scepter.id);
+    player.cmd('buyItem', shard.id);
+  }
+  await Promise.all(sides.map(([player, team]) => player.until('snapshot', (msg) => find(msg, team).hasAghsShard)));
+  for (const [player, team, enemyTeam, sign] of sides) {
+    const hero = entities[team + 'Hero'], enemy = entities[enemyTeam + 'Hero'];
+    const setup = (separation) => {
+      for (const [unit, across] of [[hero, 0], [enemy, -sign * separation]]) {
+        unit.modifiers = {};
+        Object.assign(unit, laneToWorld(0, across), { hp: 300, hpRegen: 0, mana: unit.maxMana, souls: 1 });
+        game.issueStopCommand(unit.id);
+      }
+      hero.angle = team === 'radiant' ? Math.PI / 4 : -3 * Math.PI / 4;
+      hero.abilities.raze = hero.abilities.requiem = 1;
+    };
+    setup(105);
+    player.cmd('castAbility', 'Q');
+    const snapshots = await both((msg) => find(msg, enemyTeam)?.modifiers.razeStack?.stacks === 1);
+    for (const msg of snapshots) {
+      const caster = find(msg, team), target = find(msg, enemyTeam);
+      assert.equal(caster.hasAghsShard, true);
+      assert.equal(getSoulLimit(caster), 25);
+      assert.ok(caster.abilityCooldowns.Q > 7.8 && caster.abilityCooldowns.Q <= 8);
+      assert.equal(target.modifiers.razeStack.slow, .12);
+      assert.equal(getMoveSpeed(target), target.moveSpeed * .88);
+    }
+
+    setup(220);
+    player.cmd('castAbility', 'R');
+    await both((msg) => msg.state.soulWaves.some(({ returning }) => returning), 8000);
+    const returns = await both((msg) => msg.state.itemEffects.some(({ id, team: effectTeam }) =>
+      id === 'requiem_heal' && effectTeam === team));
+    for (const msg of returns) {
+      assert.ok(find(msg, team).hp > 300);
+      assert.ok(find(msg, team).abilityCooldowns.R < 60 && find(msg, team).abilityCooldowns.R > 56);
+      assert.ok(find(msg, enemyTeam).hp < 230);
+    }
+  }
+});
 
 test('both clients get the host’s win condition, synchronized objectives and the same result after rematch', async (t) => {
   const server = createGameServer();
@@ -261,7 +329,7 @@ test('two sockets play, reconnect, rematch with swapped sides, and time out', as
     url = 'ws://' + host + '/ws';
   assert.deepEqual(await (await fetch('http://' + host + '/health')).json(), {
     ok: true,
-    version: '3.4.0',
+    version: GAME_VERSION,
   });
   assert.equal(CHANGELOG[0].version, GAME_VERSION);
   const a = await client(url),

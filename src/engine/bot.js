@@ -1,6 +1,6 @@
 import { estimateRequiemDamage, getAbilityStats, prepareCast, soulDamage } from './abilities.js';
 import { magicDamage } from './attributes.js';
-import { BOT_THINK_INTERVALS, isItemEnabled } from './config.js';
+import { AGHANIM, BOT_THINK_INTERVALS, isItemEnabled } from './config.js';
 import { getAvailableItems, getEnergyItem, getTreeItem, ITEMS, getSellPrice } from './items.js';
 import { laneToWorld, worldToLane } from './map.js';
 import { getAttackDamage, getMoveSpeed, physicalDamage, toWorldSpeed } from './modifiers.js';
@@ -107,6 +107,13 @@ export function createBot(engine) {
       && !state.wards.some((ward) => ward.team === hero.team && ward.sentry)) engine.buyItem(hero.id, 'ward_sentry');
     if (hard && nextPurchase === build.length && hero.gold >= ITEMS.bracer.cost && !hasItem('bracer')
       && hero.inventory.concat(hero.backpack).some((item) => !item)) buyParts('bracer');
+    if (hard && nextPurchase === build.length) {
+      const { scepter, shard } = AGHANIM;
+      if (hero.gold >= ITEMS[scepter.id].cost && !hasItem(scepter.id) && hero.inventory.includes(null)) {
+        engine.buyItem(hero.id, scepter.id);
+      }
+      if (hero.gold >= ITEMS[shard.id].cost && !hero.hasAghsShard && !hasItem(shard.id)) engine.buyItem(hero.id, shard.id);
+    }
     if (hero.stash.some(Boolean) || (courier.cargo.length && hero.inventory.includes(null))) {
       engine.commandCourierDeliver('dire');
     }

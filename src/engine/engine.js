@@ -482,7 +482,7 @@ export function createEngine({ random = Math.random, botEnabled = true, mode, bo
     sandboxAddGold: sandboxAction((amount = 1000) => {
       if (Number.isFinite(amount) && amount > 0) state.hero.gold += amount;
     }),
-    sandboxMaxSouls: sandboxAction(() => { state.hero.souls = getSoulLimit(); }),
+    sandboxMaxSouls: sandboxAction(() => { state.hero.souls = getSoulLimit(state.hero); }),
     sandboxSkipPrematch: sandboxAction(skipSandboxPrematch),
     sandboxToggleDayNight: sandboxAction(() => toggleDayNight(state.dayNight, state.matchTime)),
     sandboxRefresh: sandboxAction(() => {

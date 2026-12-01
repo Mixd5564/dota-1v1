@@ -2,12 +2,12 @@ import {
   ABILITY_KEYS, ABILITY_SLOTS, canLevelUpAbility, describeFeast,
   getAbilityStats, nextAbilityLevelRequirement, soulDamage, soulDamagePerSoul,
 } from '../engine/abilities.js';
-import { BACKPACK_ACTIVATION_DELAY, BACKPACK_SIZE, FEAST, FOUNTAIN_REJUVENATION, GLYPH, GAME_VERSION,
+import { AGHANIM, BACKPACK_ACTIVATION_DELAY, BACKPACK_SIZE, FEAST, FOUNTAIN_REJUVENATION, GLYPH, GAME_VERSION, hasActiveScepter,
   HASTE_MOVE_SPEED, INVENTORY_SIZE, isWtfMode, NECROMASTERY, WIN_CONDITIONS } from '../engine/config.js';
 import { hasBackdoor, isStructure, isStructureInvulnerable, STRUCTURE_LABELS } from '../engine/structures.js';
 import { GLYPH_DURATION, GLYPH_COOLDOWN, canActivateGlyph, glyphCooldown } from '../engine/glyph.js';
 import { getAttackSpeed, getAttribute, getMagicResistanceBreakdown } from '../engine/attributes.js';
-import { ITEMS, getAttributeBonuses, getSellPrice, isInBaseShop, isItemReserved } from '../engine/items.js';
+import { ITEMS, getAttributeBonuses, getSellPrice, hasPendingShard, isInBaseShop, isItemReserved } from '../engine/items.js';
 import { getAttackDamage, getEffectiveArmor, getEffectiveHpRegen, getEffectiveManaRegen, getMoveSpeed } from '../engine/modifiers.js';
 import { distanceBetween } from '../engine/movement.js';
 import { getLevelProgress } from '../engine/progression.js';
@@ -28,6 +28,7 @@ import { createTalentPanel, TALENT_MARKUP } from './talentPanel.js';
 
 const DEBUG_INTERVAL_MS = 100;
 const SOUL_STAGES = NECROMASTERY.damageLevels.map((level) => ({ level, damage: soulDamagePerSoul({ level }) }));
+const AGHANIM_ITEMS = [AGHANIM.scepter.id, AGHANIM.shard.id];
 const abilityName = (slot) => slot === 'D' ? FEAST.name : ABILITY_LABELS[slot === 'P' ? 'D' : slot];
 const UNIT_LABELS = { tower: 'Башня T1', courier: 'Курьер', melee: 'Крип ближнего боя', ranged: 'Крип дальнего боя' };
 
@@ -82,6 +83,7 @@ const EFFECTS = {
 
 function itemType(item) {
   if (item.recipeFor) return 'Свиток рецепта';
+  if (item === ITEMS[AGHANIM.shard.id]) return 'Постоянное улучшение';
   const active = item.maxCharges || item.treadAttr || item.treeRange || item === ITEMS.blink_dagger
     || item.manaCost || (item.charges && item !== ITEMS.infused_raindrops);
   return active ? (item.stats || item.attributes ? 'Активный и пассивный' : 'Активный предмет') : 'Пассивный предмет';
@@ -111,6 +113,7 @@ function treadDescription(item) {
 }
 
 function saleLabel(item) {
+  if (item.id === AGHANIM.shard.id) return 'Поглощается при получении';
   const seconds = Math.ceil(item.fullSellTimer ?? 0);
   return `ПКМ · Продать за ${Math.floor(getSellPrice(item))} зол. (${seconds ? `100% · ${seconds}с` : '50%'})`;
 }
@@ -307,6 +310,13 @@ export function createHUD(root, engine, onRematch = () => {}, {
                 </div>
               </div>`;
           }).join('')}
+          <div class="aghanim-panel" tabindex="0" aria-label="Улучшения Аганима" aria-describedby="aghanim-tip">
+            ${AGHANIM_ITEMS.map((id) => `<div class="aghanim-icon" data-field="aghanim-icon-${id}">${iconMarkup(id)}</div>`).join('')}
+            <div class="ability-tooltip" id="aghanim-tip" role="tooltip">
+              ${AGHANIM_ITEMS.map((id) => `<section><strong>${escapeLabel(ITEMS[id].name)}</strong>
+                <small data-field="aghanim-status-${id}"></small><span>${escapeLabel(ITEMS[id].description)}</span></section>`).join('')}
+            </div>
+          </div>
         </div>
         <div class="resource health" role="meter" aria-label="Здоровье"><i></i><span></span><small data-field="hp-regen"></small></div>
         <div class="resource mana" role="meter" aria-label="Мана"><i></i><span></span><small data-field="mana-regen"></small></div>
@@ -563,7 +573,8 @@ export function createHUD(root, engine, onRematch = () => {}, {
       button.draggable = Boolean(item && !readOnly);
       button.classList.toggle('filled', Boolean(item));
       const reserved = item && isItemReserved(hero, item, engine.state);
-      button.dataset.sellSeconds = item?.fullSellTimer > 0 && !readOnly && !reserved ? Math.ceil(item.fullSellTimer) : '';
+      button.dataset.sellSeconds = item?.fullSellTimer > 0 && item.id !== AGHANIM.shard.id && !readOnly && !reserved
+        ? Math.ceil(item.fullSellTimer) : '';
       const details = item ? [ITEMS[item.id].name, treadDescription(item), item.charges == null ? '' : `Заряды: ${item.charges}`,
         readOnly ? '' : reserved ? 'Компонент ожидает доставки' : saleLabel(item)] : ['Пустой слот'];
       button.title = details.filter(Boolean).join(' · ');
@@ -697,6 +708,7 @@ export function createHUD(root, engine, onRematch = () => {}, {
       fields['debug-hero'].textContent = debugCoords(hero);
     },
     draw(player) {
+      const { state } = engine;
       if (dragged && !player.alive) resetItemDrag();
       if (engine.state.mode === 'multiplayer') {
         pausePanel.hidden = !engine.paused || modal.open || Boolean(engine.state.matchResult);
@@ -752,7 +764,20 @@ export function createHUD(root, engine, onRematch = () => {}, {
       const bonus = isHero ? soulDamage(hero) : 0;
       fields.damage.textContent = Number.isFinite(unit.attackDamage)
         ? Number((getAttackDamage(unit) + bonus).toFixed(1)) : '—';
-      const soulLimit = getSoulLimit();
+      const activeScepter = hasActiveScepter(hero);
+      const activeShard = Boolean(hero.hasAghsShard);
+      const isScepter = (item) => item?.id === AGHANIM.scepter.id;
+      const ownedScepter = activeScepter || hero.inventory.some(isScepter) || hero.backpack.some(isScepter)
+        || hero.stash?.some(isScepter) || state.couriers[hero.team]?.cargo?.some(isScepter);
+      const statuses = [
+        activeScepter ? 'Активно' : ownedScepter ? 'Неактивно' : 'Не куплено',
+        activeShard ? 'Активно' : hasPendingShard(hero, state) ? 'Куплено · Ожидает доставки' : 'Не куплено',
+      ];
+      for (const [index, id] of AGHANIM_ITEMS.entries()) {
+        fields[`aghanim-icon-${id}`].classList.toggle('active', index === 0 ? activeScepter : activeShard);
+        fields[`aghanim-status-${id}`].textContent = statuses[index];
+      }
+      const soulLimit = getSoulLimit(hero);
       const soulTotal = `${hero.souls} / ${soulLimit}`;
       fields.souls.textContent = soulLimit === NECROMASTERY.limit ? hero.souls : `${hero.souls}/${soulLimit}`;
       fields.souls.title = soulTotal;

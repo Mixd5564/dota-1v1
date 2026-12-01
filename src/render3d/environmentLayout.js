@@ -58,7 +58,8 @@ export function createEnvironmentLayout(seed = 2200) {
         place('secondary', team, side * depth, flank * across,
           team === 'radiant' ? ['lantern', 11, 29] : ['brazier', 12, 27]);
       }
-      for (const depth of [1345, 1475, 1615, 2100, 2420, 2790, 3070]) {
+      for (const depth of [1345, 1475, 1715, map.baseApproach - 90, map.baseApproach + 115,
+        map.creepSpawnDistance + 180, map.creepDestinationDistance]) {
         place('secondary', team, side * depth, flank * 262,
           team === 'radiant' ? ['lantern', 12, 31] : ['brazier', 14, 33]);
       }
