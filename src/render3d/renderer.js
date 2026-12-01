@@ -20,16 +20,16 @@ export function createRenderer(canvas, fog, camera) {
   const scene = new T.Scene();
   scene.background = new T.Color(0x303c46);
   scene.fog = new T.Fog(0x43525d, 850, 1630);
-  const hemi = new T.HemisphereLight(0xffefce, 0x59627b, 1.55);
+  const hemi = new T.HemisphereLight(0xffecd4, 0x50687a, 1.62);
   scene.add(hemi);
-  const sun = new T.DirectionalLight(0xffe4bf, 2.15);
+  const sun = new T.DirectionalLight(0xffe3b2, 2.4);
   sun.position.set(700, 1850, 1700);
   sun.target.position.set(1200, 0, 1200);
-  // Cover the full map in light space, including casters along the border.
-  Object.assign(sun.shadow.camera, { left: -1800, right: 1800, top: 1800, bottom: -1800, far: 4000 });
+  Object.assign(sun.shadow.camera, { left: -900, right: 900, top: 900, bottom: -900, near: 650, far: 3000 });
   sun.shadow.mapSize.set(1024, 1024);
   sun.shadow.camera.updateProjectionMatrix();
-  sun.shadow.normalBias = 1;
+  sun.shadow.normalBias = 1.6;
+  sun.shadow.bias = -.00012;
   scene.add(sun, sun.target);
   const lighting = [
     [sun.color, 0xffe4bf, 0x88aaff], [hemi.color, 0xffefce, 0x9cbaff],
@@ -41,8 +41,17 @@ export function createRenderer(canvas, fog, camera) {
     if (lastNight === night) return;
     lastNight = night;
     for (const [color, day, dark] of lighting) color.lerpColors(day, dark, night);
-    sun.intensity = 2.15 - night * 1.05;
-    hemi.intensity = 1.55 - night * .39;
+    sun.intensity = 2.4 - night * 1.18;
+    hemi.intensity = 1.62 - night * .28;
+    scene.fog.near = 920 - night * 120;
+    scene.fog.far = 1660 - night * 190;
+  }
+  function centerShadows() {
+    const texel = 1800 / sun.shadow.mapSize.x;
+    const x = Math.round(camera.focus.x / texel) * texel;
+    const z = Math.round(camera.focus.y / texel) * texel;
+    sun.target.position.set(x, 0, z);
+    sun.position.set(x - 560, 1840, z + 450);
   }
   const terrain = makeTerrain(scene, fog.mask);
   camera.terrain = terrain.ground;
@@ -56,7 +65,7 @@ export function createRenderer(canvas, fog, camera) {
   });
   const accents = ['radiant', 'dire'].map((team) => {
     const color = team === 'dire' ? 0xff7559 : 0xc5f7a6;
-    const light = new T.PointLight(color, 0, 165, 2);
+    const light = new T.PointLight(color, 0, 180, 2);
     const anchors = [
       ...fountainLights.filter(({ faction }) => faction === team),
       ...map.towers.filter(({ faction }) => faction === team).map((p) => ({
@@ -86,6 +95,7 @@ export function createRenderer(canvas, fog, camera) {
           nearest = anchor;
         }
       }
+      if (!nearest) continue;
       light.position.set(nearest.x, terrainHeight(nearest.x, nearest.y) + nearest.height, nearest.y);
       light.intensity = nearest.power * (1 + (state.dayNight?.nightFactor ?? 0) * .45)
         * (.93 + .07 * Math.sin(state.matchTime * 5 + nearest.x));
@@ -95,12 +105,16 @@ export function createRenderer(canvas, fog, camera) {
   const actors = new Map(),
     hitGeometry = new T.SphereGeometry(1, 10, 8),
     invisible = new T.MeshBasicMaterial({ visible: false });
+  const actorModels = new Map();
+  for (const team of ['radiant', 'dire']) {
+    for (const key of ['hero', 'courier']) actorModels.set(team + key, model({ team }, key, false));
+  }
   const ranges = createRangeIndicators(scene);
   const cues = effects(scene),
     hud = overlay(document.querySelector('#world-overlay'));
   let warmup, dpr = 1, graphics, renderedHero;
   function removeActor({ mesh, hit }) {
-    disposeModel(mesh);
+    if (!mesh.userData.rig) disposeModel(mesh);
     scene.remove(mesh, hit);
   }
   function applyPixelRatio(mode) {
@@ -113,7 +127,7 @@ export function createRenderer(canvas, fog, camera) {
   }
   async function precompile(state) {
     const point = state.hero;
-    const examples = Object.entries(heights);
+    const examples = Object.entries(heights).filter(([key]) => key !== 'hero' && key !== 'courier');
     const assets = await Promise.all(examples.map(([key, height]) => loadModel(key, height)));
     const preview = new T.Group();
     examples.forEach(([key], index) => {
@@ -123,6 +137,12 @@ export function createRenderer(canvas, fog, camera) {
       mesh.position.set(point.x + index * 14 - 42, terrainHeight(point.x, point.y), point.y - 30);
       preview.add(mesh);
     });
+    let offset = 0;
+    for (const mesh of actorModels.values()) {
+      mesh.position.set(point.x + offset * 22, terrainHeight(point.x, point.y) + 10, point.y + 20);
+      preview.add(mesh);
+      offset++;
+    }
     const sample = {
       ...state,
       trees: [...state.trees, { x: point.x + 42, y: point.y, alive: true, isPlanted: true, radius: PLANTED_RADIUS, id: 'preview' }],
@@ -132,7 +152,7 @@ export function createRenderer(canvas, fog, camera) {
     };
     scene.add(preview);
     try {
-      terrain.update(state.matchTime, fog.update(state));
+      terrain.update(state.matchTime, fog.update(state), state.dayNight?.nightFactor ?? 0);
       environment.update(sample, { target: sample.trees.at(-1), plant: { x: point.x - 42, y: point.y } });
       cues(sample, null, null, 0, false, false, false);
       ranges(sample, {}, { active: true, alt: true, hover: { ability: 'Q' } });
@@ -142,23 +162,25 @@ export function createRenderer(canvas, fog, camera) {
       setAccentLights(false);
       gl.compile(scene, camera.view);
       setShadows(true);
+      centerShadows();
       gl.compile(scene, camera.view);
       setAccentLights(true);
       updateAccentLights(state);
       gl.compile(scene, camera.view);
       setShadows(Boolean(graphics?.shadows));
-      setAccentLights(graphics?.shadows === 2048 && graphics.environmentDetail === 'full');
+      setAccentLights(graphics?.shadows > 0 && graphics.environmentDetail === 'full');
       gl.render(scene, camera.view);
     } finally {
       // Clear the sample before the browser can present it.
       gl.clear();
       setShadows(Boolean(graphics?.shadows));
-      setAccentLights(graphics?.shadows === 2048 && graphics.environmentDetail === 'full');
+      setAccentLights(graphics?.shadows > 0 && graphics.environmentDetail === 'full');
       environment.setDetail(graphics?.environmentDetail === 'full');
       environment.update(state);
       cues.clear();
       ranges(state, {}, { active: false });
       scene.remove(preview);
+      for (const mesh of actorModels.values()) mesh.removeFromParent();
       disposeModel(preview);
     }
   }
@@ -179,7 +201,7 @@ export function createRenderer(canvas, fog, camera) {
       graphics = next;
       cues.setDensity(next.particleDensity);
       environment.setDetail(next.environmentDetail === 'full');
-      setAccentLights(next.shadows === 2048 && next.environmentDetail === 'full');
+      setAccentLights(next.shadows > 0 && next.environmentDetail === 'full');
     },
     resize(w, h, ratio) {
       dpr = ratio;
@@ -190,13 +212,14 @@ export function createRenderer(canvas, fog, camera) {
     draw(state, camera, mouse, hover, options, pulse, ward, blink, tp, rangeState) {
       const night = state.dayNight?.nightFactor ?? 0;
       updateLighting(night);
+      if (sun.castShadow) centerShadows();
       if (renderedHero !== state.hero) {
         for (const actor of actors.values()) removeActor(actor);
         actors.clear();
         cues.clear();
         renderedHero = state.hero;
       }
-      terrain.update(state.matchTime, fog.update(state));
+      terrain.update(state.matchTime, fog.update(state), night);
       environment.update(state, {
         target: rangeState.active && rangeState.treeTarget,
         plant: rangeState.active && rangeState.treeAim?.mode === 'treePlacement' && mouse,
@@ -231,8 +254,11 @@ export function createRenderer(canvas, fog, camera) {
         let a = actors.get(u);
         if (!a) {
           const key = u.type === 'creep' ? 'creep_' + u.kind : heights[u.type] ? u.type : 'rune';
+          const mesh = actorModels.get(u.team + key) ?? model(u, key, !u.sentry, state.hero.team);
+          mesh.scale.setScalar(1);
+          mesh.rotation.set(0, 0, 0);
           a = {
-            mesh: model(u, key, !u.sentry, state.hero.team),
+            mesh,
             hit: new T.Mesh(hitGeometry, invisible),
             height: heights[key],
             key,

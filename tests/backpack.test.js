@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { createEngine } from '../src/engine/engine.js';
-import { getItemPrice, getStashSellPrice } from '../src/engine/items.js';
+import { getItemPrice, getSellPrice } from '../src/engine/items.js';
 import { laneToWorld } from '../src/engine/map.js';
 import { getNetWorth } from '../src/engine/matchStats.js';
 
@@ -81,16 +81,16 @@ for (const [id, pack, cost] of [['tango', 3, 90], ['salve', 1, 100]]) {
   });
 }
 
-test('stacked stash purchases keep their individual refund windows', () => {
-  const { game, state, hero, buy, place } = setup();
+test('stacked stash purchases keep the oldest refund window', () => {
+  const { game, hero, buy, place } = setup();
   place(laneToWorld(-295));
   buy('salve');
   buy('tango');
   game.update(11);
   buy('salve');
   buy('tango');
-  assert.equal(getStashSellPrice(hero.stash[0], state.matchTime), 150);
-  assert.equal(getStashSellPrice(hero.stash[1], state.matchTime), 135);
+  assert.equal(getSellPrice(hero.stash[0]), 100);
+  assert.equal(getSellPrice(hero.stash[1]), 90);
 });
 
 test('backpack disables Treads, then restores stats and active use after six seconds', () => {

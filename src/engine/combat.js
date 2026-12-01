@@ -18,6 +18,7 @@ import { chooseTowerTarget, defendAgainstHeroHit } from './towers.js';
 import { advanceTp, finishTp } from './tp.js';
 import { isEntityVisible, revealAttacker } from './vision.js';
 import { getHeroSoulGain } from './talents.js';
+import { updateSellTimers } from './sellback.js';
 
 const EPSILON = 1e-8;
 
@@ -251,6 +252,9 @@ function dealDamage(state, attacker, target, damage) {
   recordDamage(state, attacker, target, damage);
   target.hp -= damage;
   if (damage > 0) target.hitAt = state.matchTime;
+  if (damage > 0 && target.type === 'hero' && attacker
+    && (attacker.type === 'creep' || attacker.type === 'tower'
+      || (attacker.type === 'hero' && attacker.team !== target.team))) updateSellTimers(state, target, Infinity);
   delayBlinkOnDamage(state, target, attacker, damage);
   interruptRegeneration(target, attacker, damage);
   addCombatText(state, target, `-${Math.round(damage)}`, 'damage');

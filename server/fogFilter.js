@@ -26,10 +26,19 @@ export function fogFilter(state, side) {
       treeOrder,
       ...view
     } = unit;
+    if (unit.type === 'courier') view.carryingCargo = unit.cargo?.length > 0;
     if (unit.team !== side) {
       delete view.stash;
       delete view.cargo;
       delete view.quickbuyTarget;
+      const publicItem = (item) => {
+        if (!item) return item;
+        const { fullSellTimer, ...status } = item;
+        return status;
+      };
+      if (unit.inventory) view.inventory = unit.inventory.map(publicItem);
+      if (unit.backpack) view.backpack = unit.backpack.map(publicItem);
+      if (unit.tpSlot) view.tpSlot = publicItem(unit.tpSlot);
       if (view.tpChannel && !point(view.tpChannel.destination)) view.tpChannel = null;
     }
     if (unit.team === side && unit.stash) view.stash = unit.stash.map(encodeOrder);

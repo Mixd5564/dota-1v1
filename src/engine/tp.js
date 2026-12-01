@@ -43,6 +43,7 @@ export function startTp(state, hero, x, y) {
     hero.tpSlot.charges--;
     hero.tpSlot.cooldown = TP_COOLDOWN;
   }
+  hero.tpSlot.fullSellTimer = 0;
   hero.tpChannel = { destination, remaining: TP_DURATION };
   queueSound(state, TP_CHANNEL_SOUND, hero);
   return true;

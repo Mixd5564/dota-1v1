@@ -519,7 +519,7 @@ test('version belongs to Debug, matches the package, and respects its visibility
   const root = new MockElement();
   const hud = createHUD(root, engine);
   const version = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')).version;
-  assert.equal(GAME_VERSION, '3.1.0');
+  assert.equal(GAME_VERSION, '3.2.0');
   assert.equal(GAME_VERSION, version);
   assert.doesNotMatch(root.innerHTML, /class="game-version"/);
   assert.ok(root.innerHTML.match(/<dl class="debug-panel"[\s\S]*?<\/dl>/)[0].includes(`<dt>VER</dt><dd data-field="debug-version">v${GAME_VERSION}</dd>`));

@@ -10,6 +10,7 @@ import { getWardItem, SENTRY_ITEM, takeWardStock, WARD_ITEM } from './wards.js';
 import { TP_COOLDOWN, TP_DURATION, TP_MANA, TP_SCROLL } from './tp.js';
 import { BRANCH_RANGE, cutTree, PLANTED_LIFETIME, plantTree, TANGO_RANGE } from './trees.js';
 import { syncAttackCooldown } from './attributes.js';
+import { FULL_SELL_TIME } from './sellback.js';
 
 export const ITEMS = {
   [TP_SCROLL]: { name: 'Town Portal Scroll', cost: 100, charges: 1,
@@ -90,10 +91,11 @@ export function getItemValue(item) {
 }
 
 export function getSellPrice(item) {
-  return (typeof item === 'string' ? ITEMS[item].cost : getItemValue(item)) * 0.5;
+  if (typeof item === 'string') return ITEMS[item].cost * 0.5;
+  const heldCredit = (item.components ?? []).reduce((sum, part) => sum + ITEMS[part.id].cost, 0);
+  return (getItemValue(item) - heldCredit) * (item.fullSellTimer > 0 ? 1 : 0.5);
 }
 
-const STASH_REFUND_TIME = 10;
 const RECIPES = {
   magic_wand: ['recipe_magic_wand', 150, 'magic_stick', 'iron_branch', 'iron_branch'],
   wraith_band: ['recipe_wraith_band', 210, 'circlet', 'slippers'],
@@ -273,6 +275,7 @@ function assemble(hero, storages, state, incoming, cargo = []) {
       if (index >= 0) cargo.splice(index, 1);
     }
     storage[slot] = { id: result, charges: stick?.charges ?? ITEMS[result].charges ?? null,
+      fullSellTimer: Math.min(...matched.map((item) => item.fullSellTimer ?? 0)),
       cooldown: stick?.cooldown ?? 0, backpackCooldown, storedRune: null, storedRuneTimer: 0 };
   });
   if (hero.quickbuyTarget === result) hero.quickbuyTarget = null;
@@ -285,7 +288,8 @@ export function buyItem(hero, itemId, state) {
   const { remote, components, price, destination } = purchasePlan(hero, itemId, state);
   const { charges = null, treadAttr } = ITEMS[itemId];
   hero.gold -= price;
-  const item = { id: itemId, charges, cooldown: 0, storedRune: null, storedRuneTimer: 0 };
+  const item = { id: itemId, charges, cooldown: 0, storedRune: null, storedRuneTimer: 0,
+    fullSellTimer: Math.min(FULL_SELL_TIME, ...components.map((part) => part.fullSellTimer ?? 0)) };
   if (itemId === 'blood_grenade' && state && hero.grenadeReadyAt > state.matchTime) {
     item.cooldown = hero.grenadeReadyAt - state.matchTime;
   }
@@ -293,8 +297,7 @@ export function buyItem(hero, itemId, state) {
   if (assemble(hero, remote ? [hero.stash] : carriedItems(hero), state, item)) return true;
   const stack = !remote && itemId === TP_SCROLL ? hero.tpSlot : destination.storage[destination.slot];
   if (canStack(stack, itemId)) {
-    const incoming = { charges, refundUntil: remote ? state.matchTime + STASH_REFUND_TIME : undefined };
-    const merge = () => mergeCharges(stack, incoming, remote ? state.matchTime : undefined);
+    const merge = () => mergeCharges(stack, item);
     if (destination?.storage === hero.inventory) changeInventory(hero, merge);
     else merge();
     return true;
@@ -310,7 +313,6 @@ export function buyItem(hero, itemId, state) {
   }
   if (remote) {
     item.components = held;
-    item.refundUntil = state.matchTime + STASH_REFUND_TIME;
     destination.storage[destination.slot] = item;
   } else {
     equipItem(hero, item, destination, held);
@@ -325,12 +327,11 @@ function settleOrder(hero, item, components) {
     item.cooldown = stick.cooldown;
   }
   for (const part of components) {
+    item.fullSellTimer = Math.min(item.fullSellTimer ?? 0, part.fullSellTimer ?? 0);
     const storage = carriedItems(hero).find((slots) => slots.includes(part));
     if (storage) storage[storage.indexOf(part)] = null;
   }
   delete item.components;
-  delete item.refundUntil;
-  delete item.refunds;
 }
 
 function equipItem(hero, item, { storage, slot }, components) {
@@ -340,21 +341,15 @@ function equipItem(hero, item, { storage, slot }, components) {
   });
 }
 
-function mergeCharges(target, source, matchTime) {
-  if (matchTime !== undefined && ITEMS[target.id].stackable) {
-    // Keep each purchase's original refund deadline when charges share a stash slot.
-    const refunds = (item) => item.refunds ?? [{ charges: item.charges, refundUntil: item.refundUntil }];
-    target.refunds = [...refunds(target), ...refunds(source)].filter((lot) => lot.refundUntil >= matchTime);
-    delete target.refundUntil;
-  } else if (source.refundUntil !== undefined && matchTime !== undefined) {
-    target.refundUntil = source.refundUntil;
-  }
+function mergeCharges(target, source) {
+  const incomingTimer = source.fullSellTimer ?? 0;
+  target.fullSellTimer = target.charges > 0 ? Math.min(target.fullSellTimer ?? 0, incomingTimer) : incomingTimer;
   target.charges += source.charges;
 }
 
 export function deliverItem(hero, item, state) {
   if (item.id === TP_SCROLL) {
-    hero.tpSlot.charges += item.charges;
+    mergeCharges(hero.tpSlot, item);
     return true;
   }
   if (assemble(hero, carriedItems(hero), state, item)) return true;
@@ -374,16 +369,6 @@ export function deliverCargo(hero, cargo, state) {
   return cargo.filter((item) => !deliverItem(hero, item, state));
 }
 
-export function getStashSellPrice(item, matchTime) {
-  const heldCredit = (item.components ?? []).reduce((sum, part) => sum + ITEMS[part.id].cost, 0);
-  const value = getItemValue(item) - heldCredit;
-  if (item.refunds) {
-    const refundable = item.refunds.reduce((sum, lot) => sum + (matchTime <= lot.refundUntil ? lot.charges : 0), 0);
-    return (value + refundable * ITEMS[item.id].cost / ITEMS[item.id].charges) * 0.5;
-  }
-  return matchTime <= item.refundUntil ? value : value * 0.5;
-}
-
 const ITEM_STORAGES = ['inventory', 'backpack', 'stash'];
 
 export function sellItem(hero, slotIndex, state, location = 'inventory') {
@@ -392,11 +377,6 @@ export function sellItem(hero, slotIndex, state, location = 'inventory') {
   const storage = hero?.[location];
   const item = Number.isInteger(slotIndex) && storage?.[slotIndex];
   if (!item || isItemReserved(hero, item, state)) return false;
-  if (location === 'stash') {
-    hero.gold += getStashSellPrice(item, state.matchTime);
-    storage[slotIndex] = null;
-    return true;
-  }
   hero.gold += getSellPrice(item);
   if (location === 'inventory') replaceItem(hero, slotIndex, null);
   else storage[slotIndex] = null;
@@ -414,7 +394,7 @@ export function moveItem(state, hero, from, to) {
   const item = source[from.slot], target = destination[to.slot];
   if (!item) return false;
   if (fromStash && !toStash && item.id === TP_SCROLL) {
-    hero.tpSlot.charges += item.charges;
+    mergeCharges(hero.tpSlot, item);
     source[from.slot] = null;
     return true;
   }
@@ -431,7 +411,7 @@ export function moveItem(state, hero, from, to) {
   changeInventory(hero, () => {
     if (completing) settleOrder(hero, completing, components);
     if (stacking) {
-      mergeCharges(target, item, toStash ? state.matchTime : undefined);
+      mergeCharges(target, item);
       if (to.storage === 'inventory') {
         const delay = from.storage === 'backpack' && !atBase ? BACKPACK_ACTIVATION_DELAY : item.backpackCooldown ?? 0;
         if (from.storage === 'backpack' && atBase) target.backpackCooldown = 0;
@@ -440,7 +420,7 @@ export function moveItem(state, hero, from, to) {
       source[from.slot] = null;
     } else {
       const movingTp = completing?.id === TP_SCROLL;
-      if (movingTp) hero.tpSlot.charges += completing.charges;
+      if (movingTp) mergeCharges(hero.tpSlot, completing);
       const swap = movingTp || components.includes(target) ? null : target;
       activation(item, from.storage, to.storage);
       activation(swap, to.storage, from.storage);
@@ -465,6 +445,7 @@ export function useItem(state, hero, slotIndex) {
   if (item.id === 'blink_dagger') return 'blinkPlacement';
   if (getTreeItem(state, hero, slotIndex)) return item.id === 'iron_branch' ? 'treePlacement' : 'treeTarget';
   if (item.id === 'power_treads') {
+    item.fullSellTimer = 0;
     changeInventory(hero, () => { item.treadAttr = NEXT_TREAD[item.treadAttr]; }, true);
     queueSound(state, 'treads_toggle', hero);
     return true;
@@ -475,6 +456,7 @@ export function useItem(state, hero, slotIndex) {
 
   const { buff, heal, mana, maxCharges, cooldown } = ITEMS[item.id];
   if (maxCharges) {
+    item.fullSellTimer = 0;
     const amount = item.charges * 15;
     hero.hp = Math.min(hero.maxHp, hero.hp + amount);
     hero.mana = Math.min(hero.maxMana, hero.mana + amount);
@@ -499,6 +481,7 @@ export function useItem(state, hero, slotIndex) {
 export function consumeItemCharge(hero, slot) {
   const item = hero.inventory[slot];
   changeInventory(hero, () => {
+    item.fullSellTimer = 0;
     if (--item.charges <= 0 && item.id !== 'bottle') hero.inventory[slot] = null;
   });
 }
@@ -517,11 +500,15 @@ export function castTreeItem(state, hero, { slot, item, target }) {
     || distanceBetween(hero, target) > ITEMS[item.id].treeRange + 1e-7) return false;
   if (item.id === 'iron_branch') {
     if (!plantTree(state, target.x, target.y)) return false;
+    item.fullSellTimer = 0;
     replaceItem(hero, slot, null);
     return true;
   }
   if (!cutTree(target, state)) return false;
-  if (item.id === 'quelling_blade') item.cooldown = isWtfMode(state, hero) ? 0 : ITEMS[item.id].cooldown;
+  if (item.id === 'quelling_blade') {
+    item.cooldown = isWtfMode(state, hero) ? 0 : ITEMS[item.id].cooldown;
+    item.fullSellTimer = 0;
+  }
   else {
     const duration = target.isPlanted ? TANGO.plantedDuration : TANGO.duration;
     const current = hero.modifiers.tango;
@@ -561,6 +548,7 @@ export function blockMagicDamage(state, target, incoming, damage) {
     && item.charges > 0 && !item.cooldown);
   if (slot < 0) return damage;
   const item = target.inventory[slot];
+  item.fullSellTimer = 0;
   item.cooldown = isWtfMode(state, target) ? 0 : ITEMS[item.id].cooldown;
   if (--item.charges === 0) replaceItem(target, slot, null);
   addItemEffect(state, 'raindrop_block', target);

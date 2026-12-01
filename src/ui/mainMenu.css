@@ -66,3 +66,24 @@
 .start-menu [role='status'] {
   color: #e5c69c;
 }
+.fullscreen-prompt {
+  box-sizing: border-box;
+  width: min(468px, calc(100vw - 32px));
+  padding: clamp(18px, 4vw, 28px);
+  border: 1px solid #a48758;
+  border-top: 2px solid #dfbf7d;
+  border-radius: 6px;
+  background: linear-gradient(150deg, #34312c, #191f29 64%);
+  color: #f0e2c7;
+  box-shadow: 0 18px 70px #08070bd9;
+  pointer-events: auto;
+}
+.fullscreen-prompt::backdrop { background: #070a10bf; }
+.fullscreen-prompt h2 { margin: 0; color: #f9d99d; font: 700 25px/1.15 Georgia, serif; }
+.fullscreen-prompt p { margin: 12px 0 18px; color: #d3ced1; line-height: 1.55; }
+.fullscreen-prompt label { display: flex; gap: 8px; align-items: center; }
+.fullscreen-prompt input { accent-color: #e0b778; }
+.fullscreen-prompt footer { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; margin-top: 20px; }
+.fullscreen-prompt button { padding: 8px 11px; border: 1px solid #756650; border-radius: 4px; background: #232734; color: #f0e2c7; cursor: pointer; }
+.fullscreen-prompt .fullscreen-enter { background: linear-gradient(#ac8349, #6e4b26); color: #fff3d4; font-weight: 700; }
+.fullscreen-prompt :focus-visible { outline: 2px solid #f4c578; outline-offset: 3px; }

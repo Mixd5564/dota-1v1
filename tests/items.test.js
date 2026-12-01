@@ -50,7 +50,7 @@ test('buy and sell validate gold and slots and preserve passive stats', () => {
   for (const part of ['circlet', 'slippers', 'recipe_wraith_band']) assert.ok(buyItem(id, part));
   assert.deepEqual([hero.maxHp, hero.maxMana, hero.attackDamage, hero.armor], [666, 316, 58, 4.5]);
   assert.equal(sellItem(id, 1), true);
-  assert.equal(hero.gold, 297.5);
+  assert.equal(hero.gold, 550);
   assert.equal(sellItem(id, 0), true);
   assert.deepEqual([hero.hp, hero.mana, hero.attackDamage], [400, 180, 52]);
   near(hero.armor, 2);

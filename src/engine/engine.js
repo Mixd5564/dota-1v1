@@ -15,6 +15,7 @@ import { awardGold } from './matchStats.js';
 import { getNextAffordableQuickbuyItem, getQuickbuyComponents, isQuickbuyStepReady } from './quickbuy.js';
 import { findRuneAt, pickupRune, spawnPowerRune, updateRunes } from './runes.js';
 import { queueSound } from './soundEvents.js';
+import { updateSellTimers } from './sellback.js';
 import { getSoulLimit, learnTalent } from './talents.js';
 import { canDeny, isEnemy, setAttackTarget } from './targeting.js';
 import { dropTowerAggro } from './towers.js';
@@ -245,6 +246,7 @@ export function createEngine({ random = Math.random, botEnabled = true, mode, bo
     const spec = ITEMS.cyclone;
     if (target !== hero && (target.team === hero.team || hero.modifiers.fear || hero.tpChannel
       || Math.hypot(hero.x - target.x, hero.y - target.y) > spec.range || !isEntityVisible(state, hero.team, target))) return false;
+    hero.inventory[slot].fullSellTimer = 0;
     if (!isWtfMode(state, hero)) {
       hero.mana -= spec.manaCost;
       hero.inventory[slot].cooldown = spec.cooldown;
@@ -275,6 +277,7 @@ export function createEngine({ random = Math.random, botEnabled = true, mode, bo
     hero.x = hero.targetX = destination.x;
     hero.y = hero.targetY = destination.y;
     item.cooldown = isWtfMode(state, hero) ? 0 : BLINK_COOLDOWN;
+    item.fullSellTimer = 0;
     addItemEffect(state, 'blink', origin, false, true);
     addItemEffect(state, 'blink', hero, false);
     queueSound(state, 'blink', isEntityVisible(state, 'radiant', origin) ? origin : hero);
@@ -363,7 +366,7 @@ export function createEngine({ random = Math.random, botEnabled = true, mode, bo
   function skipSandboxPrematch() {
     if (state.matchTime >= 0) return false;
     const delta = -state.matchTime;
-    // Keep active effects and refunds on their remaining time when the match clock jumps.
+    // Keep active effects on their remaining time when the match clock jumps.
     const shift = (entry, field) => {
       if (Number.isFinite(entry?.[field])) entry[field] += delta;
     };
@@ -377,11 +380,6 @@ export function createEngine({ random = Math.random, botEnabled = true, mode, bo
     for (const team of ['radiant', 'dire']) {
       for (const field of ['readyAt', 'activeUntil', 'creepActiveUntil']) shift(state.glyph[team], field);
       shift(state.wardShop[team], 'nextAt');
-      const { stash, inventory, backpack } = state.entities[team + 'Hero'];
-      for (const item of [...stash, ...inventory, ...backpack, ...state.couriers[team].cargo]) {
-        shift(item, 'refundUntil');
-        for (const lot of item?.refunds ?? []) shift(lot, 'refundUntil');
-      }
     }
     bot?.shiftClock(delta);
     state.matchTime = 0;
@@ -419,6 +417,7 @@ export function createEngine({ random = Math.random, botEnabled = true, mode, bo
       updateWards(state);
       updateTrees(state, step);
       const earningTime = Math.min(step, Math.max(0, state.matchTime));
+      for (const hero of heroes) updateSellTimers(state, hero, step);
       if (earningTime > 0) {
         for (const hero of heroes) awardGold(state, hero, PASSIVE_GOLD_PER_SECOND * earningTime);
       }

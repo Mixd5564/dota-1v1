@@ -3,6 +3,7 @@ import { once } from 'node:events';
 import test from 'node:test';
 import { WebSocket } from 'ws';
 import { createEngine } from '../src/engine/engine.js';
+import { laneToWorld } from '../src/engine/map.js';
 import { GAME_VERSION } from '../src/engine/config.js';
 import { CHANGELOG } from '../src/ui/changelogData.js';
 import { createGameServer } from '../server/index.js';
@@ -83,6 +84,55 @@ async function client(url) {
   return { socket, until, send, cmd: (name, ...args) => send('cmd', { name, args }) };
 }
 
+test('both clients receive the full-price countdown and its immediate reset after a real attack', async (t) => {
+  const server = createGameServer();
+  server.http.listen(0, '127.0.0.1');
+  await once(server.http, 'listening');
+  t.after(() => server.close());
+  const url = 'ws://127.0.0.1:' + server.http.address().port + '/ws';
+  const [a, b] = await Promise.all([client(url), client(url)]);
+  a.send('create');
+  const { code } = await a.until('room');
+  b.send('join', { code });
+  await b.until('room');
+  a.send('prematch', { skip: true });
+  a.send('ready');
+  b.send('ready');
+  await a.until('room', (msg) => msg.skipPrematch && msg.players.every((player) => player.ready));
+  a.send('start');
+  const sides = await Promise.all([a, b].map(async (socket) => [socket, (await socket.until('snapshot')).state.localSide]));
+  const { engine } = server.manager.rooms.get(code).match;
+  const { state } = engine;
+  const player = (snapshot, side) => snapshot.state.entities.find(({ id }) => id === side + 'Hero');
+  for (const [socket, side] of sides) {
+    const hero = state.entities[side + 'Hero'];
+    Object.assign(hero, state.couriers[side].base);
+    engine.issueStopCommand(hero.id);
+    socket.cmd('buyItem', 'iron_branch');
+  }
+  for (const [socket, side] of sides) {
+    await socket.until('snapshot', (msg) => {
+      const timer = player(msg, side)?.inventory[0]?.fullSellTimer;
+      return timer > 9 && timer < 10;
+    });
+  }
+  state.nextWaveAt = Infinity;
+  state.creeps = [];
+  state.units = state.units.filter((unit) => unit.type !== 'creep');
+  for (const [, side] of sides) {
+    const hero = state.entities[side + 'Hero'];
+    const across = side === 'radiant' ? -50 : 50;
+    Object.assign(hero, laneToWorld(0, across));
+    Object.assign(state.entities[side + 'T1'], laneToWorld(side === 'radiant' ? -1100 : 1100, 0));
+    engine.issueStopCommand(hero.id);
+  }
+  for (const [socket, side] of sides) socket.cmd('issueAttackCommand', (side === 'radiant' ? 'dire' : 'radiant') + 'Hero', false);
+  for (const [socket, side] of sides) {
+    const hit = await socket.until('snapshot', (msg) => player(msg, side)?.inventory[0]?.fullSellTimer === 0);
+    assert.ok(player(hit, side).hp < player(hit, side).maxHp);
+  }
+});
+
 test('two sockets play, reconnect, rematch with swapped sides, and time out', async (t) => {
   const server = createGameServer({ graceMs: 500 });
   server.http.listen(0, '127.0.0.1');
@@ -92,7 +142,7 @@ test('two sockets play, reconnect, rematch with swapped sides, and time out', as
     url = 'ws://' + host + '/ws';
   assert.deepEqual(await (await fetch('http://' + host + '/health')).json(), {
     ok: true,
-    version: '3.1.0',
+    version: '3.2.0',
   });
   assert.equal(CHANGELOG[0].version, GAME_VERSION);
   const a = await client(url),

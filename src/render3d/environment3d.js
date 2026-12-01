@@ -5,6 +5,7 @@ import { canPlantTree, PLANTED_RADIUS } from '../engine/trees.js';
 import { isPointVisible } from '../engine/vision.js';
 import { createEnvironmentLayout } from './environmentLayout.js';
 import { terrainHeight } from './coords.js';
+import { makeSurfaceTextures } from './terrainTextures.js';
 
 function painted(geometry, color) {
   if (geometry.index) {
@@ -54,17 +55,21 @@ function rock(team) {
 function tree(kind) {
   if (kind === 'pine') return solid([
     timber([0, 0, 0], [0, .9, 0], .18, 0x77523a),
-    cone(.92, .46, .41, 0x375c46), cone(.75, .46, .58, 0x51784c), cone(.54, .46, .77, 0x759151),
+    cone(.96, .44, .36, 0x245243), cone(.82, .46, .51, 0x347154),
+    cone(.65, .49, .66, 0x508651), cone(.42, .38, .84, 0x88aa63),
   ]);
   if (kind === 'grove') return solid([
     timber([0, 0, 0], [.1, .83, 0], .18, 0x6d5038),
-    boulder(0, .75, 0, .76, .28, .68, 0xa1a752),
-    boulder(.5, .62, -.05, .42, .25, .56, 0x6c914b),
-    boulder(-.46, .62, .18, .44, .24, .5, 0x557d4c),
+    boulder(0, .75, 0, .76, .28, .68, 0x8eae56),
+    boulder(.5, .62, -.05, .42, .25, .56, 0x4b8a51),
+    boulder(-.46, .62, .18, .44, .24, .5, 0x326b47),
+    boulder(.18, .92, .19, .45, .19, .41, 0x9dbb72),
+    boulder(-.14, .58, -.47, .52, .23, .41, 0x608952),
   ]);
   if (kind === 'charredPine') return solid([
     timber([0, 0, 0], [.05, .96, 0], .2, 0x4c3b38),
-    cone(.78, .44, .44, 0x3c4047), cone(.62, .41, .62, 0x4b4951), cone(.38, .36, .82, 0x59545c),
+    cone(.78, .36, .42, 0x302d37), cone(.61, .38, .59, 0x494150), cone(.34, .34, .8, 0x716073),
+    timber([0, .45, 0], [.65, .64, -.32], .076, 0x775d5d),
   ]);
   if (kind === 'planted') return solid([
     timber([0, 0, 0], [.08, .9, 0], .18, 0x837047),
@@ -78,6 +83,8 @@ function tree(kind) {
     timber([.13, .56, 0], [.72, .89, .2], .1, 0x66505d),
     timber([-.39, .52, -.12], [-.62, .84, -.06], .065, 0x77636a),
     timber([.12, .43, .01], [.5, .64, -.65], .095, 0x584853),
+    timber([.43, .66, .13], [.59, .93, .26], .054, 0x805b64),
+    timber([-.34, .59, -.2], [-.62, .63, -.46], .045, 0x624950),
   ]);
 }
 
@@ -120,9 +127,9 @@ function decorationGeometry(kind, team) {
   }
 }
 
-function material(visibility, clock, glowing = false) {
+function material(visibility, clock, glowing = false, bark = null) {
   const mat = new T.MeshStandardMaterial({
-    vertexColors: true, flatShading: true, roughness: .9,
+    vertexColors: true, flatShading: true, roughness: .9, map: bark,
     emissive: glowing ? 0xff6c22 : 0,
     emissiveIntensity: glowing ? .36 : 0,
   });
@@ -155,6 +162,8 @@ export function createEnvironment(scene, visibility) {
   const pose = new T.Object3D(), clock = { value: 0 };
   const stone = material(visibility, clock);
   const glow = material(visibility, clock, true);
+  const bark = visibility.image?.ownerDocument ? makeSurfaceTextures(visibility.image.ownerDocument, 'bark').map : null;
+  const forestSurface = material(visibility, clock, false, bark);
 
   function batch(group, entries, geometry, surface, shadows, dynamic = false) {
     const mesh = new T.InstancedMesh(geometry, surface, entries.length);
@@ -229,7 +238,7 @@ export function createEnvironment(scene, visibility) {
   highlight.visible = false;
   scene.add(highlight);
   const neutralTint = new T.Color(1, 1, 1), highlightTint = new T.Color(1.13, 1.55, 1.12);
-  let registry, highlighted;
+  let registry, highlighted, revision;
 
   function writeTree(mesh, index, entry, shown) {
     pose.position.set(entry.x, terrainHeight(entry.x, entry.y), entry.y);
@@ -252,8 +261,8 @@ export function createEnvironment(scene, visibility) {
       });
     }
     for (const [kind, entries] of variants) {
-      const crown = batch(primary, entries, tree(kind), stone, true, true);
-      const stumps = batch(primary, entries, stump, stone, true, true);
+      const crown = batch(primary, entries, tree(kind), forestSurface, true, true);
+      const stumps = batch(primary, entries, stump, forestSurface, true, true);
       stumps.name = kind + ' stumps';
       entries.forEach((entry, index) => {
         crown.setColorAt(index, neutralTint);
@@ -266,6 +275,7 @@ export function createEnvironment(scene, visibility) {
 
   function updateForest(state, target) {
     if (!forest.size) initializeForest(state.trees);
+    const changed = state.trees !== registry || state.treeRevision === undefined || state.treeRevision !== revision;
     if (state.trees !== registry) {
       registry = state.trees;
       for (const tree of registry) {
@@ -273,7 +283,8 @@ export function createEnvironment(scene, visibility) {
         if (record) record.entry.source = tree;
       }
     }
-    for (const record of forest.values()) {
+    revision = state.treeRevision;
+    if (changed) for (const record of forest.values()) {
       const { crown, stumps, index, entry } = record;
       if (record.alive === entry.source.alive) continue;
       record.alive = entry.source.alive;

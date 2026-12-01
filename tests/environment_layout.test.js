@@ -39,7 +39,7 @@ test('cutting and regrowing a tree only toggles the existing crown and stump ins
   };
   assert.ok(scale(crown) > 0);
   assert.equal(scale(stumps), 0);
-  cutTree(tree);
+  cutTree(tree, state);
   environment.update(state);
   assert.equal(scale(crown), 0);
   assert.ok(scale(stumps) > 0);

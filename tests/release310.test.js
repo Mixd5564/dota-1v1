@@ -39,7 +39,7 @@ function setup(mode = 'sandbox') {
   return { game, state, hero, foe, buy, craft, slot };
 }
 
-test('all official item images are valid PNGs and all 31 protected files retain their original SHA-256', () => {
+test('all official item images are valid PNGs and all 46 protected files retain their original SHA-256', () => {
   for (const id of FILES) {
     const data = readFileSync(new URL(`public/assets/icons/${id}.png`, ROOT));
     assert.ok(data.length > 8, id);
@@ -47,7 +47,7 @@ test('all official item images are valid PNGs and all 31 protected files retain 
     assert.ok(ICONS[id].endsWith(`/assets/icons/${id}.png`));
   }
   const protectedFiles = readFileSync(new URL('tests/protected-assets.sha256', ROOT), 'utf8').trim().split(/\r?\n/);
-  assert.equal(protectedFiles.length, 31);
+  assert.equal(protectedFiles.length, 46);
   for (const line of protectedFiles) {
     const [sha, path] = line.split('  ');
     assert.equal(createHash('sha256').update(readFileSync(new URL(path, ROOT))).digest('hex'), sha, path);

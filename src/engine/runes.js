@@ -37,6 +37,7 @@ export function findRuneAt(state, x, y) {
 
 export function activateStoredRune(state, hero, bottle) {
   if (!bottle.storedRune) return false;
+  bottle.fullSellTimer = 0;
   applyPowerRune(hero, bottle.storedRune);
   bottle.storedRune = null;
   bottle.storedRuneTimer = 0;

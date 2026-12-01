@@ -1,5 +1,5 @@
 export const GLYPH = { buildingDuration: 7, creepDuration: 3, maxCharges: 2, initialCharges: 1, rechargeTime: 360 };
-export const GAME_VERSION = '3.1.0';
+export const GAME_VERSION = '3.2.0';
 export const PREMATCH_DURATION = 90;
 export const NECROMASTERY = {
   limit: 20,

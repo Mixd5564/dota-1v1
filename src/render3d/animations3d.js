@@ -1,3 +1,5 @@
+import { animateActorModel } from './actorModels.js';
+
 export function attackPose(unit) {
   if (unit.windupRemaining != null && unit.attackPoint > 0)
     return -(1 - Math.max(0, unit.windupRemaining) / unit.attackPoint);
@@ -16,7 +18,8 @@ export function animateActor(actor, unit, time) {
   const cast = unit.casting;
   const progress = cast ? 1 - cast.remaining / cast.castPoint : 0;
   const ultimate = cast?.slot === 'R';
-  const thrust = attackPose(unit) + (ultimate ? 0 : progress);
+  const attack = attackPose(unit);
+  const thrust = attack + (ultimate ? 0 : progress);
   const moving = unit.type === 'hero' || unit.type === 'courier' || unit.type === 'creep';
   const blend = 1 - Math.exp(-dt * 28);
   mesh.rotation.z += ((moving ? -.13 * speed - .32 * thrust : 0) - mesh.rotation.z) * blend;
@@ -26,6 +29,7 @@ export function animateActor(actor, unit, time) {
   actor.lift = (actor.lift || 0) + ((ultimate ? progress * (24 + Math.sin(time * 48) * 3) : 0) - (actor.lift || 0)) * blend;
   mesh.position.y += actor.lift;
   if (unit.type === 'hero') mesh.scale.setScalar(Math.min(1, .3 + (time - (unit.respawnedAt ?? -Infinity)) * 3));
+  if (mesh.userData.rig) animateActorModel(mesh.userData.rig, unit, time, speed, actor.stride, attack, cast?.slot, progress);
   actor.time = time;
   actor.x = unit.x;
   actor.z = unit.y;

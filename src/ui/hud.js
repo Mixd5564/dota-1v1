@@ -6,7 +6,7 @@ import { BACKPACK_ACTIVATION_DELAY, BACKPACK_SIZE, FOUNTAIN_REJUVENATION, GLYPH,
   HASTE_MOVE_SPEED, INVENTORY_SIZE, isWtfMode, NECROMASTERY } from '../engine/config.js';
 import { GLYPH_DURATION, GLYPH_COOLDOWN, canActivateGlyph, glyphCooldown } from '../engine/glyph.js';
 import { getAttackSpeed, getAttribute, getMagicResistanceBreakdown } from '../engine/attributes.js';
-import { ITEMS, getAttributeBonuses, getSellPrice, getStashSellPrice, isInBaseShop, isItemReserved } from '../engine/items.js';
+import { ITEMS, getAttributeBonuses, getSellPrice, isInBaseShop, isItemReserved } from '../engine/items.js';
 import { getAttackDamage, getEffectiveArmor, getEffectiveHpRegen, getEffectiveManaRegen, getMoveSpeed } from '../engine/modifiers.js';
 import { distanceBetween } from '../engine/movement.js';
 import { getLevelProgress } from '../engine/progression.js';
@@ -103,6 +103,11 @@ function attributeMarkup(spec, mode = spec?.treadAttr) {
 
 function treadDescription(item) {
   return item?.treadAttr ? `${TREAD_LABELS[item.treadAttr]} +${ITEMS.power_treads.attributes[item.treadAttr]}` : '';
+}
+
+function saleLabel(item) {
+  const seconds = Math.ceil(item.fullSellTimer ?? 0);
+  return `ПКМ · Продать за ${Math.floor(getSellPrice(item))} зол. (${seconds ? `100% · ${seconds}с` : '50%'})`;
 }
 
 function drawAttributes(element, spec, mode) {
@@ -311,6 +316,7 @@ export function createHUD(root, engine, onRematch = () => {}, {
               <div class="ability-tooltip" id="item-tip-${index}" data-field="item-tooltip-${index}" role="tooltip" hidden>
                 <strong data-field="item-${index}"></strong><small data-field="item-type-${index}"></small>
                 <span data-field="item-description-${index}"></span>
+                <span data-field="item-sale-${index}" class="item-sale"></span>
                 <div data-field="attributes-item-${index}"></div>
               </div>
             </div>`).join('')}
@@ -541,7 +547,7 @@ export function createHUD(root, engine, onRematch = () => {}, {
   const courierHealthFill = courierHealth.querySelector('i');
   const cargoList = root.querySelector('.courier-cargo');
   let lastCargo;
-  function drawStoredSlots(buttons, hero, location, matchTime, readOnly = false) {
+  function drawStoredSlots(buttons, hero, location, readOnly = false) {
     buttons.forEach((button, index) => {
       const item = hero[location][index];
       setIcon(fields[`${location}-icon-${index}`], getItemIcon(item));
@@ -549,9 +555,10 @@ export function createHUD(root, engine, onRematch = () => {}, {
       button.dataset.treadAttr = item?.treadAttr ?? '';
       button.draggable = Boolean(item && !readOnly);
       button.classList.toggle('filled', Boolean(item));
-      const price = item && (location === 'stash' ? getStashSellPrice(item, matchTime) : getSellPrice(item));
+      const reserved = item && isItemReserved(hero, item, engine.state);
+      button.dataset.sellSeconds = item?.fullSellTimer > 0 && !readOnly && !reserved ? Math.ceil(item.fullSellTimer) : '';
       const details = item ? [ITEMS[item.id].name, treadDescription(item), item.charges == null ? '' : `Заряды: ${item.charges}`,
-        readOnly ? '' : `ПКМ — продать за ${price} золота`] : ['Пустой слот'];
+        readOnly ? '' : reserved ? 'Компонент ожидает доставки' : saleLabel(item)] : ['Пустой слот'];
       button.title = details.filter(Boolean).join(' · ');
       button.setAttribute('aria-label', button.title);
     });
@@ -815,9 +822,13 @@ export function createHUD(root, engine, onRematch = () => {}, {
         button.setAttribute('aria-disabled', String(readOnly));
         button.classList.toggle('filled', Boolean(item));
         button.classList.toggle('backpack-locked', delay > 0);
-        const details = spec ? [treadDescription(item), itemStatsText(spec), spec.description, readOnly ? '' : isItemReserved(hero, item, engine.state)
-          ? 'Компонент оплаченного улучшения · ожидает доставки'
-          : `ПКМ · продать за ${getSellPrice(item)} золота`] : [];
+        const reserved = item && isItemReserved(hero, item, engine.state);
+        const details = spec ? [treadDescription(item), itemStatsText(spec), spec.description] : [];
+        const sale = fields[`item-sale-${index}`];
+        sale.textContent = !item || readOnly ? '' : reserved ? 'Компонент ожидает доставки' : saleLabel(item);
+        const seconds = !readOnly && !reserved && item?.fullSellTimer > 0 ? Math.ceil(item.fullSellTimer) : '';
+        button.dataset.sellSeconds = seconds;
+        sale.classList.toggle('full-price', Boolean(seconds));
         if (delay) details.unshift(`Неактивен ещё ${Math.ceil(delay)} с`);
         if (rune) details.unshift(`${RUNE_LABELS[item.storedRune]} · ${Math.ceil(item.storedRuneTimer)}s`);
         fields[`item-description-${index}`].textContent = details.filter(Boolean).join('\n');
@@ -827,8 +838,8 @@ export function createHUD(root, engine, onRematch = () => {}, {
       drawQuickbuy(player);
       const hasStash = player.stash.some(Boolean);
       stashPanel.hidden = !hasStash && !shopOpen;
-      drawStoredSlots(backpack, hero, 'backpack', matchTime, readOnly);
-      if (!stashPanel.hidden) drawStoredSlots(stash, player, 'stash', matchTime);
+      drawStoredSlots(backpack, hero, 'backpack', readOnly);
+      if (!stashPanel.hidden) drawStoredSlots(stash, player, 'stash');
       fields['tp-count'].textContent = hero.tpSlot.charges;
       drawCooldown(tpButton, fields['tp-cooldown'], hero.tpSlot.cooldown, TP_COOLDOWN);
       tpButton.classList.toggle('aiming', !readOnly && isTpAiming());

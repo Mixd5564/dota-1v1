@@ -58,6 +58,7 @@ export function placeWard(state, hero, { slot, item, x, y }) {
   state.wards.push(ward);
   state.entities[id] = ward;
   queueSound(state, 'ward_place', { team: hero.team, x, y });
+  item.fullSellTimer = 0;
   if (--item.charges === 0) hero.inventory[slot] = null;
   return true;
 }

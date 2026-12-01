@@ -1470,3 +1470,17 @@
 .changelog-minor li::marker { color: #8ca9c2; }
 .changelog-major li::marker { color: #e8b353; }
 .changelog-entry li + li { margin-top: 3px; }
+.item-sale:empty { display: none; }
+.item-sale.full-price { color: #f2cf89; font-weight: 700; }
+.item-slot[data-sell-seconds]:not([data-sell-seconds=""])::after {
+  content: attr(data-sell-seconds) "с";
+  position: absolute;
+  top: 2px;
+  right: 2px;
+  padding: 0 2px;
+  border-radius: 2px;
+  background: #241a10eb;
+  color: #f5ce83;
+  font: 700 9px/12px system-ui, sans-serif;
+  pointer-events: none;
+}

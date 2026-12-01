@@ -1,6 +1,7 @@
 import * as T from 'three';
 import { RUNES } from '../engine/runes.js';
 import { loadModel } from './modelLoader.js';
+import { createActorModel } from './actorModels.js';
 const shapes = {
   gem: new T.OctahedronGeometry(1),
   plinth: new T.CylinderGeometry(.86, 1, 2, 8),
@@ -30,7 +31,7 @@ function tintMaterial(original, tint) {
 export function tintModel(root, tint) {
   root.userData.tint = tint;
   root.traverse((part) => {
-    if (!part.isMesh) return;
+    if (!part.isMesh || part.name === 'Soul core' || part.name === 'Soul seams' || part.name === 'Faction ring') return;
     const original = part.userData.originalMaterial ?? part.material;
     if (tint) {
       part.userData.originalMaterial = original;
@@ -64,11 +65,11 @@ export function part(group, shape, color, x, y, z, w, h, d = w) {
 }
 export const TOWER_CRYSTAL_Y = 96;
 export const heights = {
-  hero: 58,
+  hero: 80,
   tower: 116,
   creep_melee: 27,
   creep_ranged: 32,
-  courier: 24,
+  courier: 42,
   ward: 32,
   rune: 22,
 };
@@ -82,20 +83,13 @@ export function animateTower(root, time, night = 0) {
 }
 
 export function model(unit, key, useAsset = true, localSide = 'radiant') {
+  if (key === 'hero' || key === 'courier') return createActorModel(key, unit.team);
   const root = new T.Group(),
     body = new T.Group(),
     accent = unit.team !== localSide ? 0xe56373 : 0x8cde96;
   root.add(body);
   const add = (shape, color, ...dims) => part(body, shape, color, ...dims);
-  if (key === 'hero') {
-    add('pillar', 0x332835, 0, 20, 0, 16, 20);
-    add('gem', 0xff7335, 5, 34, 0, 11, 14);
-    for (const side of [-1, 1]) {
-      add('gem', 0x483447, -3, 36, side * 13, 12, 10);
-      add('spike', 0xda583b, -6, 44, side * 14, 5, 13).rotation.z = 0.35;
-      add('gem', 0xe77642, 11, 20, side * 17, 5, 11);
-    }
-  } else if (key === 'tower') {
+  if (key === 'tower') {
     const dark = unit.team === 'dire';
     const base = dark ? 0x39343f : 0x8d8270;
     const stone = dark ? 0x534753 : 0xc3b69a;
@@ -131,14 +125,19 @@ export function model(unit, key, useAsset = true, localSide = 'radiant') {
       add('pillar', 0x635347, 7, 14, 8, 2, 14);
       add('gem', accent, 7, 31, 8, 5, 5);
     } else add('gem', 0xc5ced0, 10, 12, 6, 12, 3);
-  } else if (key === 'courier') {
-    add('orb', accent, 0, 8, 0, 12, 8);
-    for (const s of [-1, 1]) add('gem', 0xf6e8c4, -3, 13, s * 12, 7, 3, 12);
   } else if (key === 'ward') {
     add('pillar', unit.sentry ? 0x537899 : 0xa78355, 0, 13, 0, 5, 13);
     add(unit.sentry ? 'gem' : 'orb', unit.sentry ? 0x53cafa : 0xf2d05a, 0, 29, 0, 10, 7);
     add('orb', 0x36253a, 7, 29, 0, 4, 5);
-  } else add('gem', RUNES[unit.type]?.color || 0xc78aff, 0, 14, 0, 10, 14);
+  } else {
+    const color = RUNES[unit.type]?.color || 0xc78aff;
+    const crystal = add('gem', color, 0, 14, 0, 10, 14);
+    const key = 'rune-glow-' + color;
+    if (!materials.has(key)) materials.set(key, new T.MeshStandardMaterial({
+      color, emissive: color, emissiveIntensity: .65, roughness: .34, flatShading: true,
+    }));
+    crystal.material = materials.get(key);
+  }
   if (useAsset) loadModel(key, heights[key]).then((asset) => {
     if (asset) {
       if (root.userData.disposed) {

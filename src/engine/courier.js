@@ -43,6 +43,7 @@ export function commandCourierDeliver(state, team) {
 
 function flyTo(courier, target, dt) {
   const distance = distanceBetween(courier, target);
+  if (distance > EPSILON) courier.angle = Math.atan2(target.y - courier.y, target.x - courier.x);
   const step = toWorldSpeed(courier.moveSpeed) * dt;
   if (distance <= step + EPSILON) {
     courier.x = target.x;

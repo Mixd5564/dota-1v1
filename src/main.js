@@ -9,6 +9,7 @@ import { createHUD } from './ui/hud.js';
 import { prepareTreadIcons } from './ui/icons.js';
 import { createMinimap } from './ui/minimap.js';
 import { createMainMenu } from './ui/mainMenu.js';
+import { createFullscreenPrompt } from './ui/fullscreen.js';
 import { createNetClient } from './net/netClient.js';
 import './ui/hud.css';
 import './ui/shop.css';
@@ -44,12 +45,13 @@ function resetView(hero) {
 }
 
 const hudRoot = document.querySelector('#hero-hud');
+const fullscreen = createFullscreenPrompt(document.body);
 const hud = createHUD(hudRoot, engine, resetView, {
   settings,
   onUseItem: (slot) => input.activateItem(slot),
   onTp: () => input.activateTp(),
   isTpAiming: () => input.tpMode,
-  isMenuOpen: () => startMenu?.open ?? false,
+  isMenuOpen: () => fullscreen.open || Boolean(startMenu?.open),
   onMenu() {
     net.leave();
     activeEngine = localEngine;
@@ -76,32 +78,39 @@ const net = createNetClient({
   room: room => startMenu.lobby(room),
   status: text => startMenu.status(text),
   expired() {
+    fullscreen.dismiss();
     activeEngine = localEngine;
     startMenu.show('network');
     startMenu.setOpen(true);
     hud.syncOverlay();
   },
   start(game) {
+    const reconnect = !fullscreen.open && activeEngine.room?.code === game.room?.code
+      && activeEngine.pauseBy === 'Переподключение…';
     activeEngine = game;
-    startMenu.setOpen(false);
+    if (reconnect) enterMatch(game.state.hero);
+    else fullscreen.beforeStart(() => enterMatch(game.state.hero));
     hud.syncOverlay();
-    resetView(game.state.hero);
-    canvas.focus();
   },
 });
 startMenu = createMainMenu(hudRoot, {
   net,
   onStart(options) {
-    net.leave();
-    activeEngine = localEngine;
-    engine.startNewMatch(options);
-    startMenu.setOpen(false);
-    hud.syncOverlay();
-    resetView(engine.state.hero);
-    canvas.focus();
+    fullscreen.beforeStart(() => {
+      net.leave();
+      activeEngine = localEngine;
+      engine.startNewMatch(options);
+      enterMatch(engine.state.hero);
+    });
   },
   onSettings: hud.toggleSettings,
 });
+function enterMatch(hero) {
+  startMenu.setOpen(false);
+  hud.syncOverlay();
+  resetView(hero);
+  canvas.focus();
+}
 startMenu.setOpen(true);
 net.resume(new URLSearchParams(location.search).get('room'));
 hud.syncOverlay();

@@ -1,5 +1,6 @@
 import { BIND_GROUPS, CAMERA_SPEED, MASTER_VOLUME, formatBindLabel, keyboardBind, mouseBind } from '../settings/settingsStore.js';
 import { GRAPHICS_OPTIONS } from '../settings/graphicsPresets.js';
+import { setSkipFullscreenPrompt, skipsFullscreenPrompt, toggleFullscreen } from './fullscreen.js';
 import { ABILITY_LABELS, escapeLabel } from './labels.js';
 
 const TOGGLES = {
@@ -53,6 +54,9 @@ export const SETTINGS_MARKUP = `
               min="${CAMERA_SPEED.min}" max="${CAMERA_SPEED.max}" step="${CAMERA_SPEED.step}">
           </label>
           ${['rightClickDeny', 'directionalMove', 'autoRepeatRightClick', 'showEnemyTowerRange', 'showDebugPanel'].map(checkbox).join('')}
+          <label class="settings-toggle"><span>Предлагать полноэкранный режим перед матчем</span>
+            <input type="checkbox" class="settings-fullscreen-prompt"></label>
+          <button type="button" class="settings-fullscreen-toggle">Переключить полноэкранный режим</button>
           <section class="settings-audio" aria-labelledby="settings-audio">
             <h3 id="settings-audio">Звук</h3>
             ${checkbox('soundEnabled')}
@@ -98,6 +102,7 @@ export function createSettingsModal(root, store, onOpenChange, onSoundTest, onMe
   const close = root.querySelector('.settings-close');
   const status = root.querySelector('.settings-status');
   const resume = root.querySelector('.settings-resume');
+  const fullscreenPrompt = root.querySelector('.settings-fullscreen-prompt');
   const speed = root.querySelector('[data-option="cameraSpeed"]');
   const speedLabel = root.querySelector('[for="camera-speed"]');
   const volume = root.querySelector('[data-option="masterVolume"]');
@@ -125,6 +130,7 @@ export function createSettingsModal(root, store, onOpenChange, onSoundTest, onMe
       button.setAttribute('aria-label', `${label} · ${waiting ? 'ожидание ввода' : bind}`);
     }
     for (const { id, input } of toggles) input.checked = settings[id];
+    fullscreenPrompt.checked = !skipsFullscreenPrompt(root.ownerDocument);
     for (const { id, select } of graphicsFields) select.value = String(settings.graphics[id]);
     speed.value = settings.cameraSpeed;
     speedLabel.textContent = `${settings.cameraSpeed} px/s`;
@@ -195,6 +201,10 @@ export function createSettingsModal(root, store, onOpenChange, onSoundTest, onMe
   }
   speed.addEventListener('input', () => store.setOption('cameraSpeed', Number(speed.value)));
   volume.addEventListener('input', () => store.setOption('masterVolume', Number(volume.value)));
+  fullscreenPrompt.addEventListener('change', () => setSkipFullscreenPrompt(root.ownerDocument, !fullscreenPrompt.checked));
+  root.querySelector('.settings-fullscreen-toggle').addEventListener('click', () => {
+    void toggleFullscreen(root.ownerDocument);
+  });
   root.querySelector('.settings-sound-test').addEventListener('click', onSoundTest);
   close.addEventListener('click', () => setOpen(false));
   resume.addEventListener('click', () => setOpen(false));
