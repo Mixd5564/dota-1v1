@@ -1,7 +1,7 @@
 import { BLINK_OVERSHOOT_RANGE, BLINK_RANGE, isItemEnabled, PRESENCE, RAZE, WARD_VISION } from '../engine/config.js';
 import { WAVE_RADIUS, WAVE_RANGE } from '../engine/abilities.js';
 import { ENERGY_CHARGE_RANGE, ITEMS } from '../engine/items.js';
-import { WARD_ITEM, WARD_PLACEMENT_RANGE } from '../engine/wards.js';
+import { getWardPlacementRange, SENTRY_ITEM, SENTRY_TRUE_SIGHT, WARD_ITEM } from '../engine/wards.js';
 import { isEntityVisible } from '../engine/vision.js';
 
 export function hoverRanges(hero, hover) {
@@ -28,7 +28,8 @@ export function hoverRanges(hero, hover) {
   let radius;
   if (ability === 'D') radius = PRESENCE.radius;
   if (ability === 'R') radius = WAVE_RANGE + WAVE_RADIUS;
-  if (item === WARD_ITEM) radius = WARD_PLACEMENT_RANGE;
+  if (item === WARD_ITEM || item === SENTRY_ITEM) radius = getWardPlacementRange(item);
+  if (item === 'cyclone' || item === 'blood_grenade') radius = ITEMS[item].range;
   if (item === 'magic_stick' || item === 'magic_wand') radius = ENERGY_CHARGE_RANGE;
   return radius ? [{ ...point(hero), radius, color: 0x92caff }] : [];
 }
@@ -46,7 +47,8 @@ export function mapRanges(state, alt, showEnemyTowerRange) {
   if (alt) {
     for (const ward of state.wards) {
       if (ward.team === state.hero.team && ward.expiresAt > state.matchTime) {
-        ranges.push({ ...point(ward), radius: WARD_VISION, color: 0xf1ce79 });
+        ranges.push({ ...point(ward), radius: ward.sentry ? SENTRY_TRUE_SIGHT : WARD_VISION,
+          color: ward.sentry ? 0x73c7ff : 0xf1ce79 });
       }
     }
   }

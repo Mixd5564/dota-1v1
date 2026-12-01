@@ -4,9 +4,10 @@ import { getTalentBonus } from './talents.js';
 const EPSILON = 1e-8;
 
 export function getMoveSpeed(unit) {
-  const { razeStack, requiemSlow, haste } = unit.modifiers ?? {};
+  const { razeStack, requiemSlow, haste, blood_grenade } = unit.modifiers ?? {};
   if (haste) return haste.fixedMoveSpeed;
-  const speed = unit.moveSpeed * (1 - (razeStack?.slow ?? 0)) * (1 - (requiemSlow?.slow ?? 0));
+  const speed = unit.moveSpeed * (1 - (razeStack?.slow ?? 0)) * (1 - (requiemSlow?.slow ?? 0))
+    * (1 - (blood_grenade?.slow ?? 0));
   return Math.max(MIN_MOVE_SPEED, Math.min(MAX_MOVE_SPEED, speed));
 }
 
@@ -20,6 +21,7 @@ export function getAttackDamage(unit) {
 
 export function tickModifiers(unit, dt) {
   for (const key in unit.modifiers) {
+    if (key === 'cyclone' || key === 'blood_grenade') continue;
     const modifier = unit.modifiers[key];
     if (modifier.regeneration && unit.alive) continue; // The regen tick uses any remaining fraction.
     modifier.remaining -= dt;

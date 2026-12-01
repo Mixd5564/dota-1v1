@@ -83,6 +83,11 @@ const PNG_FILES = {
   blink_dagger: 'item_blink_dagger.png',
   tp_scroll: 'item_tpscroll.png',
   courier: 'courier.png',
+  ward_sentry: 'ward_sentry.png',
+  enchanted_mango: 'enchanted_mango.png', blood_grenade: 'blood_grenade.png', quelling_blade: 'quelling_blade.png',
+  circlet: 'circlet.png', slippers: 'slippers.png', mantle: 'mantle.png', gauntlets: 'gauntlets.png',
+  null_talisman: 'null_talisman.png', bracer: 'bracer.png', wind_lace: 'wind_lace.png', void_stone: 'void_stone.png',
+  staff_of_wizardry: 'staff_of_wizardry.png', cyclone: 'cyclone.png', recipe: 'recipe.png',
 };
 
 export const ICONS = Object.freeze({
@@ -148,6 +153,7 @@ function iconSource(key) {
 
 export function getItemIcon(item) {
   if (!item) return null;
+  if (item.id.startsWith('recipe_')) return 'recipe';
   if (item.id === 'power_treads' && Object.hasOwn(TREAD_COLORS, item.treadAttr)) return `power_treads_${item.treadAttr}`;
   if (item.id !== 'bottle') return item.id;
   const rune = `bottle_${item.storedRune}`;

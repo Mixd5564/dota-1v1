@@ -21,18 +21,19 @@ test('GPM and XPM use earned income and elapsed time while Net Worth includes pe
   state.nextWaveAt = Infinity;
   engine.update(2);
   grantXp(state, hero, 90);
-  assert.ok(engine.buyItem(hero.id, 'magic_stick'));
+  hero.gold += 1000;
+  assert.ok(engine.buyItem(hero.id, 'boots'));
   assert.ok(engine.commandCourierDeliver(hero.team));
-  assert.ok(engine.buyItem(hero.id, 'magic_wand'));
+  assert.ok(engine.buyItem(hero.id, 'power_treads'));
   assert.ok(engine.buyItem(hero.id, 'tp_scroll'));
   const stats = getMatchStats(state, 'radiant');
   assert.ok(Math.abs(stats.gpm - 90) < 1e-7);
   assert.ok(Math.abs(stats.xpm - 2700) < 1e-7);
-  assert.ok(Math.abs(stats.netWorth - 703) < 1e-7);
-  const wand = hero.stash.find((item) => item?.id === 'magic_wand');
-  const stick = { id: 'magic_stick' };
-  hero.inventory[1] = stick;
-  wand.components = [stick];
+  assert.ok(Math.abs(stats.netWorth - 1703) < 1e-7);
+  const treads = hero.stash.find((item) => item?.id === 'power_treads');
+  const boots = { id: 'boots' };
+  hero.inventory[1] = boots;
+  treads.components = [boots];
   assert.ok(Math.abs(getNetWorth(hero, courier) - stats.netWorth) < 1e-7);
 });
 

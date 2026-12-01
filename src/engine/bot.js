@@ -1,7 +1,7 @@
 import { estimateRequiemDamage, getAbilityStats, prepareCast, soulDamage } from './abilities.js';
 import { magicDamage } from './attributes.js';
 import { BOT_THINK_INTERVALS, isItemEnabled } from './config.js';
-import { getEnergyItem, getTreeItem, ITEMS, getSellPrice } from './items.js';
+import { getAvailableItems, getEnergyItem, getTreeItem, ITEMS, getSellPrice } from './items.js';
 import { laneToWorld, worldToLane } from './map.js';
 import { getAttackDamage, getMoveSpeed, physicalDamage, toWorldSpeed } from './modifiers.js';
 import { distanceBetween } from './movement.js';
@@ -9,6 +9,7 @@ import { canDeny, inRange } from './targeting.js';
 import { TANGO_RANGE } from './trees.js';
 import { TALENT_TIERS } from './talents.js';
 import { isEntityVisible, isPointVisible } from './vision.js';
+import { getQuickbuyComponents } from './quickbuy.js';
 
 const RAZE_BANDS = [['Q', 30, 175], ['W', 155, 300], ['E', 280, 425]];
 const FACING_TOLERANCE = 0.22;
@@ -66,11 +67,22 @@ export function createBot(engine) {
   let nextHeroRazeAt = -Infinity;
 
   function shop() {
-    const items = () => [...hero.inventory, ...hero.stash, ...courier.cargo].filter(Boolean);
+    const items = () => getAvailableItems(hero, state);
     const hasItem = (id) => items().some((item) => item.id === id);
     const hasSpace = () => items().length < hero.inventory.length;
+    const buyParts = (id) => getQuickbuyComponents(id, items()).every((part) => engine.buyItem(hero.id, part));
     while (nextPurchase < build.length) {
       const itemId = build[nextPurchase];
+      if (itemId === 'wraith_band') {
+        const cost = getQuickbuyComponents(itemId, items()).reduce((sum, id) => sum + ITEMS[id].cost, 0);
+        const branch = hero.inventory.findIndex((item) => item?.id === 'iron_branch');
+        if (!hero.inventory.includes(null) && branch >= 0 && hero.gold + getSellPrice('iron_branch') >= cost) {
+          engine.sellItem(hero.id, branch);
+        }
+        if (!buyParts(itemId)) break;
+        nextPurchase++;
+        continue;
+      }
       if (!hasSpace()) {
         const branch = hero.inventory.findIndex((item) => item?.id === 'iron_branch');
         if (branch < 0 || hero.gold + getSellPrice('iron_branch') < ITEMS[itemId].cost) break;
@@ -85,7 +97,11 @@ export function createBot(engine) {
       }
     }
     if (hard && hasSpace() && !hasItem('observer_ward')
-      && !state.wards.some((ward) => ward.team === hero.team)) engine.buyItem(hero.id, 'observer_ward');
+      && !state.wards.some((ward) => ward.team === hero.team && !ward.sentry)) engine.buyItem(hero.id, 'observer_ward');
+    if (hard && state.matchTime > 60 && hasSpace() && !hasItem('ward_sentry')
+      && !state.wards.some((ward) => ward.team === hero.team && ward.sentry)) engine.buyItem(hero.id, 'ward_sentry');
+    if (hard && nextPurchase === build.length && hero.gold >= ITEMS.bracer.cost && !hasItem('bracer')
+      && hero.inventory.concat(hero.backpack).some((item) => !item)) buyParts('bracer');
     if (hero.stash.some(Boolean) || (courier.cargo.length && hero.inventory.includes(null))) {
       engine.commandCourierDeliver('dire');
     }
@@ -245,7 +261,7 @@ export function createBot(engine) {
         usedGlyph = engine.triggerGlyph(ownTower.team);
       }
       nextThink -= dt;
-      if (nextThink > 1e-8 || !hero.alive || hero.hp <= 0) return;
+      if (nextThink > 1e-8 || !hero.alive || hero.hp <= 0 || hero.modifiers.cyclone) return;
       nextThink = BOT_THINK_INTERVALS[botDifficulty];
       levelAbilities();
       shop();
@@ -255,7 +271,7 @@ export function createBot(engine) {
       if (hero.casting && health >= 0.12) return;
       if (health < 0.26) retreatingToFountain = true;
       const underTower = tower.alive && inRange(tower, hero);
-      const rivalVisible = rival.alive && isEntityVisible(state, hero.team, rival);
+      const rivalVisible = rival.alive && !rival.modifiers.cyclone && isEntityVisible(state, hero.team, rival);
       const rivalNearby = rivalVisible && distanceBetween(hero, rival) <= 430;
       useItems(health, underTower || rivalNearby);
       if (hero.treeOrder && !underTower && !retreatingToFountain) return;
@@ -313,7 +329,7 @@ export function createBot(engine) {
       }
       if (hard && !underTower) {
         if (hero.wardOrder) return;
-        const slot = hero.inventory.findIndex((item) => item?.id === 'observer_ward'
+        const slot = hero.inventory.findIndex((item) => (item?.id === 'observer_ward' || item?.id === 'ward_sentry')
           && item.charges > 0 && isItemEnabled(item));
         if (slot >= 0) {
           const ward = laneToWorld(state.map.direStairs.highAlong + 65, 125);

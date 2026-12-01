@@ -1,7 +1,7 @@
 import { distanceBetween } from './movement.js';
 
 export function isEnemy(unit, target) {
-  return Boolean(target?.alive && target.team !== unit.team);
+  return Boolean(target?.alive && !target.modifiers?.cyclone && target.team !== unit.team);
 }
 
 export function canDeny(hero, target) {
@@ -11,7 +11,7 @@ export function canDeny(hero, target) {
 
 export function isHoverTarget(hero, target) {
   return canDeny(hero, target) || (isEnemy(hero, target)
-    && (target.type === 'hero' || target.type === 'creep' || target.type === 'tower'));
+    && (target.type === 'hero' || target.type === 'creep' || target.type === 'tower' || target.type === 'ward'));
 }
 
 export function inRange(unit, target) {

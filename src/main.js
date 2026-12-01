@@ -146,6 +146,8 @@ function frame(now) {
       active: !engine.paused && !engine.state.matchResult,
       hover: input.aiming || engine.state.hero.casting || engine.state.hero.tpChannel ? null : hud.rangeHover,
       treeAim: input.treeAim,
+      itemAim: input.itemAim,
+      pointer,
       treeTarget: mouse && input.getTreeTarget(mouse.x, mouse.y),
       inspectedUnit: hud.inspectedUnit,
       alt: hud.altPressed,

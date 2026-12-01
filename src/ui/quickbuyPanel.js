@@ -4,7 +4,8 @@ import { TP_SCROLL } from '../engine/tp.js';
 import { formatBindLabel } from '../settings/settingsStore.js';
 import { getItemIcon, iconMarkup, setIcon } from './icons.js';
 
-const SLOT_COUNT = 1 + Math.max(...Object.values(UPGRADE_COMPONENTS).map((recipe) => recipe.length));
+const SLOT_COUNT = Math.max(...Object.values(UPGRADE_COMPONENTS).map((parts) =>
+  parts.length + (ITEMS[parts.at(-1)].recipeFor ? 0 : 1)));
 
 export const QUICKBUY_MARKUP = `
   <section class="quickbuy" aria-label="Быстрая покупка">

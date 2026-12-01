@@ -16,12 +16,13 @@ export function createFogLayer(surface) {
   }
   let previousHero;
   let previousPhase;
+  let previousTreeRevision;
   let lastUpdate = -Infinity;
   return {
     mask,
     update(state) {
       const phase = state.dayNight?.phase;
-      const changed = previousHero !== state.hero || previousPhase !== phase;
+      const changed = previousHero !== state.hero || previousPhase !== phase || previousTreeRevision !== state.treeRevision;
       if (changed || state.matchTime - lastUpdate >= 1 / 30 - 1e-8) {
         updateVisionGrid(state, state.hero.team, grid);
         const blend = changed ? 1 : Math.min(1, (state.matchTime - lastUpdate) / 0.1);
@@ -32,6 +33,7 @@ export function createFogLayer(surface) {
         context.putImageData(pixels, 0, 0);
         previousHero = state.hero;
         previousPhase = phase;
+        previousTreeRevision = state.treeRevision;
         lastUpdate = state.matchTime;
         return true;
       }

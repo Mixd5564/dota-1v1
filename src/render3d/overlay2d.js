@@ -28,7 +28,11 @@ export function overlay(canvas) {
       for (const [u, actor] of actors) {
         if (u.alive === false) continue;
         const { x, y } = camera.worldToScreen(u.x, u.y, actor.top + 7);
-        if (u.maxHp) {
+        if (u.type === 'ward') {
+          ctx.fillStyle = u.sentry ? '#88daff' : '#ffe597';
+          ctx.fillText(Math.ceil(u.expiresAt - state.matchTime) + 's', x, y);
+          if (u.hp < u.maxHp) bar(x - 11, y + 4, 22, 3, u.hp / u.maxHp, ctx.fillStyle);
+        } else if (u.maxHp) {
           const w = u.type === 'creep' ? 30 : 56,
             left = Math.round(x - w / 2),
             top = Math.round(y);
@@ -47,9 +51,6 @@ export function overlay(canvas) {
           const cast = u.casting || u.tpChannel;
           if (cast)
             bar(left, top + 12, w, 3, 1 - cast.remaining / (cast.castPoint || TP_DURATION), '#ffcf73');
-        } else if (u.type === 'ward') {
-          ctx.fillStyle = '#ffe597';
-          ctx.fillText(Math.ceil(u.expiresAt - state.matchTime) + 's', x, y);
         }
       }
       occupied.length = 0;

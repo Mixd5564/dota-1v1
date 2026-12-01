@@ -36,6 +36,7 @@ export function createGameState({ mode = 'duel', botDifficulty = 'medium', skipP
     matchStats: createMatchStats(),
     runes: Array(map.runeSpots.length).fill(null),
     trees: createTrees(),
+    treeRevision: 0,
     plantedTreeCount: 0,
     wards: [],
     wardShop: createWardShop(matchTime),

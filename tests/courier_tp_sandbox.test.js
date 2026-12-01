@@ -75,8 +75,8 @@ test('mixed Wand recipe keeps charges from a live Stick and stash supports full 
   place(engine, hero, laneToWorld(-295));
   engine.buyItem(hero.id, 'iron_branch');
   engine.buyItem(hero.id, 'iron_branch');
-  assert.equal(getItemPrice(hero, 'magic_wand', engine.state), 150);
-  assert.ok(engine.buyItem(hero.id, 'magic_wand'));
+  assert.equal(getItemPrice(hero, 'recipe_magic_wand', engine.state), 150);
+  assert.ok(engine.buyItem(hero.id, 'recipe_magic_wand'));
   hero.inventory[0].charges = 8;
   engine.commandCourierDeliver('radiant');
   engine.update(5);

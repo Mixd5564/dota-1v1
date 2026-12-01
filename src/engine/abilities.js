@@ -72,7 +72,8 @@ export function getAbilityStats(hero, slot) {
 }
 
 export function prepareCast(hero, slot, wtf = false) {
-  if (!hero?.alive || !hero.abilities || slot === 'D' || hero.casting || hero.tpChannel || hero.modifiers.fear) return null;
+  if (!hero?.alive || !hero.abilities || slot === 'D' || hero.casting || hero.tpChannel || hero.modifiers.fear
+    || hero.modifiers.cyclone) return null;
   const stats = getAbilityStats(hero, slot);
   if (!stats?.rank || (!wtf && (hero.abilityCooldowns[slot] > EPSILON || hero.mana < stats.mana))) return null;
   return { slot, remaining: stats.castPoint, ...stats, angle: hero.angle };

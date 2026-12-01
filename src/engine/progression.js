@@ -31,7 +31,7 @@ export function grantXp(state, hero, amount) {
     hero.attackDamage += 4;
     hero.baseAttackDamage += 4;
     hero.armor += 0.5;
-    hero.maxMana += 35;
+    hero.maxMana += 35 * (1 + (hero.maxManaRate ?? 0));
     hero.mana += 35;
     hero.manaRegen += 0.3;
     hero.hpRegen += 0.3;

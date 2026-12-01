@@ -1,0 +1,154 @@
+import { canBuyItem, getAvailableItems, getItemPrice, ITEMS, UPGRADE_COMPONENTS } from '../engine/items.js';
+import { getQuickbuyComponents } from '../engine/quickbuy.js';
+import { WARD_ITEM } from '../engine/wards.js';
+import { attachIconFallbacks, getItemIcon, iconMarkup } from './icons.js';
+import { escapeLabel } from './labels.js';
+
+const GROUPS = [
+  ['base', 'Расходники', 'tp_scroll tango salve faerie_fire enchanted_mango blood_grenade bottle observer_ward ward_sentry infused_raindrops'],
+  ['base', 'Атрибуты', 'iron_branch gauntlets slippers mantle circlet staff_of_wizardry'],
+  ['base', 'Снаряжение', 'quelling_blade magic_stick wind_lace boots void_stone blink_dagger'],
+  ['upgrades', 'Артефакты', 'magic_wand wraith_band bracer null_talisman power_treads cyclone'],
+  ['upgrades', 'Рецепты', 'recipe_magic_wand recipe_wraith_band recipe_bracer recipe_null_talisman recipe_euls'],
+];
+const FILTERS = { all: 'Все', base: 'Базовые', upgrades: 'Улучшения' };
+const STAT_LABELS = { maxHp: 'макс. HP', hpRegen: 'HP/с', attackDamage: 'урона', armor: 'брони',
+  attackSpeed: 'скорости атаки', moveSpeed: 'скорости передвижения', manaRegen: 'маны/с' };
+
+export function itemStatsText({ stats } = {}) {
+  return Object.entries(stats ?? {}).map(([id, value]) => id === 'maxManaRate'
+    ? `+${value * 100}% макс. маны` : `+${value} ${STAT_LABELS[id]}`).join(', ');
+}
+
+export function shopMarkup(attributeMarkup, itemType) {
+  return `<header><strong>Магазин</strong><button type="button" class="shop-close" aria-label="Закрыть магазин">×</button></header>
+    <small class="shop-destination" data-field="shop-destination"></small>
+    <nav class="shop-filters" aria-label="Категории магазина">
+      ${Object.entries(FILTERS).map(([id, title]) =>
+        `<button type="button" data-shop-filter="${id}" aria-pressed="${id === 'all'}">${title}</button>`).join('')}
+    </nav>
+    <div class="shop-list">
+      ${GROUPS.map(([, title, ids], index) => `<section class="shop-group" data-shop-group="${index}">
+        <h3>${title}</h3><div class="shop-grid">${ids.split(' ').map((id) => {
+    const item = ITEMS[id];
+    return `<div class="shop-entry" data-shop-entry="${id}">
+      <button type="button" class="shop-item" data-buy="${id}" aria-describedby="shop-tip-${id}" aria-pressed="false">
+        <span class="shop-item-art">${iconMarkup(getItemIcon({ id }))}</span>
+        <b>${escapeLabel(item.name)}</b><strong data-field="price-${id}">${item.cost}</strong>
+      </button>
+      <div class="ability-tooltip" id="shop-tip-${id}" role="tooltip">
+        <strong>${escapeLabel(item.name)}</strong><small>${itemType(item)} · ${item.cost} золота</small>
+        ${id === WARD_ITEM ? '<small class="ward-stock" data-field="ward-stock"></small>' : ''}
+        <span>${escapeLabel(item.description ?? '')}</span><span>${itemStatsText(item)}</span>
+        <div data-field="attributes-shop-${id}">${attributeMarkup(item)}</div>
+      </div>
+    </div>`;
+  }).join('')}</div></section>`).join('')}
+    </div>
+    <section class="shop-build" aria-label="Дерево сборки"></section>`;
+}
+
+export function createShop(root, engine, fields) {
+  const tree = root.querySelector('.shop-build');
+  const catalog = root.querySelector('.shop-list');
+  let selected = 'magic_wand';
+  let lastTree;
+  const purchases = Object.keys(ITEMS).map((id) => {
+    const button = root.querySelector(`[data-buy="${id}"]`);
+    const tip = root.querySelector(`#shop-tip-${id}`);
+    const placeTip = () => {
+      tip.style.setProperty('--shop-tooltip-y', `${button.getBoundingClientRect().top}px`);
+      tip.style.setProperty('--shop-tooltip-height', `${tip.offsetHeight}px`);
+    };
+    button.addEventListener('mouseenter', placeTip);
+    button.addEventListener('focus', placeTip);
+    button.addEventListener('click', (event) => select(id, event.shiftKey));
+    button.addEventListener('contextmenu', (event) => {
+      event.preventDefault();
+      purchase(id);
+    });
+    return { id, button, price: fields[`price-${id}`], tip, placeTip };
+  });
+  catalog.addEventListener('scroll', () => {
+    for (const { tip, placeTip } of purchases) if (tip.offsetHeight) placeTip();
+  });
+  const groups = GROUPS.map(([category], index) => [category, root.querySelector(`[data-shop-group="${index}"]`)]);
+  const filters = Object.keys(FILTERS).map((id) => [id, root.querySelector(`[data-shop-filter="${id}"]`)]);
+  for (const [id, button] of filters) button.addEventListener('click', () => {
+    for (const [key, tab] of filters) tab.setAttribute('aria-pressed', String(key === id));
+    for (const [category, group] of groups) group.hidden = id !== 'all' && id !== category;
+    catalog.scrollTop = 0;
+  });
+
+  function select(id, shift) {
+    selected = id;
+    if (shift) engine.pinQuickbuy(id);
+    drawTree(engine.state.hero);
+  }
+
+  tree.addEventListener('click', (event) => {
+    const id = event.target.closest('[data-shop-part]')?.dataset.shopPart;
+    if (id) select(id, event.shiftKey);
+  });
+  tree.addEventListener('contextmenu', (event) => {
+    const id = event.target.closest('[data-shop-part]')?.dataset.shopPart;
+    if (!id) return;
+    event.preventDefault();
+    purchase(id);
+  });
+
+  function recipePurchase(id, hero) {
+    if (!ITEMS[UPGRADE_COMPONENTS[id]?.at(-1)]?.recipeFor) return null;
+    return getQuickbuyComponents(id, getAvailableItems(hero, engine.state).filter((item) => item.id !== id));
+  }
+
+  function canPurchaseParts(parts, hero) {
+    return parts.length > 0 && hero.gold >= parts.reduce((total, part) => total + ITEMS[part].cost, 0)
+      && canBuyItem(hero, parts[0], engine.state);
+  }
+
+  function purchase(id) {
+    const hero = engine.state.hero;
+    const parts = recipePurchase(id, hero);
+    if (parts === null) engine.buyItem(hero.id, id);
+    else if (canPurchaseParts(parts, hero)) {
+      for (const part of parts) if (!engine.buyItem(hero.id, part)) break;
+    }
+  }
+
+  function drawTree(hero) {
+    const owned = [...hero.inventory, ...hero.backpack, ...hero.stash].filter(Boolean).map(({ id }) => id);
+    const parts = (UPGRADE_COMPONENTS[selected] ?? []).map((id) => {
+      const index = owned.indexOf(id);
+      if (index >= 0) owned.splice(index, 1);
+      return { id, owned: index >= 0 };
+    });
+    const signature = selected + parts.map((part) => +part.owned).join('');
+    if (signature === lastTree) return;
+    lastTree = signature;
+    for (const { id, button } of purchases) button.setAttribute('aria-pressed', String(selected === id));
+    const node = (id, hasItem) => {
+      const item = ITEMS[id];
+      const label = `${item.name} · ${item.cost} золота${hasItem ? ' · Уже есть' : ''}`;
+      const attributes = Object.entries(item.attributes ?? {}).map(([key, value]) =>
+        `+${value} ${{ all: 'ко всем атрибутам', str: 'силы', agi: 'ловкости', int: 'интеллекта' }[key]}`).join(', ');
+      const tip = [label, attributes, itemStatsText(item), item.description].filter(Boolean).join('\n');
+      return `<button type="button" data-shop-part="${id}" class="${hasItem ? 'owned' : ''}"
+        aria-label="${escapeLabel(label)}" title="${escapeLabel(tip)}">${iconMarkup(getItemIcon({ id }))}
+        <small>${item.cost}</small>${hasItem ? '<span aria-hidden="true">✓</span>' : ''}</button>`;
+    };
+    tree.innerHTML = `<div class="shop-build-parent">${node(selected, false)}<strong>${escapeLabel(ITEMS[selected].name)}</strong></div>
+      ${parts.length ? `<div class="shop-build-parts">${parts.map(({ id, owned }) => node(id, owned)).join('')}</div>` : ''}`;
+    attachIconFallbacks(tree);
+  }
+
+  return function drawShop(hero) {
+    const { state } = engine;
+    for (const { id, button, price } of purchases) {
+      const parts = recipePurchase(id, hero);
+      button.dataset.purchasable = String(parts ? canPurchaseParts(parts, hero) : canBuyItem(hero, id, state));
+      price.textContent = id === 'power_treads' ? getItemPrice(hero, id, state) : ITEMS[id].cost;
+    }
+    drawTree(hero);
+  };
+}

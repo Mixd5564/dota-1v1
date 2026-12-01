@@ -1,9 +1,9 @@
 import { ABILITY_KEYS } from '../engine/abilities.js';
-import { isItemEnabled } from '../engine/config.js';
+import { isItemEnabled, isWtfMode } from '../engine/config.js';
 import { canCastTp, TP_DOUBLE_PRESS_MS, TP_SCROLL } from '../engine/tp.js';
 import { isHoverTarget } from '../engine/targeting.js';
 import { findTreeAt } from '../engine/trees.js';
-import { getTreeItem } from '../engine/items.js';
+import { getTreeItem, ITEMS } from '../engine/items.js';
 import { getInspectableUnit, isEntityVisible, isPointVisible } from '../engine/vision.js';
 import { getWardItem } from '../engine/wards.js';
 import { createSettingsStore, matchKeyboardEvent, matchMouseEvent } from '../settings/settingsStore.js';
@@ -67,17 +67,19 @@ export function createInputHandler(canvas, engine, camera, hud, {
     const item = hero.inventory[slot];
     const mode = engine.useItem(hero.id, slot);
     const same = aimedItem?.mode === mode && aimedItem?.slot === slot && aimedItem?.item === item;
-    if (mode === 'treePlacement' && same
+    const doubleCast = mode === 'treePlacement' || mode === 'cycloneTarget';
+    if (doubleCast && same
       && now() - lastPlantAt <= PLANT_DOUBLE_PRESS_MS) {
-      if (engine.issueQuickPlantCommand(slot)) cancelAim();
+      const applied = mode === 'treePlacement' ? engine.issueQuickPlantCommand(slot) : engine.issueCycloneCommand(slot, null);
+      if (applied) cancelAim();
       else lastPlantAt = -Infinity;
       return;
     }
-    if (['wardPlacement', 'blinkPlacement', 'treeTarget', 'treePlacement'].includes(mode)) {
+    if (['wardPlacement', 'blinkPlacement', 'treeTarget', 'treePlacement', 'cycloneTarget', 'grenadePlacement'].includes(mode)) {
       stopRightRepeat();
-      aimedItem = same && mode !== 'treePlacement' ? null : { slot, mode, item };
+      aimedItem = same && !doubleCast ? null : { slot, mode, item };
       lastTpAt = -Infinity;
-      lastPlantAt = mode === 'treePlacement' ? now() : -Infinity;
+      lastPlantAt = doubleCast ? now() : -Infinity;
       setAttackMoveMode(false);
     }
   }
@@ -263,9 +265,20 @@ export function createInputHandler(canvas, engine, camera, hud, {
         return;
       }
       const place = { wardPlacement: engine.issueWardCommand, blinkPlacement: engine.issueBlinkCommand,
-        treePlacement: engine.issuePlantCommand };
-      const applied = mode === 'treeTarget' ? engine.issueTangoCommand(slot, treeAt(x, y)?.id)
-        : place[mode](slot, x, y);
+        treePlacement: engine.issuePlantCommand, grenadePlacement: engine.issueGrenadeCommand };
+      let applied;
+      if (mode === 'treeTarget') {
+        const tree = treeAt(x, y);
+        if (tree) applied = item.id === 'quelling_blade' ? engine.issueQuellingCommand(slot, tree.id)
+          : engine.issueTangoCommand(slot, tree.id);
+      } else if (mode === 'cycloneTarget') {
+        const state = engine.state;
+        const qualifies = (unit) => unit.type === 'hero' && unit.alive && !unit.modifiers.cyclone
+          && isEntityVisible(state, state.hero.team, unit);
+        const target = camera.pick?.(pointer.x, pointer.y, qualifies)
+          ?? state.units.find((unit) => qualifies(unit) && Math.hypot(unit.x - x, unit.y - y) <= unit.radius);
+        if (target) applied = engine.issueCycloneCommand(slot, target.id);
+      } else applied = place[mode](slot, x, y);
       if (applied) cancelAim();
       return;
     }
@@ -426,6 +439,7 @@ export function createInputHandler(canvas, engine, camera, hud, {
     },
     get aiming() { return Boolean(aimedItem || attackMoveMode); },
     get wardPlacementMode() { return aimedItem?.mode === 'wardPlacement'; },
+    get itemAim() { return aimedItem; },
     get blinkMode() { return aimedItem?.mode === 'blinkPlacement'; },
     get tpMode() { return aimedItem?.mode === 'tp'; },
     get treeAim() {
@@ -449,15 +463,17 @@ export function createInputHandler(canvas, engine, camera, hud, {
       observedHero = hero;
       wasAlive = hero.alive;
       if (blocked()) return;
-      if (hero.modifiers.fear && (aimedItem || attackMoveMode)) cancelAim();
+      if (hero.modifiers.cyclone || (hero.modifiers.fear && aimedItem?.mode !== 'cycloneTarget')) {
+        if (aimedItem || attackMoveMode) cancelAim();
+      }
       if (aimedItem) {
         const { slot, mode } = aimedItem;
         const item = hero.inventory[slot];
         const ready = mode === 'tp' ? canCastTp(engine.state, hero)
           : mode === 'wardPlacement' ? getWardItem(hero, slot)
-          : mode === 'treeTarget' ? item?.id === 'tango' && getTreeItem(engine.state, hero, slot)
-          : mode === 'treePlacement' ? item?.id === 'iron_branch' && getTreeItem(engine.state, hero, slot)
-          : item?.id === 'blink_dagger' && isItemEnabled(item) && !item.cooldown;
+          : mode === 'treeTarget' || mode === 'treePlacement' ? getTreeItem(engine.state, hero, slot)
+          : isItemEnabled(item) && (isWtfMode(engine.state, hero)
+            || (!item.cooldown && (ITEMS[item.id].manaCost ?? 0) <= hero.mana));
         if (!hero.alive || !ready || (mode !== 'tp' && item !== aimedItem.item)) {
           cancelAim();
         }

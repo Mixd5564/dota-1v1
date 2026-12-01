@@ -80,12 +80,12 @@ test('full inventories can upgrade Stick and branches to Wand, which takes prior
   }
   hero.inventory[1].charges = 7;
   hero.inventory[1].cooldown = 4;
-  assert.equal(getItemPrice(hero, 'magic_wand'), 150);
+  assert.equal(getItemPrice(hero, 'recipe_magic_wand'), 150);
   hero.gold = 149;
-  assert.equal(engine.buyItem(hero.id, 'magic_wand'), false);
+  assert.equal(engine.buyItem(hero.id, 'recipe_magic_wand'), false);
   assert.equal(hero.inventory[1].charges, 7);
   hero.gold = 350;
-  assert.equal(engine.buyItem(hero.id, 'magic_wand'), true);
+  assert.equal(engine.buyItem(hero.id, 'recipe_magic_wand'), true);
   assert.equal(hero.gold, 200);
   assert.deepEqual(hero.inventory.map((item) => item?.id),
     [undefined, 'magic_wand', undefined, 'boots', 'tango', 'iron_branch']);
@@ -178,12 +178,14 @@ test('Branch, Wand and Wraith Band apply their attribute-derived resource, armor
     ['iron_branch', 1, 1, 1, 0], ['magic_wand', 3, 3, 3, 0], ['wraith_band', 2, 5, 2, 1.5],
   ]) {
     const { engine, hero } = setup();
-    assert.equal(engine.buyItem(hero.id, id), true);
+    const parts = id === 'magic_wand' ? ['magic_stick', 'iron_branch', 'iron_branch', 'recipe_magic_wand']
+      : id === 'wraith_band' ? ['circlet', 'slippers', 'recipe_wraith_band'] : [id];
+    for (const part of parts) assert.ok(engine.buyItem(hero.id, part));
     near(hero.maxHp, 600 + 22 * str);
     near(hero.hpRegen, 1.5 + 0.1 * str);
     near(hero.attackDamage, 52 + agi);
     near(hero.armor, 2 + agi / 6 + flatArmor);
-    near(hero.attackCooldown, 180 / (120 + agi));
+    near(hero.attackCooldown, 180 / (120 + agi + (id === 'wraith_band' ? 5 : 0)));
     near(hero.maxMana, 280 + 12 * int);
     near(hero.manaRegen, 2 + 0.05 * int);
   }

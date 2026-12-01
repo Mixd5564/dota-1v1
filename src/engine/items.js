@@ -6,7 +6,7 @@ import { distanceBetween } from './movement.js';
 import { activateStoredRune, BOTTLE_CAPACITY } from './runes.js';
 import { queueSound } from './soundEvents.js';
 import { isEntityVisible } from './vision.js';
-import { takeWardStock, WARD_ITEM } from './wards.js';
+import { getWardItem, SENTRY_ITEM, takeWardStock, WARD_ITEM } from './wards.js';
 import { TP_COOLDOWN, TP_DURATION, TP_MANA, TP_SCROLL } from './tp.js';
 import { BRANCH_RANGE, cutTree, PLANTED_LIFETIME, plantTree, TANGO_RANGE } from './trees.js';
 import { syncAttackCooldown } from './attributes.js';
@@ -34,7 +34,7 @@ export const ITEMS = {
     stats: { moveSpeed: 45 } },
   wraith_band: { name: 'Wraith Band', short: 'WB', cost: 505,
     description: '+1.5 брони дополнительно.',
-    attributes: { str: 2, agi: 5, int: 2 }, stats: { armor: 1.5 } },
+    attributes: { str: 2, agi: 5, int: 2 }, stats: { armor: 1.5, attackSpeed: 5 } },
   [WARD_ITEM]: { name: 'Observer Ward', cost: 0, charges: 1,
     description: 'Открывает область радиусом 680 на 3 минуты. Дальность установки 260.' },
   magic_stick: { name: 'Magic Stick', cost: 200, charges: 0, maxCharges: 10, cooldown: 13,
@@ -48,6 +48,28 @@ export const ITEMS = {
     description: '+0.8 маны/с. Блокирует до 120 магического урона от попадания ≥75. 6 зарядов, КД 7 с.' },
   blink_dagger: { name: 'Blink Dagger', cost: 2250, cooldown: BLINK_COOLDOWN,
     description: `Прыжок до ${BLINK_RANGE} px. При клике дальше герой прыгает на 530 px. КД ${BLINK_COOLDOWN} с. Урон вражеского героя блокирует прыжок на ${BLINK_DAMAGE_LOCK} с.` },
+  [SENTRY_ITEM]: { name: 'Sentry Ward', cost: 50, charges: 1, stackable: true,
+    description: 'Дальность установки 500. Живёт 420 с, выдерживает 2 удара. True Sight 1000 и наземный обзор 150 на первые 12 с.' },
+  enchanted_mango: { name: 'Enchanted Mango', cost: 65, charges: 1, stackable: true, stackLimit: 3, mana: 100,
+    description: 'Восстанавливает 100 маны. +0.4 HP/с за каждый заряд, до 3 зарядов в слоте.' },
+  blood_grenade: { name: 'Blood Grenade', cost: 50, charges: 1, stackable: true, stackLimit: 3, cooldown: 10,
+    stats: { maxHp: 50 }, range: 900, radius: 300, speed: 1100, damage: 50, duration: 5, dps: 15, slow: 0.15,
+    description: '50 маг. урона при взрыве, затем 15/с и −15% скорости на 5 с. Дальность 900, область 300, КД 10 с.' },
+  quelling_blade: { name: 'Quelling Blade', cost: 100, cooldown: 4, treeRange: 350,
+    description: '+4 урона дальнего или +8 ближнего боя по целям, кроме героев и башен. Рубит дерево, дальность 350, КД 4 с.' },
+  circlet: { name: 'Circlet', cost: 155, attributes: { all: 2 } },
+  slippers: { name: 'Slippers of Agility', cost: 140, attributes: { agi: 3 } },
+  mantle: { name: 'Mantle of Intelligence', cost: 140, attributes: { int: 3 } },
+  gauntlets: { name: 'Gauntlets of Strength', cost: 140, attributes: { str: 3 } },
+  bracer: { name: 'Bracer', cost: 505, attributes: { str: 5, agi: 2, int: 2 }, stats: { attackDamage: 3, hpRegen: 0.75 } },
+  null_talisman: { name: 'Null Talisman', cost: 505, attributes: { str: 2, agi: 2, int: 5 }, stats: { manaRegen: 1, maxManaRate: 0.03 } },
+  wind_lace: { name: 'Wind Lace', cost: 250, stats: { moveSpeed: 20 },
+    description: 'Бонус нескольких Wind Lace не складывается. Складывается с обувью.' },
+  void_stone: { name: 'Void Stone', cost: 700, stats: { manaRegen: 1.75 } },
+  staff_of_wizardry: { name: 'Staff of Wizardry', cost: 1000, attributes: { int: 10 } },
+  cyclone: { name: "Eul's Scepter of Divinity", cost: 2625, attributes: { int: 10 }, stats: { moveSpeed: 20, manaRegen: 2.5 },
+    manaCost: 175, cooldown: 23, range: 550, duration: 2.5, landingDamage: 50,
+    description: 'Cyclone поднимает героя на 2.5 с, рассеивает эффекты и прерывает каст. Враг при приземлении получает 50 маг. урона. Дальность 550, 175 маны, КД 23 с.' },
 };
 
 const NEXT_TREAD = { str: 'int', int: 'agi', agi: 'str' };
@@ -72,10 +94,19 @@ export function getSellPrice(item) {
 }
 
 const STASH_REFUND_TIME = 10;
-export const UPGRADE_COMPONENTS = {
-  power_treads: ['boots'],
-  magic_wand: ['magic_stick', 'iron_branch', 'iron_branch'],
+const RECIPES = {
+  magic_wand: ['recipe_magic_wand', 150, 'magic_stick', 'iron_branch', 'iron_branch'],
+  wraith_band: ['recipe_wraith_band', 210, 'circlet', 'slippers'],
+  bracer: ['recipe_bracer', 210, 'circlet', 'gauntlets'],
+  null_talisman: ['recipe_null_talisman', 210, 'circlet', 'mantle'],
+  cyclone: ['recipe_euls', 675, 'staff_of_wizardry', 'void_stone', 'wind_lace'],
 };
+export const UPGRADE_COMPONENTS = { power_treads: ['boots'] };
+for (const [result, [id, cost, ...parts]] of Object.entries(RECIPES)) {
+  ITEMS[id] = { name: `Рецепт: ${ITEMS[result].name}`, cost, recipeFor: result,
+    description: `Нужен для сборки ${ITEMS[result].name}.` };
+  UPGRADE_COMPONENTS[result] = [...parts, id];
+}
 
 export function isInBaseShop(hero) {
   const fountain = map.bases.find(({ faction }) => faction === hero.team);
@@ -100,13 +131,14 @@ export function getAvailableItems(hero, state) {
   return [...hero.inventory, ...hero.backpack, ...pending].filter((item) => item && !reserved.has(item));
 }
 
-function canStack(item, itemId) {
-  return item?.id === itemId && (ITEMS[itemId].stackable || itemId === WARD_ITEM || itemId === TP_SCROLL);
+function canStack(item, itemId, charges = ITEMS[itemId].charges) {
+  return item?.id === itemId && (ITEMS[itemId].stackable || itemId === WARD_ITEM || itemId === TP_SCROLL)
+    && item.charges + charges <= (ITEMS[itemId].stackLimit ?? Infinity);
 }
 
-function findDestination(storages, itemId, components) {
+function findDestination(storages, itemId, components, charges) {
   for (const storage of storages) {
-    const slot = storage.findIndex((item) => canStack(item, itemId));
+    const slot = storage.findIndex((item) => canStack(item, itemId, charges));
     if (slot >= 0) return { storage, slot };
   }
   for (const storage of storages) {
@@ -121,7 +153,7 @@ function purchasePlan(hero, itemId, state) {
   const remote = (state?.mode === 'duel' || state?.mode === 'multiplayer') && !isInBaseShop(hero);
   const pending = pendingItems(hero, state);
   const components = [];
-  const recipe = UPGRADE_COMPONENTS[itemId];
+  const recipe = !Object.hasOwn(RECIPES, itemId) && UPGRADE_COMPONENTS[itemId];
   if (recipe) {
     const available = getAvailableItems(hero, state);
     for (const id of recipe) {
@@ -141,8 +173,11 @@ export function getItemPrice(hero, itemId, state) {
 
 export function canBuyItem(hero, itemId, state) {
   if (!hero || !Object.hasOwn(ITEMS, itemId)) return false;
+  if (Object.hasOwn(RECIPES, itemId)) return false;
   const { price, destination, remote, pending } = purchasePlan(hero, itemId, state);
-  return hero.gold >= price && (Boolean(destination) || (!remote && itemId === TP_SCROLL))
+  const storages = remote ? [hero.stash] : carriedItems(hero);
+  return hero.gold >= price && Boolean(destination || (!remote && itemId === TP_SCROLL)
+    || findAssembly(hero, storages, state, { id: itemId }))
     && (itemId !== WARD_ITEM || state?.wardShop[hero.team].stock > 0)
     && (itemId !== 'bottle' || ![...hero.inventory, ...hero.backpack, ...pending].some((item) => item?.id === 'bottle'));
 }
@@ -155,13 +190,20 @@ function inventoryStats(inventory) {
     const { stats, attributes } = ITEMS[item.id];
     const active = item.treadAttr ? { [item.treadAttr]: attributes[item.treadAttr] } : attributes;
     for (const key of Object.keys(points)) points[key] += (active?.[key] ?? 0) + (active?.all ?? 0);
+    if (item.id === 'enchanted_mango') bonuses.hpRegen = (bonuses.hpRegen ?? 0) + 0.4 * item.charges;
     for (const [key, value] of Object.entries(stats ?? {})) {
-      bonuses[key] = key === 'moveSpeed' ? Math.max(bonuses[key] ?? 0, value) : (bonuses[key] ?? 0) + value;
+      const speedGroup = item.id === 'wind_lace' ? 'laceSpeed' : item.id === 'cyclone' ? 'cycloneSpeed' : 'bootsSpeed';
+      if (key === 'moveSpeed') bonuses[speedGroup] = Math.max(bonuses[speedGroup] ?? 0, value);
+      else bonuses[key] = (bonuses[key] ?? 0) + value;
     }
   }
   for (const [key, value] of Object.entries(getAttributeBonuses(points))) {
     if (key !== 'attackSpeed') bonuses[key] = (bonuses[key] ?? 0) + value;
   }
+  bonuses.moveSpeed = (bonuses.bootsSpeed ?? 0) + (bonuses.laceSpeed ?? 0) + (bonuses.cycloneSpeed ?? 0);
+  delete bonuses.bootsSpeed;
+  delete bonuses.laceSpeed;
+  delete bonuses.cycloneSpeed;
   return { bonuses, points };
 }
 
@@ -170,10 +212,14 @@ function changeInventory(hero, change, keepRatio = false) {
   const { maxHp, maxMana } = hero;
   change();
   const after = inventoryStats(hero.inventory);
+  hero.maxMana = maxMana / (1 + (before.bonuses.maxManaRate ?? 0));
   for (const key of new Set([...Object.keys(before.bonuses), ...Object.keys(after.bonuses)])) {
+    if (key === 'maxManaRate') continue;
     const delta = (after.bonuses[key] ?? 0) - (before.bonuses[key] ?? 0);
     if (delta) hero[key === 'attackSpeed' ? 'attackSpeedBonus' : key] += delta;
   }
+  hero.maxManaRate = after.bonuses.maxManaRate ?? 0;
+  hero.maxMana *= 1 + hero.maxManaRate;
   hero.bonusAttributes = after.points;
   syncAttackCooldown(hero);
   if (hero.alive && hero.maxHp !== maxHp) {
@@ -188,22 +234,71 @@ function replaceItem(hero, index, next) {
   changeInventory(hero, () => { hero.inventory[index] = next; });
 }
 
+function findAssembly(hero, storages, state, incoming, cargo = []) {
+  if (incoming && !Object.values(UPGRADE_COMPONENTS).some((parts) => parts.includes(incoming.id))) return null;
+  const available = storages.flat().concat(cargo).filter((item) => item && !isItemReserved(hero, item, state));
+  if (incoming) available.push(incoming);
+  for (const result of Object.keys(RECIPES)) {
+    const required = UPGRADE_COMPONENTS[result];
+    if (incoming && !required.includes(incoming.id)) continue;
+    const matched = [];
+    for (const id of required) {
+      const part = available.find((item) => item.id === id && !matched.includes(item));
+      if (!part) break;
+      matched.push(part);
+    }
+    if (matched.length !== required.length || (incoming && !matched.includes(incoming))) continue;
+    const destination = findDestination(storages, result, matched);
+    if (destination) return { result, matched, ...destination };
+  }
+  return null;
+}
+
+function assemble(hero, storages, state, incoming, cargo = []) {
+  const craft = findAssembly(hero, storages, state, incoming, cargo);
+  if (!craft) return false;
+  const { result, matched, storage, slot } = craft;
+  const stick = matched.find((item) => item.id === 'magic_stick');
+  const backpackCooldown = storage === hero.inventory
+    ? Math.max(...matched.map((item) => item.backpackCooldown ?? 0)) : 0;
+  changeInventory(hero, () => {
+    for (const slots of storages) {
+      for (const part of matched) {
+        const index = slots.indexOf(part);
+        if (index >= 0) slots[index] = null;
+      }
+    }
+    for (const part of matched) {
+      const index = cargo.indexOf(part);
+      if (index >= 0) cargo.splice(index, 1);
+    }
+    storage[slot] = { id: result, charges: stick?.charges ?? ITEMS[result].charges ?? null,
+      cooldown: stick?.cooldown ?? 0, backpackCooldown, storedRune: null, storedRuneTimer: 0 };
+  });
+  if (hero.quickbuyTarget === result) hero.quickbuyTarget = null;
+  return true;
+}
+
 export function buyItem(hero, itemId, state) {
   if (!canBuyItem(hero, itemId, state)) return false;
   if (itemId === WARD_ITEM && !takeWardStock(state, hero.team)) return false;
   const { remote, components, price, destination } = purchasePlan(hero, itemId, state);
   const { charges = null, treadAttr } = ITEMS[itemId];
   hero.gold -= price;
+  const item = { id: itemId, charges, cooldown: 0, storedRune: null, storedRuneTimer: 0 };
+  if (itemId === 'blood_grenade' && state && hero.grenadeReadyAt > state.matchTime) {
+    item.cooldown = hero.grenadeReadyAt - state.matchTime;
+  }
+  if (treadAttr) item.treadAttr = treadAttr;
+  if (assemble(hero, remote ? [hero.stash] : carriedItems(hero), state, item)) return true;
   const stack = !remote && itemId === TP_SCROLL ? hero.tpSlot : destination.storage[destination.slot];
   if (canStack(stack, itemId)) {
     const incoming = { charges, refundUntil: remote ? state.matchTime + STASH_REFUND_TIME : undefined };
-    mergeCharges(stack, incoming, remote ? state.matchTime : undefined);
+    const merge = () => mergeCharges(stack, incoming, remote ? state.matchTime : undefined);
+    if (destination?.storage === hero.inventory) changeInventory(hero, merge);
+    else merge();
     return true;
   }
-  const component = itemId === 'magic_wand' ? components[0] : null;
-  const item = { id: itemId, charges: component?.charges ?? charges, cooldown: component?.cooldown ?? 0,
-    storedRune: null, storedRuneTimer: 0 };
-  if (treadAttr) item.treadAttr = treadAttr;
   const held = components.filter((part) => carriedItems(hero).some((storage) => storage.includes(part)));
   for (const part of components) {
     const slot = hero.stash.indexOf(part);
@@ -257,18 +352,26 @@ function mergeCharges(target, source, matchTime) {
   target.charges += source.charges;
 }
 
-export function deliverItem(hero, item) {
+export function deliverItem(hero, item, state) {
   if (item.id === TP_SCROLL) {
     hero.tpSlot.charges += item.charges;
     return true;
   }
+  if (assemble(hero, carriedItems(hero), state, item)) return true;
   const components = item.components ?? [];
-  const destination = findDestination(carriedItems(hero), item.id, components);
+  const destination = findDestination(carriedItems(hero), item.id, components, item.charges);
   if (!destination) return false;
   const { storage, slot } = destination;
-  if (canStack(storage[slot], item.id)) mergeCharges(storage[slot], item);
+  if (canStack(storage[slot], item.id, item.charges)) changeInventory(hero, () => mergeCharges(storage[slot], item));
   else equipItem(hero, item, destination, components);
   return true;
+}
+
+export function deliverCargo(hero, cargo, state) {
+  while (assemble(hero, carriedItems(hero), state, undefined, cargo)) {
+    // A single delivery may complete several independent recipes.
+  }
+  return cargo.filter((item) => !deliverItem(hero, item, state));
 }
 
 export function getStashSellPrice(item, matchTime) {
@@ -315,7 +418,7 @@ export function moveItem(state, hero, from, to) {
     source[from.slot] = null;
     return true;
   }
-  const stacking = canStack(target, item.id);
+  const stacking = canStack(target, item.id, item.charges);
   const completing = !stacking && fromStash !== toStash ? (fromStash ? item : target) : null;
   const leaving = fromStash !== toStash ? (fromStash ? target : item) : null;
   const components = completing?.components ?? [];
@@ -345,17 +448,22 @@ export function moveItem(state, hero, from, to) {
       destination[to.slot] = components.includes(item) ? null : item;
     }
   });
+  assemble(hero, carriedItems(hero), state);
+  if (toStash || fromStash) assemble(hero, [hero.stash], state);
   return true;
 }
 
 export function useItem(state, hero, slotIndex) {
-  if (!hero?.alive || hero.modifiers.fear || !Number.isInteger(slotIndex)) return false;
+  if (!hero?.alive || hero.modifiers.cyclone || !Number.isInteger(slotIndex)) return false;
   const item = hero.inventory[slotIndex];
   const wtf = isWtfMode(state, hero);
-  if (!isItemEnabled(item) || (hero.tpChannel && item.id !== 'power_treads') || (!wtf && item.cooldown > 0)) return false;
-  if (item.id === WARD_ITEM) return item.charges > 0 ? 'wardPlacement' : false;
+  if (!isItemEnabled(item) || (!wtf && item.cooldown > 0)) return false;
+  if (item.id === 'cyclone') return wtf || hero.mana >= ITEMS.cyclone.manaCost ? 'cycloneTarget' : false;
+  if (hero.modifiers.fear || (hero.tpChannel && item.id !== 'power_treads')) return false;
+  if (getWardItem(hero, slotIndex)) return 'wardPlacement';
+  if (item.id === 'blood_grenade') return 'grenadePlacement';
   if (item.id === 'blink_dagger') return 'blinkPlacement';
-  if (getTreeItem(state, hero, slotIndex)) return item.id === 'tango' ? 'treeTarget' : 'treePlacement';
+  if (getTreeItem(state, hero, slotIndex)) return item.id === 'iron_branch' ? 'treePlacement' : 'treeTarget';
   if (item.id === 'power_treads') {
     changeInventory(hero, () => { item.treadAttr = NEXT_TREAD[item.treadAttr]; }, true);
     queueSound(state, 'treads_toggle', hero);
@@ -365,7 +473,7 @@ export function useItem(state, hero, slotIndex) {
   if (item.id === 'bottle' && activateStoredRune(state, hero, item)) return true;
   if (!item.charges) return false;
 
-  const { buff, heal, maxCharges, cooldown } = ITEMS[item.id];
+  const { buff, heal, mana, maxCharges, cooldown } = ITEMS[item.id];
   if (maxCharges) {
     const amount = item.charges * 15;
     hero.hp = Math.min(hero.maxHp, hero.hp + amount);
@@ -376,18 +484,30 @@ export function useItem(state, hero, slotIndex) {
     return true;
   }
   if (heal) hero.hp = Math.min(hero.maxHp, hero.hp + heal);
+  if (mana) {
+    hero.mana = Math.min(hero.maxMana, hero.mana + mana);
+    addItemEffect(state, 'mango', hero, false);
+    queueSound(state, 'consume', hero);
+  }
   if (buff) hero.modifiers[item.id] = { ...buff };
   if (buff || heal) addItemEffect(state, 'heal', hero, false);
   if (buff || heal) queueSound(state, item.id === 'bottle' ? 'bottle' : 'consume', hero);
-  item.charges--;
-  if (item.charges <= 0 && item.id !== 'bottle') replaceItem(hero, slotIndex, null);
+  consumeItemCharge(hero, slotIndex);
   return true;
+}
+
+export function consumeItemCharge(hero, slot) {
+  const item = hero.inventory[slot];
+  changeInventory(hero, () => {
+    if (--item.charges <= 0 && item.id !== 'bottle') hero.inventory[slot] = null;
+  });
 }
 
 export function getTreeItem(state, hero, slot) {
   const item = Number.isInteger(slot) && hero?.inventory[slot];
   if (!isItemEnabled(item)) return null;
   if (item?.id === 'tango' && item.charges > 0) return item;
+  if (item?.id === 'quelling_blade' && (item.cooldown <= 0 || isWtfMode(state, hero))) return item;
   if (item?.id === 'iron_branch' && !isItemReserved(hero, item, state)) return item;
   return null;
 }
@@ -400,13 +520,16 @@ export function castTreeItem(state, hero, { slot, item, target }) {
     replaceItem(hero, slot, null);
     return true;
   }
-  if (!cutTree(target)) return false;
-  const duration = target.isPlanted ? TANGO.plantedDuration : TANGO.duration;
-  const current = hero.modifiers.tango;
-  if (!current || duration > current.remaining) {
-    hero.modifiers.tango = { ...ITEMS.tango.buff, remaining: duration, duration };
+  if (!cutTree(target, state)) return false;
+  if (item.id === 'quelling_blade') item.cooldown = isWtfMode(state, hero) ? 0 : ITEMS[item.id].cooldown;
+  else {
+    const duration = target.isPlanted ? TANGO.plantedDuration : TANGO.duration;
+    const current = hero.modifiers.tango;
+    if (!current || duration > current.remaining) {
+      hero.modifiers.tango = { ...ITEMS.tango.buff, remaining: duration, duration };
+    }
+    consumeItemCharge(hero, slot);
   }
-  if (--item.charges <= 0) replaceItem(hero, slot, null);
   addItemEffect(state, 'tree_cut', { x: target.x, y: target.y, team: hero.team, biome: target.biome });
   return true;
 }

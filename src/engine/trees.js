@@ -17,7 +17,7 @@ const biomeAt = (along) => along < 0 ? 'radiant' : 'dire';
 
 function createTree(id, point, radius, biome, variant, isPlanted = false) {
   return {
-    id, x: point.x, y: point.y, radius, biome, variant, alive: true,
+    id, x: point.x, y: point.y, radius, visionRadius: radius * 0.8, biome, variant, alive: true,
     respawnTimer: 0, isPlanted, expireTimer: isPlanted ? PLANTED_LIFETIME : 0,
   };
 }
@@ -88,13 +88,15 @@ export function plantTree(state, x, y) {
   const tree = createTree(`planted-${++state.plantedTreeCount}`, { x, y }, PLANTED_RADIUS,
     biomeAt(worldToLane(x, y).along), 'planted', true);
   state.trees.push(tree);
+  state.treeRevision++;
   return tree;
 }
 
-export function cutTree(tree) {
+export function cutTree(tree, state) {
   if (!tree?.alive) return false;
   tree.alive = false;
   tree.respawnTimer = tree.isPlanted ? 0 : TREE_RESPAWN;
+  if (state) state.treeRevision++;
   return true;
 }
 
@@ -107,12 +109,14 @@ export function updateTrees(state, dt) {
       if (!tree.alive || tree.expireTimer <= 1e-8) {
         tree.alive = false;
         trees.splice(i, 1);
+        state.treeRevision++;
       }
     } else if (!tree.alive) {
       tree.respawnTimer = Math.max(0, tree.respawnTimer - dt);
       if (tree.respawnTimer <= 1e-8) {
         tree.alive = true;
         tree.respawnTimer = 0;
+        state.treeRevision++;
       }
     }
   }

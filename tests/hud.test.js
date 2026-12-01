@@ -175,7 +175,7 @@ test('the ward uses the inventory click and bind, shows stock, and can be aimed 
   const shop = root.querySelector('[data-buy="observer_ward"]');
   assert.equal(ICONS.observer_ward, '/assets/icons/item_observer_ward.png');
   assert.equal(shop.dataset.purchasable, 'true');
-  shop.dispatchEvent(new Event('click'));
+  shop.dispatchEvent(new Event('contextmenu'));
   hud.draw(engine.state.hero);
   assert.equal(shop.dataset.purchasable, 'false');
   assert.match(root.querySelector('[data-field="ward-stock"]').textContent, /0.*90/);
@@ -222,8 +222,8 @@ test('the shop quotes component discounts and Blink aims from the inventory or b
   hud.draw(hero);
   const field = (id) => root.querySelector(`[data-field="${id}"]`).textContent;
   assert.equal(field('price-power_treads'), 900);
-  assert.equal(field('price-magic_wand'), 200);
-  root.querySelector('[data-buy="power_treads"]').dispatchEvent(new Event('click'));
+  assert.equal(field('price-magic_wand'), 450);
+  root.querySelector('[data-buy="power_treads"]').dispatchEvent(new Event('contextmenu'));
   hud.draw(hero);
   assert.equal(field('item-detail-0'), 'STR');
   assert.equal(root.querySelector('[data-field="item-icon-0"]').dataset.icon, 'power_treads_str');
@@ -274,7 +274,7 @@ test('shop, item hotkeys, rune click and rematch work through the HUD and input 
   const { x, y } = hero;
   const fountain = engine.state.map.bases.find((base) => base.faction === hero.team);
   Object.assign(hero, { x: fountain.x, y: fountain.y });
-  click('[data-buy="tango"]');
+  click('[data-buy="tango"]', 'contextmenu');
   Object.assign(hero, { x, y });
   hud.draw(engine.state.hero);
   assert.equal(field('item-0'), ITEMS.tango.name);
@@ -519,7 +519,7 @@ test('version belongs to Debug, matches the package, and respects its visibility
   const root = new MockElement();
   const hud = createHUD(root, engine);
   const version = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')).version;
-  assert.equal(GAME_VERSION, '3.0.0');
+  assert.equal(GAME_VERSION, '3.1.0');
   assert.equal(GAME_VERSION, version);
   assert.doesNotMatch(root.innerHTML, /class="game-version"/);
   assert.ok(root.innerHTML.match(/<dl class="debug-panel"[\s\S]*?<\/dl>/)[0].includes(`<dt>VER</dt><dd data-field="debug-version">v${GAME_VERSION}</dd>`));
@@ -599,7 +599,8 @@ test('Alt expands existing item tooltips and blocked Ctrl upgrades remain hidden
   createInputHandler(new MockElement(), engine, new Camera(), hud, { events });
   const { hero } = engine.state;
   hero.gold = 5000;
-  for (const id of ['magic_wand', 'iron_branch', 'wraith_band', 'power_treads']) engine.buyItem(hero.id, id);
+  for (const id of ['magic_stick', 'iron_branch', 'iron_branch', 'recipe_magic_wand', 'iron_branch',
+    'circlet', 'slippers', 'recipe_wraith_band', 'power_treads']) engine.buyItem(hero.id, id);
   hero.level = 3;
   hero.skillPoints = 3;
   engine.levelUpAbility(hero.id, 'raze');

@@ -162,7 +162,7 @@ test('full inventories receive overflow in the backpack and use its components f
   assert.equal(hero.backpack[0].treadAttr, 'str');
 
   place(laneToWorld(-295));
-  buy('wraith_band');
+  for (const id of ['circlet', 'slippers', 'recipe_wraith_band']) buy(id);
   assert.ok(game.commandCourierDeliver('radiant'));
   Object.assign(courier, { x: hero.x, y: hero.y });
   game.update(.01);
@@ -172,20 +172,23 @@ test('full inventories receive overflow in the backpack and use its components f
   assert.deepEqual(courier.cargo, []);
 });
 
-test('a remote upgrade can use a reserved backpack component without duplicating it', () => {
+test('moving an explicit recipe from stash can use a live backpack component without duplicating it', () => {
   const { state, hero, place, move, buy } = setup();
   buy('magic_stick');
   hero.inventory[0].charges = 8;
   assert.ok(move('inventory', 0, 'backpack', 0));
   place(laneToWorld(-295));
-  buy('magic_wand');
-  assert.equal(hero.stash[0].components[0], hero.backpack[0]);
+  for (const id of ['iron_branch', 'iron_branch', 'recipe_magic_wand']) buy(id);
+  assert.equal(hero.stash[2].id, 'recipe_magic_wand');
   place(state.map.bases[0]);
-  assert.ok(move('backpack', 0, 'stash', 0));
+  assert.ok(move('stash', 0, 'backpack', 1));
+  assert.ok(move('stash', 1, 'backpack', 2));
+  assert.ok(move('stash', 2, 'inventory', 0));
   assert.equal(hero.stash[0], null);
-  assert.equal(hero.backpack[0].id, 'magic_wand');
-  assert.equal(hero.backpack[0].charges, 8);
-  assert.equal(hero.maxHp, 600);
+  assert.ok(hero.backpack.every((item) => item === null));
+  assert.equal(hero.inventory[0].id, 'magic_wand');
+  assert.equal(hero.inventory[0].charges, 8);
+  assert.equal(hero.maxHp, 666);
 });
 
 test('a courier keeps undeliverable cargo until a slot opens', () => {

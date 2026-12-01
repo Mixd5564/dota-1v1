@@ -7,13 +7,13 @@ import { getNextAffordableQuickbuyItem, getQuickbuyComponents } from '../src/eng
 test('Quickbuy plans components by multiplicity and gates the final assembly price', () => {
   assert.deepEqual(getQuickbuyComponents('power_treads', []), ['boots', 'power_treads']);
   assert.deepEqual(getQuickbuyComponents('power_treads', [{ id: 'boots' }]), ['power_treads']);
-  assert.deepEqual(getQuickbuyComponents('magic_wand', ['iron_branch']), ['magic_stick', 'iron_branch', 'magic_wand']);
-  assert.deepEqual(getQuickbuyComponents('magic_wand', ['magic_stick', 'iron_branch', 'iron_branch']), ['magic_wand']);
+  assert.deepEqual(getQuickbuyComponents('magic_wand', ['iron_branch']), ['magic_stick', 'iron_branch', 'recipe_magic_wand']);
+  assert.deepEqual(getQuickbuyComponents('magic_wand', ['magic_stick', 'iron_branch', 'iron_branch']), ['recipe_magic_wand']);
   assert.deepEqual(getQuickbuyComponents('magic_wand', ['magic_wand']), []);
   assert.deepEqual(getQuickbuyComponents('tango', ['tango']), ['tango']);
   assert.deepEqual(getQuickbuyComponents('missing'), []);
   assert.equal(getNextAffordableQuickbuyItem('magic_wand', [], 50), 'iron_branch');
-  assert.equal(getNextAffordableQuickbuyItem('magic_wand', [], 199, (item) => item !== 'iron_branch'), null);
+  assert.equal(getNextAffordableQuickbuyItem('magic_wand', [], 149, (item) => item !== 'iron_branch'), null);
   assert.equal(getNextAffordableQuickbuyItem('power_treads', ['boots'], 899), null);
   assert.equal(getNextAffordableQuickbuyItem('power_treads', ['boots'], 900), 'power_treads');
 });
@@ -33,14 +33,17 @@ test('Quickbuy assembles using inventory, stash and courier without double-payin
   assert.ok(engine.buyQuickbuy('iron_branch'));
   assert.ok(engine.commandCourierDeliver(hero.team));
   assert.ok(engine.buyQuickbuy());
-  assert.deepEqual(getQuickbuyComponents('magic_wand', getAvailableItems(hero, state)), ['magic_wand']);
+  assert.deepEqual(getQuickbuyComponents('magic_wand', getAvailableItems(hero, state)), ['recipe_magic_wand']);
   assert.ok(engine.buyQuickbuy());
-  assert.equal(hero.quickbuyTarget, null);
   assert.equal(hero.gold, 500);
+  assert.equal(courier.cargo.length, 1);
+  engine.update(5);
+  assert.ok(engine.commandCourierDeliver(hero.team));
+  engine.update(20);
   assert.equal(courier.cargo.length, 0);
-  const wand = hero.stash.find((item) => item?.id === 'magic_wand');
-  assert.deepEqual(wand.components, [stick]);
+  const wand = hero.inventory.find((item) => item?.id === 'magic_wand');
   assert.equal(wand.charges, 7);
+  assert.equal(hero.quickbuyTarget, null);
   assert.equal(engine.consumeSoundEvents().filter(({ id }) => id === 'buy').length, 4);
 });
 

@@ -31,7 +31,7 @@ test('river vision cannot see high ground, while allies and wards on high ground
   const ward = { ...laneToWorld(180, 100), expiresAt: 180, team: 'radiant', type: 'ward' };
   state.wards.push(ward);
   assert.equal(isEntityVisible(state, 'radiant', enemy), true);
-  assert.equal(isEntityVisible(state, 'dire', ward), false);
+  assert.equal(isEntityVisible(state, 'dire', ward), true);
   const grid = createVisionGrid();
   updateVisionGrid(state, 'radiant', grid);
   const col = Math.floor(enemy.x / grid.dx);
@@ -110,7 +110,7 @@ test('free wards use per-team stock, stack, path into range and expire after 180
   assert.equal(ward.x, point.x);
   assert.equal(hero.inventory[0].charges, 1);
   assert.equal(isPointVisible(state, 'radiant', highGround.x, highGround.y), true);
-  assert.equal(isEntityVisible(state, 'dire', ward), false);
+  assert.equal(isEntityVisible(state, 'dire', ward), true);
   engine.update(ward.expiresAt - state.matchTime - 0.001);
   assert.equal(state.wards.length, 1);
   engine.update(0.001);

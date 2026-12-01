@@ -24,9 +24,16 @@ for (const side of ['radiant', 'dire'])
     for (const u of [foe, courier, creep]) assert.ok(!hidden.entities.some((v) => v.id === u.id));
     assert.equal(hidden.wards.length, 0);
     for (const u of [foe, courier, creep, ward]) Object.assign(u, { x: self.x + 12, y: self.y });
+    const tower = e.state.entities[side + 'T1'];
+    const towerX = tower.x;
+    tower.x += 1200;
     const shown = fogFilter(e.state, side);
     for (const u of [foe, courier, creep]) assert.ok(shown.entities.some((v) => v.id === u.id));
-    assert.equal(shown.wards.length, 1);
+    assert.equal(shown.wards.length, 0);
+    const sentry = { ...ward, team: side, sentry: true, visionUntil: 12 };
+    e.state.wards.push(sentry);
+    assert.deepEqual(fogFilter(e.state, side).wards, [ward, sentry]);
+    tower.x = towerX;
     applyCommand(e, side, 'issueHoldCommand', []);
     assert.ok(self.holdPosition);
     assert.ok(!foe.holdPosition);
@@ -85,7 +92,7 @@ test('two sockets play, reconnect, rematch with swapped sides, and time out', as
     url = 'ws://' + host + '/ws';
   assert.deepEqual(await (await fetch('http://' + host + '/health')).json(), {
     ok: true,
-    version: '3.0.0',
+    version: '3.1.0',
   });
   assert.equal(CHANGELOG[0].version, GAME_VERSION);
   const a = await client(url),

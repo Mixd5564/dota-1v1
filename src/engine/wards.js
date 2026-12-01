@@ -3,6 +3,8 @@ import { isWardPointWalkable } from './map.js';
 import { queueSound } from './soundEvents.js';
 
 export const WARD_ITEM = 'observer_ward';
+export const SENTRY_ITEM = 'ward_sentry';
+export const SENTRY_TRUE_SIGHT = 1000;
 export const WARD_LIFETIME = 180;
 export const WARD_PLACEMENT_RANGE = 260;
 const REFILL = 90;
@@ -29,18 +31,32 @@ export function updateWards(state) {
       shop.nextAt = shop.stock === MAX_STOCK ? null : shop.nextAt + REFILL;
     }
   }
-  while (state.wards[0]?.expiresAt <= state.matchTime + EPSILON) state.wards.shift();
+  for (let i = state.wards.length - 1; i >= 0; i--) {
+    const ward = state.wards[i];
+    if (ward.alive !== false && ward.expiresAt > state.matchTime + EPSILON) continue;
+    ward.alive = false;
+    delete state.entities[ward.id];
+    state.wards.splice(i, 1);
+  }
 }
+
+export const getWardPlacementRange = (id) => id === SENTRY_ITEM ? 500 : WARD_PLACEMENT_RANGE;
 
 export function getWardItem(hero, slot) {
   const item = hero?.inventory[slot];
-  return item?.id === WARD_ITEM && item.charges > 0 && isItemEnabled(item) ? item : null;
+  return (item?.id === WARD_ITEM || item?.id === SENTRY_ITEM) && item.charges > 0 && isItemEnabled(item) ? item : null;
 }
 
 export function placeWard(state, hero, { slot, item, x, y }) {
   if (!hero.alive || !item || getWardItem(hero, slot) !== item || !isWardPointWalkable(x, y)
-    || Math.hypot(hero.x - x, hero.y - y) > WARD_PLACEMENT_RANGE + EPSILON) return false;
-  state.wards.push({ type: 'ward', team: hero.team, x, y, expiresAt: state.matchTime + WARD_LIFETIME });
+    || Math.hypot(hero.x - x, hero.y - y) > getWardPlacementRange(item.id) + EPSILON) return false;
+  const sentry = item.id === SENTRY_ITEM;
+  const id = `ward-${state.wardSequence = (state.wardSequence ?? 0) + 1}`;
+  const ward = { id, type: 'ward', sentry, alive: true, hp: 2, maxHp: 2, radius: 17,
+    team: hero.team, x, y, expiresAt: state.matchTime + (sentry ? 420 : WARD_LIFETIME),
+    visionUntil: sentry ? state.matchTime + 12 : null };
+  state.wards.push(ward);
+  state.entities[id] = ward;
   queueSound(state, 'ward_place', { team: hero.team, x, y });
   if (--item.charges === 0) hero.inventory[slot] = null;
   return true;

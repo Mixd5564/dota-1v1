@@ -1,4 +1,6 @@
 import { createEngine } from '../engine/engine.js';
+import { isItemEnabled } from '../engine/config.js';
+import { ITEMS } from '../engine/items.js';
 import { createInterpolator } from './interpolator.js';
 
 const sessionKey = 'mid-duel-session';
@@ -66,6 +68,7 @@ function replica(send) {
           order.components = order.componentSlots.map((slot) => carried[slot]).filter(Boolean);
       }
       state.wards = objects('ward', wards);
+      for (const ward of state.wards) state.entities[ward.id] = ward;
       state.runes = objects('rune', runes);
       state.projectiles = objects('shot', projectiles);
       index = next;
@@ -73,6 +76,7 @@ function replica(send) {
       if (signature !== treeSignature) {
         const changes = new Map(trees.map((t) => [t.id, t]));
         state.trees = forest.map((t) => changes.get(t.id) ?? t).concat(trees.filter((t) => t.isPlanted));
+        state.treeRevision++;
         treeSignature = signature;
       }
       sounds.push(...soundEvents);
@@ -107,9 +111,12 @@ function replica(send) {
     api[name] = () => cmd(name, []);
   for (const name of [
     'issueWardCommand',
+    'issueGrenadeCommand',
+    'issueCycloneCommand',
     'issueBlinkCommand',
     'issuePlantCommand',
     'issueTangoCommand',
+    'issueQuellingCommand',
     'issueQuickPlantCommand',
     'issueAttackMoveCommand',
     'issueTpCommand',
@@ -122,12 +129,19 @@ function replica(send) {
   api.issueMoveCommand = (x, y, _hero, options) =>
     cmd('issueMoveCommand', [x, y, Boolean(options?.directional)]);
   api.useItem = (_id, slot) => {
-    const item = state.hero.inventory[slot];
+    const hero = state.hero;
+    const item = hero.inventory[slot];
+    if (!hero.alive || hero.modifiers.cyclone || !isItemEnabled(item) || item.cooldown > 0) return false;
+    if (item.id === 'cyclone') return hero.mana >= ITEMS.cyclone.manaCost ? 'cycloneTarget' : false;
+    if (hero.modifiers.fear || (hero.tpChannel && item.id !== 'power_treads')) return false;
     const aim = {
       observer_ward: 'wardPlacement',
+      ward_sentry: 'wardPlacement',
       blink_dagger: 'blinkPlacement',
       tango: 'treeTarget',
+      quelling_blade: 'treeTarget',
       iron_branch: 'treePlacement',
+      blood_grenade: 'grenadePlacement',
     };
     return aim[item?.id] ?? cmd('useItem', [slot]);
   };

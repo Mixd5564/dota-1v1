@@ -1,5 +1,5 @@
 import { createUnit } from './entities.js';
-import { deliverItem } from './items.js';
+import { deliverCargo } from './items.js';
 import { toWorldSpeed } from './modifiers.js';
 import { distanceBetween } from './movement.js';
 import { COURIER_DELIVER_SOUND, queueSound } from './soundEvents.js';
@@ -73,7 +73,7 @@ export function updateCouriers(state, dt) {
       } else {
         if (distanceBetween(courier, hero) > DELIVERY_RANGE) flyTo(courier, hero, dt);
         if (distanceBetween(courier, hero) <= DELIVERY_RANGE) {
-          courier.cargo = courier.cargo.filter((item) => !deliverItem(hero, item));
+          courier.cargo = deliverCargo(hero, courier.cargo, state);
           courier.status = 'returning';
         }
       }

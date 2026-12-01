@@ -1,12 +1,12 @@
 import {
-  COMBAT_TEXT_DURATION, HERO_KILL_GOLD, HERO_RESPAWN_TIME, HIGH_GROUND_MISS_CHANCE, NECROMASTERY, SANDBOX_RESPAWN_TIME,
+  COMBAT_TEXT_DURATION, HERO_KILL_GOLD, HERO_RESPAWN_TIME, HIGH_GROUND_MISS_CHANCE, isItemEnabled, NECROMASTERY, SANDBOX_RESPAWN_TIME,
 } from './config.js';
 import { gainSouls, soulDamage, updateAbilities } from './abilities.js';
 import { magicDamage } from './attributes.js';
 import { chooseCreepTarget } from './creeps.js';
 import { COURIER_BOUNTY, COURIER_RESPAWN_TIME } from './courier.js';
 import { checkMatchResult } from './gameState.js';
-import { addItemEffect, blockMagicDamage, delayBlinkOnDamage, updateItems } from './items.js';
+import { addItemEffect, blockMagicDamage, delayBlinkOnDamage, ITEMS, updateItems } from './items.js';
 import { awardGold, recordDamage, recordMatchEvent } from './matchStats.js';
 import { getElevation } from './map.js';
 import { advanceDirectionalMove, clearPath, distanceBetween, followPath, moveUnit, resolveAlliedHeroCollision, setPath, turnToward } from './movement.js';
@@ -21,6 +21,14 @@ import { getHeroSoulGain } from './talents.js';
 
 const EPSILON = 1e-8;
 
+function attackDamageAgainst(unit, target) {
+  const quelling = unit.type === 'hero' && target.type !== 'hero' && target.type !== 'tower'
+    && unit.inventory.some((item) => item?.id === 'quelling_blade' && isItemEnabled(item));
+  const ranged = unit.ranged ?? Boolean(unit.projectileSpeed);
+  return getAttackDamage(unit) + (unit.type === 'hero' ? soulDamage(unit) : 0)
+    + (quelling ? (ranged ? 4 : 8) : 0);
+}
+
 function aimAndAttack(state, unit, target, dt, random) {
   const facingTime = unit.type === 'tower' ? dt : turnToward(unit, target.x, target.y, dt);
   // The windup can occupy the end of the interval between launches.
@@ -33,7 +41,7 @@ function aimAndAttack(state, unit, target, dt, random) {
   unit.windupRemaining = null;
   // The caller subtracts this step once after acting.
   unit.cooldownRemaining = unit.attackCooldown + dt;
-  const damage = getAttackDamage(unit) + (unit.type === 'hero' ? soulDamage(unit) : 0);
+  const damage = attackDamageAgainst(unit, target);
   revealAttacker(state, unit, target);
   if (unit.type === 'hero') queueSound(state, 'attack_launch', unit);
 
@@ -52,7 +60,7 @@ function aimAndAttack(state, unit, target, dt, random) {
     team: unit.team,
     speed: unit.projectileSpeed,
     damage,
-    isMiss: isUphill && random() < HIGH_GROUND_MISS_CHANCE,
+    isMiss: target.type !== 'ward' && isUphill && random() < HIGH_GROUND_MISS_CHANCE,
   });
 }
 
@@ -234,6 +242,7 @@ function updateHealth(state, unit, dt) {
 }
 
 function dealDamage(state, attacker, target, damage) {
+  if (!target.alive || target.modifiers?.cyclone) return;
   if (target.fortified) {
     addCombatText(state, target, '0', 'damage');
     return;
@@ -250,18 +259,27 @@ function dealDamage(state, attacker, target, damage) {
 }
 
 function dealMagicDamage(state, attacker, target, damage) {
-  if (target.type === 'tower') return;
+  if (!target.alive || target.type === 'tower' || target.modifiers?.cyclone) return;
   const remaining = blockMagicDamage(state, target, damage, magicDamage(target, damage));
   if (remaining > 0) dealDamage(state, attacker, target, remaining);
 }
 
 function dealAttackDamage(state, attacker, target) {
-  const damage = getAttackDamage(attacker) + soulDamage(attacker);
+  const damage = attackDamageAgainst(attacker, target);
   dealDamage(state, attacker, target, physicalDamage(state, target, damage));
 }
 
 function impact(state, attackerId, target, attackDamage, isMiss) {
+  if (target.modifiers?.cyclone) return;
   const attacker = state.entities[attackerId];
+  if (target.type === 'ward') {
+    if (--target.hp <= 0) {
+      target.alive = false;
+      delete state.entities[target.id];
+      addItemEffect(state, 'death', target, false);
+    }
+    return;
+  }
   if (attacker?.type === 'hero') {
     queueSound(state, isMiss ? 'miss' : 'attack_hit', { team: attacker.team, x: target.x, y: target.y });
   }
@@ -273,8 +291,26 @@ function impact(state, attackerId, target, attackDamage, isMiss) {
 }
 
 function advanceProjectile(state, projectile, dt) {
+  if (projectile.kind === 'blood_grenade') {
+    const distance = Math.min(projectile.remainingDistance, projectile.speed * dt);
+    projectile.x += Math.cos(projectile.angle) * distance;
+    projectile.y += Math.sin(projectile.angle) * distance;
+    projectile.remainingDistance -= distance;
+    if (projectile.remainingDistance > EPSILON) return true;
+    const spec = ITEMS.blood_grenade;
+    addItemEffect(state, 'blood_grenade', projectile, false);
+    const attacker = state.entities[projectile.attackerId];
+    for (const target of state.units) {
+      if (target.type === 'tower' || !isEnemy(attacker, target) || distanceBetween(projectile, target) > spec.radius) continue;
+      dealMagicDamage(state, attacker, target, spec.damage);
+      if (target.alive) target.modifiers.blood_grenade = {
+        remaining: spec.duration, duration: spec.duration, slow: spec.slow, attackerId: attacker.id,
+      };
+    }
+    return false;
+  }
   const target = state.entities[projectile.targetId];
-  if (!target?.alive) return false;
+  if (!target?.alive || target.modifiers?.cyclone) return false;
   const dx = target.x - projectile.x;
   const dy = target.y - projectile.y;
   const distance = Math.hypot(dx, dy);
@@ -289,6 +325,27 @@ function advanceProjectile(state, projectile, dt) {
   return true;
 }
 
+function tickItemModifiers(state, unit, dt) {
+  const cyclone = unit.modifiers.cyclone;
+  if (cyclone) {
+    cyclone.remaining = Math.max(0, cyclone.remaining - dt);
+    if (cyclone.remaining <= EPSILON) {
+      delete unit.modifiers.cyclone;
+      if (cyclone.attackerId !== unit.id) {
+        dealMagicDamage(state, state.entities[cyclone.attackerId], unit, ITEMS.cyclone.landingDamage);
+      }
+    }
+  }
+  const grenade = unit.modifiers.blood_grenade;
+  if (grenade) {
+    const before = grenade.remaining;
+    grenade.remaining = Math.max(0, before - dt);
+    if (grenade.remaining <= EPSILON) delete unit.modifiers.blood_grenade;
+    const ticks = Math.ceil(before - EPSILON) - Math.ceil(grenade.remaining - EPSILON);
+    if (ticks > 0) dealMagicDamage(state, state.entities[grenade.attackerId], unit, ITEMS.blood_grenade.dps * ticks);
+  }
+}
+
 export function updateCombat(state, dt, random) {
   for (const text of state.combatTexts) text.age += dt;
   while (state.combatTexts[0]?.age >= COMBAT_TEXT_DURATION) state.combatTexts.shift();
@@ -298,6 +355,7 @@ export function updateCombat(state, dt, random) {
       const { tpSlot } = unit;
       tpSlot.cooldown = tpSlot.cooldown > dt + EPSILON ? tpSlot.cooldown - dt : 0;
     }
+    tickItemModifiers(state, unit, dt);
     tickModifiers(unit, dt);
     updateHealth(state, unit, dt);
     if (state.matchResult) return;
@@ -314,7 +372,7 @@ export function updateCombat(state, dt, random) {
   for (const unit of state.units) {
     const wasChanneling = unit.tpChannel;
     if (unit.type === 'hero') advanceTp(state, unit, dt);
-    if (!unit.alive) continue;
+    if (!unit.alive || unit.modifiers.cyclone) continue;
     if (unit.type === 'hero' && !unit.casting && !wasChanneling
       && (unit.modifiers.fear || unit.team === 'radiant' || !state.sandbox.botFrozen)) updateHero(state, unit, dt, random);
     if (unit.type === 'creep') updateCreep(state, unit, dt, random);

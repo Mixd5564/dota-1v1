@@ -29,6 +29,7 @@ test('night contracts hero and T1 fog sources while wards retain their range', (
   assert.equal(getVisionRadius('tower'), UNIT_VISION.tower);
   assert.equal(getVisionRadius('tower', 'night'), TOWER.attackRange);
   Object.assign(hero, laneToWorld(-300));
+  state.trees = [];
   const heroEdge = laneToWorld(-300, 370);
   state.units = [hero];
   assert.ok(isPointVisible(state, hero.team, heroEdge.x, heroEdge.y));
@@ -74,6 +75,7 @@ test('inspection resolves live visible units and rejects the local hero, fog and
   const state = game.state;
   const { hero, entities: { direHero, radiantT1 } } = state;
   state.units = [hero, direHero];
+  state.trees = [];
   Object.assign(hero, laneToWorld(-330));
   Object.assign(direHero, laneToWorld(-330, 400));
   assert.equal(getInspectableUnit(state, direHero.id), direHero);

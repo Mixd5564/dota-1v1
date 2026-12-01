@@ -73,7 +73,7 @@ export function fogFilter(state, side) {
     nextRuneAt: state.nextRuneAt,
     nextWaveAt: state.nextWaveAt,
     runes: state.runes.map((r) => (visible(r) ? r : null)),
-    wards: state.wards.filter(visible),
+    wards: state.wards.filter((ward) => ward.alive !== false && ward.expiresAt > state.matchTime && visible(ward)),
     trees: state.trees.filter((tree) => (tree.isPlanted ? point(tree) : !tree.alive)),
     projectiles: state.projectiles.filter(point),
     itemEffects: state.itemEffects.filter(point),

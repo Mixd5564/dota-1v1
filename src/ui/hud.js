@@ -6,7 +6,7 @@ import { BACKPACK_ACTIVATION_DELAY, BACKPACK_SIZE, FOUNTAIN_REJUVENATION, GLYPH,
   HASTE_MOVE_SPEED, INVENTORY_SIZE, isWtfMode, NECROMASTERY } from '../engine/config.js';
 import { GLYPH_DURATION, GLYPH_COOLDOWN, canActivateGlyph, glyphCooldown } from '../engine/glyph.js';
 import { getAttackSpeed, getAttribute, getMagicResistanceBreakdown } from '../engine/attributes.js';
-import { ITEMS, canBuyItem, getAttributeBonuses, getItemPrice, getSellPrice, getStashSellPrice, isInBaseShop, isItemReserved } from '../engine/items.js';
+import { ITEMS, getAttributeBonuses, getSellPrice, getStashSellPrice, isInBaseShop, isItemReserved } from '../engine/items.js';
 import { getAttackDamage, getEffectiveArmor, getEffectiveHpRegen, getEffectiveManaRegen, getMoveSpeed } from '../engine/modifiers.js';
 import { distanceBetween } from '../engine/movement.js';
 import { getLevelProgress } from '../engine/progression.js';
@@ -14,7 +14,7 @@ import { RUNES, getNextRuneInfo } from '../engine/runes.js';
 import { canCastTp, TP_COOLDOWN, TP_MANA } from '../engine/tp.js';
 import { getHeroSoulGain, getSoulLimit } from '../engine/talents.js';
 import { getInspectableUnit } from '../engine/vision.js';
-import { WARD_ITEM } from '../engine/wards.js';
+import { createShop, itemStatsText, shopMarkup } from './shop.js';
 import { createSettingsStore, formatBindLabel } from '../settings/settingsStore.js';
 import { createSettingsModal, SETTINGS_MARKUP } from './settingsModal.js';
 import { attachIconFallbacks, getItemIcon, iconMarkup, setIcon } from './icons.js';
@@ -70,13 +70,15 @@ const EFFECTS = {
   razeStack: [ABILITY_LABELS.Q, 'Q', 7, 'Замедляет и усиливает следующие попадания разлома.', true],
   fear: ['Страх', 'fear', null, `Герой бежит от точки применения ${UI_LABELS.ultR}.`, true],
   requiemSlow: [ABILITY_LABELS.R, 'R', 2.5, 'Скорость передвижения снижена на 25%.', true],
-  cyclone: ['Циклон', 'bottle_haste', null, 'Юнит поднят в воздух.', true],
+  cyclone: ['Cyclone', 'cyclone', 2.5, 'Герой поднят в воздух и неуязвим.', true],
+  blood_grenade: ['Blood Grenade', 'blood_grenade', 5, '15 маг. урона в секунду и −15% скорости передвижения.', true],
   presence: [ABILITY_LABELS.D, 'D', null, 'Броня снижена, пока герой в зоне вражеской ауры.', true],
 };
 
 function itemType(item) {
+  if (item.recipeFor) return 'Свиток рецепта';
   const active = item.maxCharges || item.treadAttr || item.treeRange || item === ITEMS.blink_dagger
-    || (item.charges && item !== ITEMS.infused_raindrops);
+    || item.manaCost || (item.charges && item !== ITEMS.infused_raindrops);
   return active ? (item.stats || item.attributes ? 'Активный и пассивный' : 'Активный предмет') : 'Пассивный предмет';
 }
 
@@ -328,24 +330,7 @@ export function createHUD(root, engine, onRematch = () => {}, {
     </div>
     <aside class="economy-dock" aria-label="Экономика">
       <section id="item-shop" class="shop-panel" aria-label="Магазин" hidden>
-        <header><strong>Магазин</strong><button type="button" class="shop-close" aria-label="Закрыть магазин">×</button></header>
-        <small class="shop-destination" data-field="shop-destination"></small>
-        <div class="shop-list">
-          ${Object.entries(ITEMS).map(([id, item]) => `
-            <div class="shop-entry" data-shop-entry="${id}">
-              <button type="button" class="shop-item" data-buy="${id}" aria-describedby="shop-tip-${id}">
-                <span class="shop-item-art">${iconMarkup(getItemIcon({ id }))}</span>
-                <span><b>${item.name}</b><small>${item.description || (item.attributes?.all ? `+${item.attributes.all} ко всем атрибутам` : '')}</small>
-                  ${id === WARD_ITEM ? '<small class="ward-stock" data-field="ward-stock"></small>' : ''}
-                </span>
-                <strong>${iconMarkup('gold')}<span data-field="price-${id}">${item.cost}</span></strong>
-              </button>
-              <div class="ability-tooltip" id="shop-tip-${id}" role="tooltip">
-                <strong>${item.name}</strong><small>${itemType(item)}</small><span>${item.description}</span>
-                <div data-field="attributes-shop-${id}">${attributeMarkup(item)}</div>
-              </div>
-            </div>`).join('')}
-        </div>
+        ${shopMarkup(attributeMarkup, itemType)}
       </section>
       <section class="stash-panel" aria-label="Стеш" hidden>
         <strong>Стеш</strong>
@@ -483,25 +468,7 @@ export function createHUD(root, engine, onRematch = () => {}, {
 
   shopToggle.addEventListener('click', () => setShopOpen(!shopOpen));
   root.querySelector('.shop-close').addEventListener('click', () => setShopOpen(false));
-  const purchases = Object.keys(ITEMS).map((id) => {
-    const button = root.querySelector(`[data-buy="${id}"]`);
-    const tip = root.querySelector(`#shop-tip-${id}`);
-    const placeTip = () => {
-      tip.style.setProperty('--shop-tooltip-y', `${button.getBoundingClientRect().top}px`);
-      tip.style.setProperty('--shop-tooltip-height', `${tip.offsetHeight}px`);
-    };
-    button.addEventListener('mouseenter', placeTip);
-    button.addEventListener('focus', placeTip);
-    button.addEventListener('click', (event) => {
-      if (event.shiftKey) engine.pinQuickbuy(id);
-      else engine.buyItem(engine.state.hero.id, id);
-    });
-    const price = id === 'power_treads' || id === 'magic_wand' ? fields[`price-${id}`] : null;
-    return { id, button, price, tip, placeTip };
-  });
-  root.querySelector('.shop-list').addEventListener('scroll', () => {
-    for (const { tip, placeTip } of purchases) if (tip.offsetHeight) placeTip();
-  });
+  const drawShop = createShop(root, engine, fields);
   let dragged, highlightedDrop;
   function clearDrop() {
     highlightedDrop?.classList.toggle('drop-target', false);
@@ -817,11 +784,16 @@ export function createHUD(root, engine, onRematch = () => {}, {
         badge.hidden = id === 'presence' ? reduction <= 0 : !effect;
         if (badge.hidden) continue;
         const remaining = effect?.remaining;
+        if (id === 'cyclone') {
+          badge.classList.toggle('debuff', !effect.self);
+          badge.querySelector('.ability-tooltip small').textContent = effect.self ? 'Бафф' : 'Дебафф';
+        }
         const maxDuration = effect?.duration ?? duration;
         badge.style.setProperty('--effect-progress', maxDuration && Number.isFinite(remaining)
           ? `${Math.min(100, 100 * remaining / maxDuration)}%` : '100%');
         fields[`time-${id}`].textContent = id === 'presence' ? `−${reduction}`
-          : effect?.stacks > 0 ? `×${effect.stacks}` : Number.isFinite(remaining) ? `${Math.ceil(remaining)}с` : '';
+          : effect?.stacks > 0 ? `×${effect.stacks}` : Number.isFinite(remaining)
+            ? `${id === 'cyclone' ? remaining.toFixed(1) : Math.ceil(remaining)}с` : '';
         fields[`effect-remaining-${id}`].textContent = Number.isFinite(remaining)
           ? `Осталось ${remaining.toFixed(1)} с` : '';
       }
@@ -843,7 +815,7 @@ export function createHUD(root, engine, onRematch = () => {}, {
         button.setAttribute('aria-disabled', String(readOnly));
         button.classList.toggle('filled', Boolean(item));
         button.classList.toggle('backpack-locked', delay > 0);
-        const details = spec ? [treadDescription(item), spec.description, readOnly ? '' : isItemReserved(hero, item, engine.state)
+        const details = spec ? [treadDescription(item), itemStatsText(spec), spec.description, readOnly ? '' : isItemReserved(hero, item, engine.state)
           ? 'Компонент оплаченного улучшения · ожидает доставки'
           : `ПКМ · продать за ${getSellPrice(item)} золота`] : [];
         if (delay) details.unshift(`Неактивен ещё ${Math.ceil(delay)} с`);
@@ -892,10 +864,7 @@ export function createHUD(root, engine, onRematch = () => {}, {
       if (shopOpen) {
         fields['shop-destination'].textContent = engine.state.mode === 'sandbox' || isInBaseShop(player)
           ? 'Покупка в инвентарь или рюкзак' : 'Покупка в стеш · доставьте курьером';
-        for (const { id, button, price } of purchases) {
-          button.dataset.purchasable = String(canBuyItem(player, id, engine.state));
-          if (price) price.textContent = getItemPrice(player, id, engine.state);
-        }
+        drawShop(player);
         const { stock, nextAt } = engine.state.wardShop[player.team];
         fields['ward-stock'].textContent = stock ? `В наличии: ${stock}`
           : `В наличии: 0 · пополнение через ${Math.ceil(Math.max(0, nextAt - engine.state.matchTime - 1e-8))} с`;
@@ -905,7 +874,7 @@ export function createHUD(root, engine, onRematch = () => {}, {
         lastMaxHp = unit.maxHp;
         health.style.setProperty('--hp-segment', `${250 / unit.maxHp * 100}%`);
       }
-      resource(resources[1], unit.mana ?? 0, unit.maxMana ?? 1, unit.maxMana ? `${Math.ceil(unit.mana)} / ${unit.maxMana}` : '');
+      resource(resources[1], unit.mana ?? 0, unit.maxMana ?? 1, unit.maxMana ? `${Math.ceil(unit.mana)} / ${Math.ceil(unit.maxMana)}` : '');
       fields['hp-regen'].textContent = isHero ? `+${getEffectiveHpRegen(hero).toFixed(1)}/с` : '';
       fields['mana-regen'].textContent = `+${getEffectiveManaRegen(hero).toFixed(1)}/с`;
       const wtf = isWtfMode(engine.state, hero);

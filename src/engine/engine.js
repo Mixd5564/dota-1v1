@@ -7,7 +7,7 @@ import { commandCourierDeliver, updateCouriers } from './courier.js';
 import { toggleDayNight, updateDayNight } from './dayNight.js';
 import { drawCreepAggro, limitCreepDisplacement, removeDeadCreeps, separateCreeps, updateWaves } from './creeps.js';
 import { activateGlyph, refillGlyph, updateFortification } from './glyph.js';
-import { addItemEffect, buyItem, canBuyItem, castTreeItem, getAvailableItems, getTreeItem, ITEMS, moveItem, sellItem, useItem } from './items.js';
+import { addItemEffect, buyItem, canBuyItem, castTreeItem, consumeItemCharge, getAvailableItems, getTreeItem, ITEMS, moveItem, sellItem, useItem } from './items.js';
 import { getBlinkDestination, isWardPointWalkable, laneToWorld } from './map.js';
 import { clearPath, setPath } from './movement.js';
 import { grantXp } from './progression.js';
@@ -20,8 +20,8 @@ import { canDeny, isEnemy, setAttackTarget } from './targeting.js';
 import { dropTowerAggro } from './towers.js';
 import { canPlantTree, findTreeApproachPath, updateTrees } from './trees.js';
 import { cancelTpOrder, finishTp, getTpTargets, startTp } from './tp.js';
-import { isEntityVisible } from './vision.js';
-import { getWardItem, placeWard, updateWards, WARD_PLACEMENT_RANGE } from './wards.js';
+import { isEntityVisible, isPointVisible } from './vision.js';
+import { getWardItem, getWardPlacementRange, placeWard, updateWards } from './wards.js';
 
 const MAX_STEP = 1 / 120;
 const TREE_PATH_CHECK_INTERVAL = .8;
@@ -43,7 +43,7 @@ export function createEngine({ random = Math.random, botEnabled = true, mode, bo
 
   function getControlledHero(id) {
     const hero = getHero(id);
-    return hero?.alive && !hero.modifiers.fear ? hero : undefined;
+    return hero?.alive && !hero.modifiers.fear && !hero.modifiers.cyclone ? hero : undefined;
   }
 
   function setDestination(unit, x, y, attackMove, showMarker = true, directional = false) {
@@ -151,7 +151,8 @@ export function createEngine({ random = Math.random, botEnabled = true, mode, bo
   function issueAttackCommand(targetId, allowAlly = false, heroId = state.hero.id, { showMarker = true } = {}) {
     const unit = getControlledHero(heroId);
     const target = state.entities[targetId];
-    if (!unit?.alive || unit.tpChannel || !target?.alive || !isEntityVisible(state, unit.team, target)) return;
+    if (!unit?.alive || unit.tpChannel || !target?.alive || target.modifiers?.cyclone
+      || !isEntityVisible(state, unit.team, target)) return;
     if (target.team === unit.team) {
       if (!allowAlly || target.type !== 'creep') return;
       const dropped = dropTowerAggro(state, unit);
@@ -182,10 +183,11 @@ export function createEngine({ random = Math.random, botEnabled = true, mode, bo
   }
 
   function getTargetAt(x, y, alliedCreeps = false, denyableOnly = false) {
-    return state.units.findLast((unit) =>
+    const atPoint = (unit) =>
       unit.alive && (isEnemy(state.hero, unit)
         || (alliedCreeps && unit.type === 'creep' && (!denyableOnly || canDeny(state.hero, unit))))
-      && Math.hypot(unit.x - x, unit.y - y) <= unit.radius && isEntityVisible(state, state.hero.team, unit));
+      && Math.hypot(unit.x - x, unit.y - y) <= unit.radius && isEntityVisible(state, state.hero.team, unit);
+    return state.units.findLast(atPoint) ?? state.wards.findLast(atPoint);
   }
 
   function tryPickupRune(unit, rune) {
@@ -206,12 +208,54 @@ export function createEngine({ random = Math.random, botEnabled = true, mode, bo
     const item = getWardItem(hero, slot);
     if (!hero?.alive || hero.tpChannel || !item || !isWardPointWalkable(x, y)) return false;
     const order = { slot, item, x, y };
-    if (Math.hypot(hero.x - x, hero.y - y) <= WARD_PLACEMENT_RANGE) {
+    if (Math.hypot(hero.x - x, hero.y - y) <= getWardPlacementRange(item.id)) {
       halt(hero);
       return placeWard(state, hero, order);
     }
     setDestination(hero, x, y, false);
     hero.wardOrder = order;
+    return true;
+  }
+
+  function issueGrenadeCommand(slot, x, y, heroId = state.hero.id) {
+    const hero = getControlledHero(heroId);
+    if (!hero || useItem(state, hero, slot) !== 'grenadePlacement' || !Number.isFinite(x) || !Number.isFinite(y)
+      || x < 0 || y < 0 || x > WORLD.width || y > WORLD.height) return false;
+    const spec = ITEMS.blood_grenade;
+    const remainingDistance = Math.hypot(x - hero.x, y - hero.y);
+    if (remainingDistance > spec.range || (!isWtfMode(state, hero) && hero.grenadeReadyAt > state.matchTime)) return false;
+    halt(hero);
+    hero.holdPosition = false;
+    const cooldown = isWtfMode(state, hero) ? 0 : spec.cooldown;
+    hero.grenadeReadyAt = state.matchTime + cooldown;
+    for (const item of [...hero.inventory, ...hero.backpack]) if (item?.id === 'blood_grenade') item.cooldown = cooldown;
+    consumeItemCharge(hero, slot);
+    state.projectileSequence = (state.projectileSequence ?? 0) + 1;
+    state.projectiles.push({ id: state.projectileSequence, kind: 'blood_grenade', attackerId: hero.id, team: hero.team,
+      x: hero.x, y: hero.y, angle: Math.atan2(y - hero.y, x - hero.x), speed: spec.speed,
+      remainingDistance, flightDistance: remainingDistance });
+    return true;
+  }
+
+  function issueCycloneCommand(slot, targetId, heroId = state.hero.id) {
+    const hero = getHero(heroId);
+    const target = state.entities[targetId ?? heroId];
+    if (!hero || useItem(state, hero, slot) !== 'cycloneTarget' || target?.type !== 'hero' || !target.alive
+      || target.modifiers.cyclone) return false;
+    const spec = ITEMS.cyclone;
+    if (target !== hero && (target.team === hero.team || hero.modifiers.fear || hero.tpChannel
+      || Math.hypot(hero.x - target.x, hero.y - target.y) > spec.range || !isEntityVisible(state, hero.team, target))) return false;
+    if (!isWtfMode(state, hero)) {
+      hero.mana -= spec.manaCost;
+      hero.inventory[slot].cooldown = spec.cooldown;
+    }
+    const effects = target === hero ? ['razeStack', 'blood_grenade', 'fear', 'requiemSlow'] : ['tango', 'salve', 'bottle'];
+    for (const id of effects) delete target.modifiers[id];
+    if (hero !== target) halt(hero);
+    halt(target);
+    target.holdPosition = false;
+    cancelTpOrder(target);
+    target.modifiers.cyclone = { remaining: spec.duration, duration: spec.duration, attackerId: hero.id, self: hero === target };
     return true;
   }
 
@@ -241,8 +285,9 @@ export function createEngine({ random = Math.random, botEnabled = true, mode, bo
     const hero = getControlledHero(heroId);
     const item = getTreeItem(state, hero, slot);
     if (!hero?.alive || hero.tpChannel || item?.id !== itemId) return false;
-    const target = item.id === 'tango' ? state.trees.find((tree) => tree.id === treeId && tree.alive) : point;
+    const target = item.id === 'iron_branch' ? point : state.trees.find((tree) => tree.id === treeId && tree.alive);
     if (!target || (item.id === 'iron_branch' && !canPlantTree(state, target.x, target.y))) return false;
+    if (target.isPlanted && !isPointVisible(state, hero.team, target.x, target.y)) return false;
     const range = ITEMS[item.id].treeRange;
     const order = { slot, item, target, range };
     if (Math.hypot(hero.x - target.x, hero.y - target.y) <= range) {
@@ -323,8 +368,9 @@ export function createEngine({ random = Math.random, botEnabled = true, mode, bo
       if (Number.isFinite(entry?.[field])) entry[field] += delta;
     };
     for (const effect of [...state.wards, ...state.itemEffects]) shift(effect, 'expiresAt');
+    for (const ward of state.wards) shift(ward, 'visionUntil');
     for (const unit of state.units) {
-      for (const field of ['hitAt', 'lastDamageAt', 'respawnedAt', 'creepAggroReadyAt']) shift(unit, field);
+      for (const field of ['hitAt', 'lastDamageAt', 'respawnedAt', 'creepAggroReadyAt', 'grenadeReadyAt']) shift(unit, field);
       shift(unit.treeOrder, 'checkedAt');
       for (const team of Object.keys(unit.revealUntil ?? {})) shift(unit.revealUntil, team);
     }
@@ -352,6 +398,7 @@ export function createEngine({ random = Math.random, botEnabled = true, mode, bo
     for (const slot of Object.keys(hero.abilityCooldowns)) hero.abilityCooldowns[slot] = 0;
     for (const item of [...hero.inventory, ...hero.backpack]) if (item) item.cooldown = 0;
     hero.tpSlot.cooldown = 0;
+    hero.grenadeReadyAt = state.matchTime;
   }
 
   function update(dt) {
@@ -468,8 +515,9 @@ export function createEngine({ random = Math.random, botEnabled = true, mode, bo
       const rune = findRuneAt(state, x, y);
       return isEntityVisible(state, state.hero.team, rune) ? rune : undefined;
     },
-    issueWardCommand, issueBlinkCommand,
+    issueWardCommand, issueBlinkCommand, issueGrenadeCommand, issueCycloneCommand,
     issueTangoCommand: (slot, treeId, heroId = state.hero.id) => issueTreeCommand(heroId, slot, 'tango', treeId),
+    issueQuellingCommand: (slot, treeId, heroId = state.hero.id) => issueTreeCommand(heroId, slot, 'quelling_blade', treeId),
     issuePlantCommand: (slot, x, y, heroId = state.hero.id) => issueTreeCommand(heroId, slot, 'iron_branch', null, { x, y }),
     issueQuickPlantCommand(slot, heroId = state.hero.id) {
       const hero = getControlledHero(heroId);

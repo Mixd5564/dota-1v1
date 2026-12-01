@@ -14,7 +14,7 @@ export function getQuickbuyComponents(targetItemId, ownedItems = []) {
     if (index >= 0) ids.splice(index, 1);
     else missing.push(id);
   }
-  return [...missing, targetItemId];
+  return ITEMS[recipe.at(-1)].recipeFor ? missing : [...missing, targetItemId];
 }
 
 export function getQuickbuyPrice(targetItemId, itemId) {

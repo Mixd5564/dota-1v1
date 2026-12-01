@@ -10,6 +10,8 @@ import { isPointVisible, isEntityVisible } from '../engine/vision.js';
 import { WARD_VISION, BLINK_RANGE } from '../engine/config.js';
 import { getBlinkDestination, isWardPointWalkable } from '../engine/map.js';
 import { getTpTargets } from '../engine/tp.js';
+import { ITEMS } from '../engine/items.js';
+import { getWardPlacementRange, SENTRY_ITEM, SENTRY_TRUE_SIGHT } from '../engine/wards.js';
 const ring = new T.TorusGeometry(1, 0.026, 5, 64).rotateX(Math.PI / 2);
 const shieldGeometry = new T.IcosahedronGeometry(1, 1);
 const orb = new T.IcosahedronGeometry(1),
@@ -54,7 +56,7 @@ export function effects(scene) {
     m.material = material;
     return m;
   }
-  function draw(state, mouse, hover, pulse, ward, blink, tp, inspected) {
+  function draw(state, mouse, hover, pulse, ward, blink, tp, inspected, itemAim, hoveredSentry) {
     let count = 0, scars = 0;
     sparks.begin();
     flash.intensity = 0;
@@ -85,6 +87,13 @@ export function effects(scene) {
       m.position.z -= Math.sin(p.angle) * length * 0.6;
     }
     for (const p of state.projectiles) if (visible(p)) {
+      if (p.kind === 'blood_grenade') {
+        const progress = 1 - p.remainingDistance / Math.max(1, p.flightDistance);
+        const height = 17 + Math.sin(Math.PI * progress) * 67;
+        mark(p, 9, 0xa52539, orb, height).rotation.z = progress * 12;
+        trail(p, 4, 17, 0xff5969, height);
+        continue;
+      }
       const tower = state.entities[p.attackerId]?.type === 'tower';
       trail(p, tower ? 7 : 4, tower ? 23 : 13, p.team === 'dire' ? 0xff5947 : 0xffd070, 23);
       mark(p, tower ? 6 : 3, 0xffefd0, orb, 23);
@@ -123,6 +132,16 @@ export function effects(scene) {
         sparks.treeCut(p, t);
         continue;
       }
+      if (p.id === 'blood_grenade') {
+        fade(mark(p, ITEMS.blood_grenade.radius * (0.18 + 0.82 * t), 0xff384b), 1 - t);
+        sparks.spray(p, t, 0xc92243, 40, 165, 80);
+        continue;
+      }
+      if (p.id === 'mango') {
+        fade(mark(p, 14 + 31 * t, 0x57e3ba), 1 - t);
+        sparks.spray(p, t, 0x57cde4, 20, 35, 54);
+        continue;
+      }
       if (p.id === 'death' || p.id === 'souls') {
         const hero = p.id === 'souls';
         sparks.spray(p, t, hero ? 0xe1394d : 0x796963, hero ? 36 : 12, hero ? 68 : 30, hero ? 98 : 34);
@@ -155,6 +174,13 @@ export function effects(scene) {
     }
     for (const u of state.units) {
       if (!u.alive || !isEntityVisible(state, state.hero.team, u)) continue;
+      if (u.modifiers?.cyclone) {
+        for (let layer = 0; layer < 9; layer++) {
+          const strand = mark(u, 13 + layer * 3.8, layer % 2 ? 0xacebff : 0xe9fbff, arc, 6 + layer * 10);
+          strand.rotation.y = state.matchTime * 10 + layer * 0.72;
+          fade(strand, 0.65 - layer * 0.035);
+        }
+      }
       if (u.type === 'hero' || u.id === hover)
         mark(
           u,
@@ -187,10 +213,6 @@ export function effects(scene) {
           .18 + .06 * wave);
         shield.scale.y = tower ? 67 : 25;
         mark(u, u.radius + 8 + 1.5 * wave, 0xffd881);
-      }
-      if (u.modifiers?.cyclone) {
-        for (let i = 0; i < 4; i++)
-          fade(mark(u, 10 + i * 3, 0xc4deec, arc, 6 + i * 10 + 3 * Math.sin(state.matchTime * 10 + i)), .65).rotation.y = state.matchTime * 8 + i;
       }
       if (u.modifiers?.invulnerable) mark(u, u.radius + 4, 0xffe59c, orb, 25).material.wireframe = true;
       if (u.tpChannel)
@@ -225,8 +247,18 @@ export function effects(scene) {
     }
     for (let i = scars; i < scorchPool.length; i++) scorchPool[i].visible = false;
     sparks.flush();
-    if (mouse && ward)
-      mark(mouse, WARD_VISION, isWardPointWalkable(mouse.x, mouse.y) ? 0x87eebe : 0xeb777a);
+    if (mouse && ward) {
+      const sentry = itemAim?.item?.id === SENTRY_ITEM;
+      mark(mouse, sentry ? SENTRY_TRUE_SIGHT : WARD_VISION, isWardPointWalkable(mouse.x, mouse.y)
+        ? (sentry ? 0x73c7ff : 0x87eebe) : 0xeb777a);
+      if (sentry) mark(state.hero, getWardPlacementRange(SENTRY_ITEM), 0x73c7ff);
+    }
+    if (hoveredSentry) mark(hoveredSentry, SENTRY_TRUE_SIGHT, 0x73c7ff);
+    if (itemAim?.mode === 'grenadePlacement') {
+      mark(state.hero, ITEMS.blood_grenade.range, 0xff7c89);
+      if (mouse) mark(mouse, ITEMS.blood_grenade.radius, 0xff576a);
+    }
+    if (itemAim?.mode === 'cycloneTarget') mark(state.hero, ITEMS.cyclone.range, 0xacebff);
     if (blink) {
       mark(state.hero, BLINK_RANGE, 0x92caff);
       const destination = mouse && getBlinkDestination(state.hero, mouse.x, mouse.y);

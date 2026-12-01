@@ -232,7 +232,7 @@ export function createRenderer(canvas, fog, camera) {
         if (!a) {
           const key = u.type === 'creep' ? 'creep_' + u.kind : heights[u.type] ? u.type : 'rune';
           a = {
-            mesh: model(u, key, true, state.hero.team),
+            mesh: model(u, key, !u.sentry, state.hero.team),
             hit: new T.Mesh(hitGeometry, invisible),
             height: heights[key],
             key,
@@ -248,7 +248,9 @@ export function createRenderer(canvas, fog, camera) {
               : u.type === 'hero'
                 ? 2 + 2 * Math.sin(t * 3)
                 : 0;
-        const lift = u.modifiers?.cyclone ? 44 + 5 * Math.sin(t * 7) : 0;
+        const cyclone = u.modifiers?.cyclone;
+        const lift = cyclone ? Math.min(1, (cyclone.duration - cyclone.remaining) / 0.18, cyclone.remaining / 0.22)
+          * (52 + 5 * Math.sin(t * 7)) : 0;
         a.top = offset + lift + a.height;
         a.mesh.position.set(u.x, terrainHeight(u.x, u.y) + offset + lift, u.y);
         a.mesh.rotation.y = a.key === 'rune' ? t : -(u.angle || 0);
@@ -271,7 +273,13 @@ export function createRenderer(canvas, fog, camera) {
         a.hit.updateMatrixWorld();
         if (u.alive) camera.colliders.push(a.hit);
       }
-      cues(state, mouse, hovered?.id, pulse, ward, blink, tp, rangeState.inspectedUnit);
+      const pointer = rangeState.pointer;
+      const hoveredSentry = pointer && state.wards.find((unit) => {
+        if (!unit.sentry || !live.has(unit)) return false;
+        const { x, y } = camera.worldToScreen(unit.x, unit.y, 22);
+        return Math.hypot(x - pointer.x, y - pointer.y) <= 18;
+      });
+      cues(state, mouse, hovered?.id, pulse, ward, blink, tp, rangeState.inspectedUnit, rangeState.itemAim, hoveredSentry);
       ranges(state, options, rangeState);
       gl.render(scene, camera.view);
       hud.draw(state, camera, actors);

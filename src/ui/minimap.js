@@ -128,7 +128,9 @@ export function createMinimap(surface, camera, input, fog, blocked) {
         }
       }
       for (const ward of state.wards) {
-        if (isEntityVisible(state, state.hero.team, ward)) dot(context, ward.x, ward.y, 24, '#f4cc69');
+        if (ward.alive !== false && isEntityVisible(state, state.hero.team, ward)) {
+          dot(context, ward.x, ward.y, 24, ward.sentry ? '#73c7ff' : '#f4cc69');
+        }
       }
       for (const rune of state.runes) {
         if (isEntityVisible(state, state.hero.team, rune)) {

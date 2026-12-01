@@ -135,8 +135,8 @@ export function model(unit, key, useAsset = true, localSide = 'radiant') {
     add('orb', accent, 0, 8, 0, 12, 8);
     for (const s of [-1, 1]) add('gem', 0xf6e8c4, -3, 13, s * 12, 7, 3, 12);
   } else if (key === 'ward') {
-    add('pillar', 0xa78355, 0, 13, 0, 5, 13);
-    add('orb', 0xf2d05a, 0, 29, 0, 10, 7);
+    add('pillar', unit.sentry ? 0x537899 : 0xa78355, 0, 13, 0, 5, 13);
+    add(unit.sentry ? 'gem' : 'orb', unit.sentry ? 0x53cafa : 0xf2d05a, 0, 29, 0, 10, 7);
     add('orb', 0x36253a, 7, 29, 0, 4, 5);
   } else add('gem', RUNES[unit.type]?.color || 0xc78aff, 0, 14, 0, 10, 14);
   if (useAsset) loadModel(key, heights[key]).then((asset) => {

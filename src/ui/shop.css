@@ -115,3 +115,117 @@
   padding: 2px 4px;
   gap: 2px;
 }
+.shop-panel {
+  grid-template-rows: auto auto auto minmax(0, 1fr) auto;
+  gap: 5px;
+}
+.shop-filters {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 3px;
+}
+.shop-filters button {
+  padding: 4px 2px;
+  border: 1px solid #5f5545;
+  background: #222830;
+  color: var(--hud-text);
+  font-size: 11px;
+  cursor: pointer;
+}
+.shop-filters [aria-pressed="true"], .shop-item[aria-pressed="true"] {
+  border-color: #b99052;
+  background: linear-gradient(#584329, #2e2822);
+}
+.shop-group h3 {
+  margin: 3px 0;
+  color: var(--hud-gold);
+  font-size: 11px;
+  font-weight: 650;
+}
+.shop-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 3px;
+}
+.shop-item {
+  grid-template-columns: minmax(0, 1fr);
+  justify-items: center;
+  gap: 1px;
+  min-width: 0;
+  padding: 3px;
+  border: 1px solid #595348;
+  background: #232a33;
+  color: var(--hud-text);
+  cursor: pointer;
+}
+.shop-item-art { width: 35px; height: 27px; }
+.shop-item b {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 10px;
+  font-weight: 600;
+}
+.shop-item strong { font-size: 10px; }
+.shop-item[data-purchasable="false"][aria-pressed="true"] { opacity: 1; }
+.shop-entry .ability-tooltip {
+  top: clamp(8px, var(--shop-tooltip-y, 8px), calc(100dvh - var(--side-bottom) - var(--shop-tooltip-height, 0px)));
+}
+.shop-build {
+  padding: 5px;
+  border: 1px solid #6f5a3d;
+  border-radius: 3px;
+  background: linear-gradient(#27282b, #181d24);
+}
+.shop-build-parent {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  color: var(--hud-gold);
+  font-size: 11px;
+}
+.shop-build button {
+  position: relative;
+  flex: none;
+  display: grid;
+  justify-items: center;
+  min-width: 0;
+  padding: 2px 3px;
+  border: 1px solid #6e6350;
+  background: #202630;
+  color: var(--hud-gold);
+  cursor: pointer;
+}
+.shop-build button img { width: 30px; height: 23px; }
+.shop-build button.owned { border-color: #78ba8b; background: #253e34; }
+.shop-build button > span {
+  position: absolute;
+  top: 0;
+  right: 0;
+  padding-inline: 2px;
+  color: #b9f1bd;
+  background: #19382c;
+}
+.shop-build-parts {
+  position: relative;
+  display: flex;
+  justify-content: space-around;
+  gap: 3px;
+  padding-top: 7px;
+}
+.shop-build-parts::before {
+  content: '';
+  position: absolute;
+  top: 3px;
+  inset-inline: 9% 9%;
+  border-top: 1px solid #907549;
+}
+.shop-build-parts button::before {
+  content: '';
+  position: absolute;
+  top: -5px;
+  left: 50%;
+  height: 4px;
+  border-left: 1px solid #907549;
+}

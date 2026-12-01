@@ -42,6 +42,7 @@ export function moveUnit(unit, x, y, slide = true, trees) {
 }
 
 export function resolveAlliedHeroCollision(creep, hero, previousX, previousY) {
+  if (hero.modifiers?.cyclone) return false;
   const minimum = creep.radius + hero.radius;
   const distance = distanceBetween(creep, hero);
   if (distance >= minimum - 1e-7) {
