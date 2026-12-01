@@ -8,6 +8,7 @@ const DAMAGE_OFFSETS = [[0, 0], [-18, -11], [18, -11], [-28, -23], [28, -23], [0
 export function overlay(canvas) {
   const damageOffsets = new WeakMap();
   const occupied = [];
+  const screenPoint = {};
   const ctx = canvas.getContext('2d');
   function bar(x, y, width, height, ratio, color) {
     ctx.fillStyle = '#182028';
@@ -27,7 +28,8 @@ export function overlay(canvas) {
       ctx.font = 'bold 13px sans-serif';
       for (const [u, actor] of actors) {
         if (u.alive === false) continue;
-        const { x, y } = camera.worldToScreen(u.x, u.y, actor.top + 7);
+        const { x, y } = camera.worldToScreen(u.x, u.y, actor.top + 7, screenPoint);
+        if (x < -65 || x > camera.width + 65 || y < -25 || y > camera.height + 35) continue;
         if (u.type === 'ward') {
           ctx.fillStyle = u.sentry ? '#88daff' : '#ffe597';
           ctx.fillText(Math.ceil(u.expiresAt - state.matchTime) + 's', x, y);
@@ -61,7 +63,8 @@ export function overlay(canvas) {
         if (!isPointVisible(state, state.hero.team, t.x, t.originY ?? t.y)) continue;
         const damage = t.kind === 'damage';
         const height = damage ? 39 + t.age * 30 : 45 + t.age * 40;
-        const p = camera.worldToScreen(t.x, t.y, height);
+        const p = camera.worldToScreen(t.x, t.y, height, screenPoint);
+        if (p.x < -90 || p.x > camera.width + 90 || p.y < -25 || p.y > camera.height + 65) continue;
         if (damage) {
           const halfWidth = ctx.measureText(t.text).width / 2 + 3;
           let offset = damageOffsets.get(t);

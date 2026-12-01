@@ -9,6 +9,11 @@ export function particles(scene, capacity = 2304) {
   mesh.instanceMatrix.setUsage(T.DynamicDrawUsage);
   scene.add(mesh);
   let density = 1;
+  function upload(attribute) {
+    attribute.clearUpdateRanges();
+    attribute.addUpdateRange(0, mesh.count * attribute.itemSize);
+    attribute.needsUpdate = true;
+  }
   return {
     setDensity(percent) { density = percent / 100; },
     begin() { mesh.count = 0; },
@@ -49,8 +54,9 @@ export function particles(scene, capacity = 2304) {
       pose.rotation.set(0, 0, 0);
     },
     flush() {
-      mesh.instanceMatrix.needsUpdate = true;
-      if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
+      if (!mesh.count) return;
+      upload(mesh.instanceMatrix);
+      upload(mesh.instanceColor);
     },
   };
 }

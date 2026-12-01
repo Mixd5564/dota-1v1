@@ -349,6 +349,7 @@ function settleOrder(hero, item, components) {
   }
   for (const part of components) {
     item.fullSellTimer = Math.min(item.fullSellTimer ?? 0, part.fullSellTimer ?? 0);
+    if (part.backpackCooldown > (item.backpackCooldown ?? 0)) item.backpackCooldown = part.backpackCooldown;
     const storage = carriedItems(hero).find((slots) => slots.includes(part));
     if (storage) storage[storage.indexOf(part)] = null;
   }

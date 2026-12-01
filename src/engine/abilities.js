@@ -189,6 +189,7 @@ function releaseRequiem(state, hero, cast) {
     state.soulWaves.push({
       x: hero.x, y: hero.y, angle, distance: 0, radius: WAVE_RADIUS,
       casterId: hero.id, damage: cast.damage, hitIds: new Set(), canReturn,
+      casterDeaths: state.matchStats[hero.team].deaths,
       originX: hero.x, originY: hero.y, fearDuration: cast.fearDuration, fearCap: cast.fearCap,
     });
   }
@@ -212,8 +213,11 @@ function fearHero(state, target, wave) {
 
 function advanceWave(state, wave, dt, dealMagicDamage) {
   const hero = state.entities[wave.casterId];
-  const remaining = wave.returning ? Math.hypot(hero.x - wave.x, hero.y - wave.y) : WAVE_RANGE - wave.distance;
-  if (wave.returning) wave.angle = Math.atan2(hero.y - wave.y, hero.x - wave.x);
+  const casterAlive = hero.alive && wave.casterDeaths === state.matchStats[hero.team].deaths;
+  const homeX = casterAlive ? hero.x : wave.originX;
+  const homeY = casterAlive ? hero.y : wave.originY;
+  const remaining = wave.returning ? Math.hypot(homeX - wave.x, homeY - wave.y) : WAVE_RANGE - wave.distance;
+  if (wave.returning) wave.angle = Math.atan2(homeY - wave.y, homeX - wave.x);
   const distance = Math.min(WAVE_SPEED * dt, remaining);
   const dx = Math.cos(wave.angle);
   const dy = Math.sin(wave.angle);
@@ -224,7 +228,7 @@ function advanceWave(state, wave, dt, dealMagicDamage) {
     if (!inWave(x, y, dx, dy, distance, wave.radius)) continue;
     wave.hitIds.add(target.id);
     const damage = dealMagicDamage(state, hero, target, wave.damage);
-    if (wave.returning && damage > 0 && hero.alive && hero.hp < hero.maxHp) {
+    if (wave.returning && damage > 0 && casterAlive && hero.alive && hero.hp < hero.maxHp) {
       hero.hp = Math.min(hero.maxHp, hero.hp + damage * AGHANIM.scepter.returnHeal);
       wave.healed = true;
     }
@@ -239,14 +243,14 @@ function advanceWave(state, wave, dt, dealMagicDamage) {
   wave.distance += distance;
   if (distance < remaining - EPSILON) return true;
   if (wave.returning) {
-    if (wave.healed && hero.alive && !state.itemEffects.some(
+    if (wave.healed && casterAlive && hero.alive && !state.itemEffects.some(
       (effect) => effect.id === 'requiem_heal' && effect.unitId === hero.id && effect.expiresAt > state.matchTime,
     )) addItemEffect(state, 'requiem_heal', hero, false);
     return false;
   }
   if (!wave.canReturn) return false;
   wave.returning = true;
-  wave.angle = Math.atan2(hero.y - wave.y, hero.x - wave.x);
+  wave.angle = Math.atan2(homeY - wave.y, homeX - wave.x);
   wave.distance = 0;
   wave.damage *= AGHANIM.scepter.returnDamage;
   wave.hitIds.clear();

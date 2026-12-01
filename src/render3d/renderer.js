@@ -18,6 +18,7 @@ import { overlay } from './overlay2d.js';
 export function createRenderer(canvas, fog, camera) {
   const gl = new T.WebGLRenderer({ canvas, antialias: true });
   gl.shadowMap.type = T.PCFSoftShadowMap;
+  gl.shadowMap.autoUpdate = false;
   const scene = new T.Scene();
   scene.background = new T.Color(0x303c46);
   scene.fog = new T.Fog(0x43525d, 850, 1630);
@@ -97,7 +98,7 @@ export function createRenderer(canvas, fog, camera) {
     }
   }
 
-  const actors = new Map(),
+  const actors = new Map(), live = new Set(), screenPoint = {},
     hitGeometry = new T.SphereGeometry(1, 10, 8),
     invisible = new T.MeshBasicMaterial({ visible: false });
   const actorModels = new Map();
@@ -108,6 +109,8 @@ export function createRenderer(canvas, fog, camera) {
   const cues = effects(scene),
     hud = overlay(document.querySelector('#world-overlay'));
   let warmup, dpr = 1, graphics, renderedHero;
+  let shadowTime = -Infinity, shadowX, shadowY;
+  let overlayTime = -Infinity, overlayX, overlayY, overlayDistance;
   function removeActor({ mesh, hit }) {
     if (!mesh.userData.rig) disposeModel(mesh);
     scene.remove(mesh, hit);
@@ -119,6 +122,7 @@ export function createRenderer(canvas, fog, camera) {
 
   function setShadows(enabled) {
     gl.shadowMap.enabled = sun.castShadow = enabled;
+    if (enabled) gl.shadowMap.needsUpdate = true;
   }
   async function precompile(state) {
     const point = state.hero;
@@ -198,22 +202,34 @@ export function createRenderer(canvas, fog, camera) {
       cues.setDensity(next.particleDensity);
       environment.setDetail(next.environmentDetail === 'full');
       setAccentLights(next.shadows > 0 && next.environmentDetail === 'full');
+      if (next.shadows) gl.shadowMap.needsUpdate = true;
     },
     resize(w, h, ratio) {
       dpr = ratio;
       applyPixelRatio(graphics?.renderScale);
       gl.setSize(w, h, false);
       hud.resize(w, h, Math.min(dpr, 2));
+      overlayTime = -Infinity;
     },
     draw(state, camera, mouse, hover, options, pulse, ward, blink, tp, rangeState) {
       const night = state.dayNight?.nightFactor ?? 0;
       updateLighting(night);
-      if (sun.castShadow) centerShadows();
+      const { x, y } = camera.focus;
+      if (sun.castShadow && (gl.shadowMap.needsUpdate || renderedHero !== state.hero
+        || state.matchTime - shadowTime >= 1 / 72
+        || Math.abs(x - shadowX) + Math.abs(y - shadowY) >= 24)) {
+        centerShadows();
+        gl.shadowMap.needsUpdate = true;
+        shadowTime = state.matchTime;
+        shadowX = x;
+        shadowY = y;
+      }
       if (renderedHero !== state.hero) {
         for (const actor of actors.values()) removeActor(actor);
         actors.clear();
         cues.clear();
         renderedHero = state.hero;
+        overlayTime = -Infinity;
       }
       terrain.update(state.matchTime, fog.update(state), night);
       environment.update(state, {
@@ -221,11 +237,11 @@ export function createRenderer(canvas, fog, camera) {
         plant: rangeState.active && rangeState.treeAim?.mode === 'treePlacement' && mouse,
       });
       updateAccentLights(state);
-      const live = new Set(
-        [...state.units, ...state.wards, ...state.runes].filter(
-          (u) => u && u.alive !== false && isEntityVisible(state, state.hero.team, u),
-        ),
-      );
+      live.clear();
+      const team = state.hero.team;
+      for (const unit of state.units) if (unit.alive !== false && isEntityVisible(state, team, unit)) live.add(unit);
+      for (const ward of state.wards) if (ward.alive !== false && isEntityVisible(state, team, ward)) live.add(ward);
+      for (const rune of state.runes) if (rune && isEntityVisible(state, team, rune)) live.add(rune);
       const target = state.entities[hover];
       const hovered = isHoverTarget(state.hero, target) && live.has(target) ? target : null;
       for (const [u, a] of actors)
@@ -245,7 +261,7 @@ export function createRenderer(canvas, fog, camera) {
           removeActor(a);
           actors.delete(u);
         }
-      camera.colliders = [];
+      camera.colliders.length = 0;
       for (const u of live) {
         let a = actors.get(u);
         if (!a) {
@@ -298,13 +314,20 @@ export function createRenderer(canvas, fog, camera) {
       const pointer = rangeState.pointer;
       const hoveredSentry = pointer && state.wards.find((unit) => {
         if (!unit.sentry || !live.has(unit)) return false;
-        const { x, y } = camera.worldToScreen(unit.x, unit.y, 22);
+        const { x, y } = camera.worldToScreen(unit.x, unit.y, 22, screenPoint);
         return Math.hypot(x - pointer.x, y - pointer.y) <= 18;
       });
       cues(state, mouse, hovered?.id, pulse, ward, blink, tp, rangeState.inspectedUnit, rangeState.itemAim, hoveredSentry);
       ranges(state, options, rangeState);
       gl.render(scene, camera.view);
-      hud.draw(state, camera, actors);
+      const time = performance.now();
+      if (time - overlayTime >= 1000 / 72 || overlayX !== x || overlayY !== y || overlayDistance !== camera.distance) {
+        hud.draw(state, camera, actors);
+        overlayTime = time;
+        overlayX = x;
+        overlayY = y;
+        overlayDistance = camera.distance;
+      }
     },
   };
 }

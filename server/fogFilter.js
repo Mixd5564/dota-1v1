@@ -3,7 +3,25 @@ import { getArmorReduction } from '../src/engine/modifiers.js';
 import { getMatchStats } from '../src/engine/matchStats.js';
 import { hasBackdoor, isStructure, isStructureInvulnerable } from '../src/engine/structures.js';
 
-export function fogFilter(state, side) {
+function observedTrees(state, point, known) {
+  const planted = new Set();
+  for (const tree of state.trees) {
+    if (tree.isPlanted) planted.add(tree.id);
+    if (!tree.isPlanted && tree.alive && !known.has(tree.id)) continue;
+    if (!point(tree)) continue;
+    if (tree.isPlanted ? tree.alive : !tree.alive) {
+      known.set(tree.id, { tree: { ...tree }, expires: tree.isPlanted ? state.matchTime + tree.expireTimer : Infinity });
+    } else known.delete(tree.id);
+  }
+  const result = [];
+  for (const [id, { tree, expires }] of known) {
+    if (expires <= state.matchTime || (tree.isPlanted && !planted.has(id) && point(tree))) known.delete(id);
+    else result.push(tree);
+  }
+  return result;
+}
+
+export function fogFilter(state, side, knownTrees = new Map()) {
   const visible = (u) => isEntityVisible(state, side, u);
   const point = (p) => isPointVisible(state, side, p.x, p.y);
   const hero = state.entities[side + 'Hero'];
@@ -13,7 +31,12 @@ export function fogFilter(state, side) {
     const { components, ...item } = order;
     return { ...item, componentSlots: components.map((part) => carried.indexOf(part)) };
   }
-  const entities = state.units.filter(visible).map((unit) => {
+  const visibleUnits = state.units.filter(visible);
+  const wards = state.wards.filter((ward) => ward.alive !== false && ward.expiresAt > state.matchTime && visible(ward));
+  const visibleIds = new Set(visibleUnits.map(({ id }) => id));
+  for (const ward of wards) visibleIds.add(ward.id);
+  const knownId = (id) => visibleIds.has(id) ? id : null;
+  const entities = visibleUnits.map((unit) => {
     // Movement orders and paths can point into fog even while their owner is visible.
     const {
       waypoints,
@@ -27,6 +50,9 @@ export function fogFilter(state, side) {
       treeOrder,
       ...view
     } = unit;
+    view.attackTargetId = knownId(view.attackTargetId);
+    if (view.aggroTargetId) view.aggroTargetId = knownId(view.aggroTargetId);
+    if (view.revealUntil) view.revealUntil = { [side]: view.revealUntil[side] };
     if (unit.type === 'courier') view.carryingCargo = unit.cargo?.length > 0;
     if (isStructure(unit)) {
       view.backdoorActive = hasBackdoor(state, unit);
@@ -51,6 +77,11 @@ export function fogFilter(state, side) {
     if (view.modifiers?.fear) {
       const { x, y, ...fear } = view.modifiers.fear;
       view.modifiers = { ...view.modifiers, fear };
+    }
+    for (const key of ['cyclone', 'blood_grenade']) {
+      if (view.modifiers?.[key]?.attackerId && !knownId(view.modifiers[key].attackerId)) {
+        view.modifiers = { ...view.modifiers, [key]: { ...view.modifiers[key], attackerId: null } };
+      }
     }
     view.treeOrder = unit.team === side && Boolean(treeOrder);
     view.visibleArmorReduction = getArmorReduction(state, unit);
@@ -88,10 +119,12 @@ export function fogFilter(state, side) {
     nextRuneAt: state.nextRuneAt,
     nextWaveAt: state.nextWaveAt,
     runes: state.runes.map((r) => (visible(r) ? r : null)),
-    wards: state.wards.filter((ward) => ward.alive !== false && ward.expiresAt > state.matchTime && visible(ward)),
-    trees: state.trees.filter((tree) => (tree.isPlanted ? point(tree) : !tree.alive)),
-    projectiles: state.projectiles.filter(point),
-    itemEffects: state.itemEffects.filter((effect) => effect.id === 'ancient_collapse' || point(effect)),
+    wards,
+    trees: observedTrees(state, point, knownTrees),
+    projectiles: state.projectiles.filter(point).map(({ id, x, y, angle, kind, team, attackerId, flightDistance, remainingDistance }) =>
+      ({ id, x, y, angle, kind, team, attackerId: knownId(attackerId), flightDistance, remainingDistance })),
+    itemEffects: state.itemEffects.filter((effect) => effect.id === 'ancient_collapse' || point(effect))
+      .map((effect) => effect.unitId && !knownId(effect.unitId) ? { ...effect, unitId: null } : effect),
     razeBursts: state.razeBursts.filter(point),
     soulWaves: state.soulWaves
       .filter(point)

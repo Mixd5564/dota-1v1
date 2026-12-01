@@ -9,6 +9,7 @@ function replica(send) {
   const { state } = local,
     forest = state.trees,
     interpolation = createInterpolator();
+  state.serverVisibility = true;
   let index = new Map(),
     sounds = [],
     treeSignature = '';

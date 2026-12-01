@@ -46,8 +46,16 @@ function treesBlock(trees, sx, sy, x, y) {
   const dy = y - sy;
   const lengthSq = dx * dx + dy * dy;
   const bins = getTreeIndex(trees);
-  for (let row = Math.floor(Math.min(sy, y) / BIN_SIZE); row <= Math.floor(Math.max(sy, y) / BIN_SIZE); row++) {
-    for (let col = Math.floor(Math.min(sx, x) / BIN_SIZE); col <= Math.floor(Math.max(sx, x) / BIN_SIZE); col++) {
+  const firstRow = Math.floor(Math.min(sy, y) / BIN_SIZE);
+  const lastRow = Math.floor(Math.max(sy, y) / BIN_SIZE);
+  const slope = dy ? dx / dy : 0;
+  const left = Math.min(sx, x), right = Math.max(sx, x);
+  for (let row = firstRow; row <= lastRow; row++) {
+    const edge = sx + (row * BIN_SIZE - sy) * slope;
+    const opposite = edge + BIN_SIZE * slope;
+    const firstCol = Math.floor((slope ? Math.max(left, Math.min(edge, opposite)) : left) / BIN_SIZE);
+    const lastCol = Math.floor((slope ? Math.min(right, Math.max(edge, opposite)) : right) / BIN_SIZE);
+    for (let col = firstCol; col <= lastCol; col++) {
       const bin = bins.get(row * BIN_COLUMNS + col);
       if (bin) for (const tree of bin) {
         if (blocksSegment(tree, sx, sy, dx, dy, lengthSq)) return true;
@@ -126,9 +134,11 @@ export function hasTrueSight(state, team, x, y) {
 export function isEntityVisible(state, team, entity) {
   if (!entity) return false;
   if (entity.team === team || isStructure(entity)) return true;
+  const authoritative = state.serverVisibility && state.hero.team === team
+    && (state.entities[entity.id] === entity || state.runes.includes(entity));
   if (entity.type === 'ward' && (entity.alive === false || entity.expiresAt <= state.matchTime + EPSILON
-    || !hasTrueSight(state, team, entity.x, entity.y))) return false;
-  return isPointVisible(state, team, entity.x, entity.y);
+    || (!authoritative && !hasTrueSight(state, team, entity.x, entity.y)))) return false;
+  return authoritative || isPointVisible(state, team, entity.x, entity.y);
 }
 
 export function getInspectableUnit(state, id) {
@@ -198,13 +208,14 @@ function paintSources(state, { size, dx, dy, elevation }, sources, visible) {
     const firstRow = Math.max(0, Math.ceil((y - radius) / dy - 0.5));
     for (let row = firstRow; row <= lastRow; row++) {
       const reach = Math.sqrt(Math.max(0, radius ** 2 - ((row + 0.5) * dy - y) ** 2));
-      const start = row * size + Math.max(0, Math.ceil((x - reach) / dx - 0.5));
+      const firstCol = Math.max(0, Math.ceil((x - reach) / dx - 0.5));
+      const start = row * size + firstCol;
       const end = row * size + Math.min(size - 1, Math.floor((x + reach) / dx - 0.5));
       if (end < start) continue;
       if (flying && height === 2) visible.fill(1, start, end + 1);
-      else for (let i = start; i <= end; i++) {
+      else for (let i = start, sampleX = (firstCol + 0.5) * dx; i <= end; i++, sampleX += dx) {
         if (!visible[i] && height >= elevation[i] && (flying || !treesBlock(state.trees, x, y,
-          (i % size + 0.5) * dx, (row + 0.5) * dy))) visible[i] = 1;
+          sampleX, (row + 0.5) * dy))) visible[i] = 1;
       }
     }
   }

@@ -1,5 +1,5 @@
 import { AGHANIM } from '../engine/config.js';
-import { canBuyItem, getAvailableItems, getItemPrice, hasPendingShard, ITEMS, UPGRADE_COMPONENTS } from '../engine/items.js';
+import { canBuyItem, getAvailableItems, getItemPrice, hasPendingShard, isInBaseShop, ITEMS, UPGRADE_COMPONENTS } from '../engine/items.js';
 import { getQuickbuyComponents } from '../engine/quickbuy.js';
 import { WARD_ITEM } from '../engine/wards.js';
 import { attachIconFallbacks, getItemIcon, iconMarkup } from './icons.js';
@@ -24,6 +24,7 @@ export function itemStatsText({ stats } = {}) {
 export function shopMarkup(attributeMarkup, itemType) {
   return `<header><strong>Магазин</strong><button type="button" class="shop-close" aria-label="Закрыть магазин">×</button></header>
     <small class="shop-destination" data-field="shop-destination"></small>
+    <input class="shop-search" type="search" aria-label="Поиск предметов" placeholder="Поиск предметов" autocomplete="off">
     <nav class="shop-filters" aria-label="Категории магазина">
       ${Object.entries(FILTERS).map(([id, title]) =>
         `<button type="button" data-shop-filter="${id}" aria-pressed="${id === 'all'}">${title}</button>`).join('')}
@@ -53,33 +54,50 @@ export function shopMarkup(attributeMarkup, itemType) {
 export function createShop(root, engine, fields) {
   const tree = root.querySelector('.shop-build');
   const catalog = root.querySelector('.shop-list');
+  const search = root.querySelector('.shop-search');
   let selected = 'magic_wand';
   let lastTree;
+  let lastCatalog;
+  let hoveredTip, focusedTip;
+  let category = 'all';
   const purchases = Object.keys(ITEMS).map((id) => {
     const button = root.querySelector(`[data-buy="${id}"]`);
+    const entry = root.querySelector(`[data-shop-entry="${id}"]`);
     const tip = root.querySelector(`#shop-tip-${id}`);
     const placeTip = () => {
       tip.style.setProperty('--shop-tooltip-y', `${button.getBoundingClientRect().top}px`);
       tip.style.setProperty('--shop-tooltip-height', `${tip.offsetHeight}px`);
     };
-    button.addEventListener('mouseenter', placeTip);
-    button.addEventListener('focus', placeTip);
+    button.addEventListener('mouseenter', () => { hoveredTip = placeTip; placeTip(); });
+    button.addEventListener('mouseleave', () => { if (hoveredTip === placeTip) hoveredTip = null; });
+    button.addEventListener('focus', () => { focusedTip = placeTip; placeTip(); });
+    button.addEventListener('blur', () => { if (focusedTip === placeTip) focusedTip = null; });
     button.addEventListener('click', (event) => select(id, event.shiftKey));
     button.addEventListener('contextmenu', (event) => {
       event.preventDefault();
       purchase(id);
     });
-    return { id, button, price: fields[`price-${id}`], tip, placeTip };
+    return { id, button, entry, price: fields[`price-${id}`], searchKey: `${ITEMS[id].name} ${id}`.toLowerCase() };
   });
-  catalog.addEventListener('scroll', () => {
-    for (const { tip, placeTip } of purchases) if (tip.offsetHeight) placeTip();
+  catalog.addEventListener('scroll', () => (hoveredTip ?? focusedTip)?.());
+  const groups = GROUPS.map(([id, , entries], index) => {
+    const ids = entries.split(' ');
+    return [id, root.querySelector(`[data-shop-group="${index}"]`), purchases.filter(({ id }) => ids.includes(id))];
   });
-  const groups = GROUPS.map(([category], index) => [category, root.querySelector(`[data-shop-group="${index}"]`)]);
   const filters = Object.keys(FILTERS).map((id) => [id, root.querySelector(`[data-shop-filter="${id}"]`)]);
-  for (const [id, button] of filters) button.addEventListener('click', () => {
-    for (const [key, tab] of filters) tab.setAttribute('aria-pressed', String(key === id));
-    for (const [category, group] of groups) group.hidden = id !== 'all' && id !== category;
+  function filterCatalog() {
+    const words = (search.value ?? '').toLowerCase().trim().split(/\s+/);
+    for (const [id, group, entries] of groups) {
+      for (const row of entries) row.entry.hidden = !words.every((word) => row.searchKey.includes(word));
+      group.hidden = (category !== 'all' && category !== id) || entries.every(({ entry }) => entry.hidden);
+    }
     catalog.scrollTop = 0;
+  }
+  search.addEventListener('input', filterCatalog);
+  for (const [id, button] of filters) button.addEventListener('click', () => {
+    category = id;
+    for (const [key, tab] of filters) tab.setAttribute('aria-pressed', String(key === id));
+    filterCatalog();
   });
 
   function select(id, shift) {
@@ -146,6 +164,13 @@ export function createShop(root, engine, fields) {
 
   return function drawShop(hero) {
     const { state } = engine;
+    const slots = [hero.inventory, hero.backpack, hero.stash, state.couriers[hero.team].cargo];
+    const signature = [hero.id, Math.floor(hero.gold), isInBaseShop(hero), hero.hasAghsShard,
+      state.matchTime >= 0, state.wardShop[hero.team].stock, ...slots.map((items) => items.map(
+        (item) => item ? `${item.id}:${item.charges}:${item.components?.length ?? 0}` : '',
+      ).join(','))].join('|');
+    if (signature === lastCatalog) return;
+    lastCatalog = signature;
     for (const { id, button, price } of purchases) {
       const parts = recipePurchase(id, hero);
       button.dataset.purchasable = String(parts ? canPurchaseParts(parts, hero) : canBuyItem(hero, id, state));

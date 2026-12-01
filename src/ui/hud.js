@@ -29,6 +29,28 @@ import { createTalentPanel, TALENT_MARKUP } from './talentPanel.js';
 const DEBUG_INTERVAL_MS = 100;
 const SOUL_STAGES = NECROMASTERY.damageLevels.map((level) => ({ level, damage: soulDamagePerSoul({ level }) }));
 const AGHANIM_ITEMS = [AGHANIM.scepter.id, AGHANIM.shard.id];
+const AGHANIM_EMBLEM = `
+  <svg class="aghanim-emblem" viewBox="0 0 42 46" aria-hidden="true" focusable="false">
+    <defs>
+      <radialGradient id="aghanim-medallion" cx=".35" cy=".27" r=".82">
+        <stop stop-color="#285b83"/><stop offset="1" stop-color="#091b33"/>
+      </radialGradient>
+      <linearGradient id="aghanim-crystal" x2=".95" y2="1">
+        <stop stop-color="#d8fbff"/><stop offset=".5" stop-color="#38c8ff"/><stop offset="1" stop-color="#185dca"/>
+      </linearGradient>
+    </defs>
+    <g class="aghanim-icon aghanims-scepter" data-field="aghanim-icon-ultimate_scepter">
+      <circle class="aghanim-medallion" cx="21" cy="17" r="15.5"/>
+      <path class="aghanim-rim" d="M8.8 17a12.2 12.2 0 0 1 24.4 0M11 23.8a12 12 0 0 0 20 0"/>
+      <path class="aghanim-glyph" d="m21 6 4.3 5.3-2.7 5.1v8.5l-1.6 2-1.6-2v-8.5l-2.7-5.1Z"/>
+      <path class="aghanim-facet" d="m21 6 .1 8 4.2-2.7m-6 7.3 1.7 1.5 1.6-1.5"/>
+    </g>
+    <g class="aghanim-icon aghanims-shard" data-field="aghanim-icon-aghanims_shard">
+      <path class="aghanim-glyph" d="m7 29 9.5 3.6 5-4.1 5.3 3.5L35 28l-4.5 9.4-9.2 7.3L12 37.9Z"/>
+      <path class="aghanim-facet" d="m7 29 14.3 15.7 13.7-16.7M16.5 32.6l4.8 12.1 5.5-12.7m-5.3-3.5-.2 16.2"/>
+    </g>
+  </svg>`;
+const isScepter = (item) => item?.id === AGHANIM.scepter.id;
 const abilityName = (slot) => slot === 'D' ? FEAST.name : ABILITY_LABELS[slot === 'P' ? 'D' : slot];
 const UNIT_LABELS = { tower: 'Башня T1', courier: 'Курьер', melee: 'Крип ближнего боя', ranged: 'Крип дальнего боя' };
 
@@ -125,12 +147,24 @@ function drawAttributes(element, spec, mode) {
   element.innerHTML = attributeMarkup(spec, mode);
 }
 
+function setText(element, value) {
+  if (String(element.textContent) !== String(value)) element.textContent = value;
+}
+
+function setAttribute(element, name, value) {
+  if (element.getAttribute(name) !== value) element.setAttribute(name, value);
+}
+
 function drawCooldown(target, timer, remaining, duration) {
   target.cooldownPeak = remaining > 0 ? Math.max(remaining, target.cooldownPeak ?? 0) : 0;
   const peak = duration ?? target.cooldownPeak;
-  target.style.setProperty('--sweep', peak ? `${100 * remaining / peak}%` : '0%');
+  const sweep = peak ? Math.round(200 * remaining / peak) / 2 : 0;
+  if (target.cooldownSweep !== sweep) {
+    target.cooldownSweep = sweep;
+    target.style.setProperty('--sweep', `${sweep}%`);
+  }
   timer.hidden = remaining <= 0;
-  timer.textContent = remaining > 0 ? Math.ceil(remaining) : '';
+  setText(timer, remaining > 0 ? Math.ceil(remaining) : '');
 }
 
 function describe(slot, stats) {
@@ -311,9 +345,9 @@ export function createHUD(root, engine, onRematch = () => {}, {
               </div>`;
           }).join('')}
           <div class="aghanim-panel" tabindex="0" aria-label="Улучшения Аганима" aria-describedby="aghanim-tip">
-            ${AGHANIM_ITEMS.map((id) => `<div class="aghanim-icon" data-field="aghanim-icon-${id}">${iconMarkup(id)}</div>`).join('')}
+            ${AGHANIM_EMBLEM}
             <div class="ability-tooltip" id="aghanim-tip" role="tooltip">
-              ${AGHANIM_ITEMS.map((id) => `<section><strong>${escapeLabel(ITEMS[id].name)}</strong>
+              ${AGHANIM_ITEMS.map((id) => `<section><strong>${iconMarkup(id)}${escapeLabel(ITEMS[id].name)}</strong>
                 <small data-field="aghanim-status-${id}"></small><span>${escapeLabel(ITEMS[id].description)}</span></section>`).join('')}
             </div>
           </div>
@@ -460,9 +494,9 @@ export function createHUD(root, engine, onRematch = () => {}, {
     if (badge.hidden) return;
     const { type, remaining } = getNextRuneInfo(engine.state.matchTime);
     const time = formatMatchClock(Math.ceil(remaining)).replace(/^0(?=\d:)/, '');
-    badge.textContent = `${type === 'water' ? 'Руна воды' : 'Активная руна'} · ${time}`;
+    setText(badge, `${type === 'water' ? 'Руна воды' : 'Активная руна'} · ${time}`);
     const { phase, timeUntilSwitch } = engine.state.dayNight;
-    phaseBadge.textContent = `${phase === 'day' ? 'Ночь' : 'День'} через ${formatMatchClock(Math.ceil(timeUntilSwitch)).replace(/^0(?=\d:)/, '')}`;
+    setText(phaseBadge, `${phase === 'day' ? 'Ночь' : 'День'} через ${formatMatchClock(Math.ceil(timeUntilSwitch)).replace(/^0(?=\d:)/, '')}`);
   }
 
   function toggleQuickPause() {
@@ -486,6 +520,7 @@ export function createHUD(root, engine, onRematch = () => {}, {
   function setShopOpen(open) {
     shopOpen = open && !engine.state.matchResult && !modal.open;
     shopPanel.hidden = !shopOpen;
+    if (!shopOpen && shopPanel.contains?.(root.ownerDocument?.activeElement)) root.ownerDocument.activeElement.blur();
     shopToggle.setAttribute('aria-expanded', String(shopOpen));
   }
 
@@ -568,7 +603,7 @@ export function createHUD(root, engine, onRematch = () => {}, {
     buttons.forEach((button, index) => {
       const item = hero[location][index];
       setIcon(fields[`${location}-icon-${index}`], getItemIcon(item));
-      fields[`${location}-count-${index}`].textContent = item?.charges ?? '';
+      setText(fields[`${location}-count-${index}`], item?.charges ?? '');
       button.dataset.treadAttr = item?.treadAttr ?? '';
       button.draggable = Boolean(item && !readOnly);
       button.classList.toggle('filled', Boolean(item));
@@ -578,7 +613,7 @@ export function createHUD(root, engine, onRematch = () => {}, {
       const details = item ? [ITEMS[item.id].name, treadDescription(item), item.charges == null ? '' : `Заряды: ${item.charges}`,
         readOnly ? '' : reserved ? 'Компонент ожидает доставки' : saleLabel(item)] : ['Пустой слот'];
       button.title = details.filter(Boolean).join(' · ');
-      button.setAttribute('aria-label', button.title);
+      setAttribute(button, 'aria-label', button.title);
     });
   }
   let lastCourierHp;
@@ -629,14 +664,26 @@ export function createHUD(root, engine, onRematch = () => {}, {
   });
   const health = resources[0].meter;
   let lastMaxHp;
+  let livingPlayer;
   const debug = root.querySelector('.debug-panel');
   let nextDebugAt = -Infinity;
 
-  function resource({ meter, fill, label }, current, max, text) {
-    fill.style.width = `${100 * current / max}%`;
-    meter.setAttribute('aria-valuenow', Math.ceil(current));
-    meter.setAttribute('aria-valuemax', max);
-    label.textContent = text;
+  function resource(bar, current, max, text) {
+    const fillPercent = Math.round(1000 * current / max) / 10;
+    if (bar.percent !== fillPercent) {
+      bar.percent = fillPercent;
+      bar.fill.style.width = `${fillPercent}%`;
+    }
+    const rounded = Math.ceil(current);
+    if (bar.current !== rounded) {
+      bar.current = rounded;
+      bar.meter.setAttribute('aria-valuenow', rounded);
+    }
+    if (bar.max !== max) {
+      bar.max = max;
+      bar.meter.setAttribute('aria-valuemax', max);
+    }
+    setText(bar.label, text);
   }
 
   const portraitFrame = root.querySelector('.portrait-frame');
@@ -709,6 +756,13 @@ export function createHUD(root, engine, onRematch = () => {}, {
     },
     draw(player) {
       const { state } = engine;
+      if (!player.alive && livingPlayer === player) {
+        setShopOpen(false);
+        talentPanel.close();
+        const active = root.ownerDocument?.activeElement;
+        if (heroConsole.contains?.(active)) active.blur();
+      }
+      livingPlayer = player.alive ? player : null;
       if (dragged && !player.alive) resetItemDrag();
       if (engine.state.mode === 'multiplayer') {
         pausePanel.hidden = !engine.paused || modal.open || Boolean(engine.state.matchResult);
@@ -727,65 +781,66 @@ export function createHUD(root, engine, onRematch = () => {}, {
       const readOnly = Boolean(inspected);
       heroConsole.dataset.inspection = inspected ? (inspected.team === player.team ? 'ally' : 'enemy') : '';
       heroConsole.dataset.unitKind = unit.type;
+      heroConsole.dataset.unitAlive = String(unit.alive);
       heroConsole.dataset.hasMana = String(Boolean(unit.maxMana));
       fields['inspection-label'].hidden = !readOnly;
       const name = isHero ? UI_LABELS.heroName : STRUCTURE_LABELS[unit.structure] ?? UNIT_LABELS[unit.kind ?? unit.type];
-      fields['unit-name'].textContent = name;
+      setText(fields['unit-name'], name);
       fields['unit-name'].title = name;
       setIcon(fields['unit-portrait'], isHero ? 'portrait' : unit.type === 'building' ? 'tower' : unit.type);
       talentPanel.draw(isHero ? hero : null, readOnly);
       for (const team of ['radiant','dire']) {
         const timer = Math.ceil(engine.state.respawns?.[team] ?? engine.state.entities[team+'Hero']?.respawnTimer ?? 0);
-        fields[team+'-death'].textContent = timer || '';
+        setText(fields[team+'-death'], timer || '');
       }
-      fields['radiant-score'].textContent = engine.state.score.radiant;
-      fields['dire-score'].textContent = engine.state.score.dire;
+      setText(fields['radiant-score'], engine.state.score.radiant);
+      setText(fields['dire-score'], engine.state.score.dire);
       const { matchTime, glyph, dayNight } = engine.state;
       fields['match-condition'].hidden = matchTime >= 0 || engine.state.mode === 'sandbox';
-      fields['match-condition'].textContent = WIN_CONDITIONS[engine.state.winCondition]?.label ?? '';
+      setText(fields['match-condition'], WIN_CONDITIONS[engine.state.winCondition]?.label ?? '');
       const emblem = fields['day-emblem'];
       emblem.dataset.phase = dayNight.phase;
-      emblem.setAttribute('aria-label', dayNight.phase === 'night' ? 'Ночь' : 'День');
+      setAttribute(emblem, 'aria-label', dayNight.phase === 'night' ? 'Ночь' : 'День');
       const teamGlyph = glyph[player.team];
       const glyphTime = Math.max(0, teamGlyph.activeUntil - matchTime);
       const fortifying = glyphTime > 1e-8;
-      fields['match-clock'].textContent = formatMatchClock(matchTime);
+      setText(fields['match-clock'], formatMatchClock(matchTime));
       drawRuneCountdown();
       const respawn = fields['respawn-countdown'];
       respawn.hidden = unit.alive;
       portraitFrame.classList.toggle('is-dead', !unit.alive);
-      fields['respawn-seconds'].textContent = unit.alive ? '' : Math.ceil(unit.respawnTimer);
-      fields.levelBadge.textContent = isHero ? hero.level : '';
-      fields.level.textContent = isHero ? `Ур. ${hero.level}` : '';
+      setText(fields['respawn-seconds'], unit.alive ? '' : Math.ceil(unit.respawnTimer));
+      setText(fields.levelBadge, isHero ? hero.level : '');
+      setText(fields.level, isHero ? `Ур. ${hero.level}` : '');
       const progress = !readOnly && getLevelProgress(hero);
-      fields['xp-ring'].setAttribute('stroke-dasharray', `${progress ? progress.percent : 0} 100`);
-      fields['xp-tooltip'].textContent = !progress ? '' : progress.maxLevel ? 'Макс. уровень'
-        : `Опыт: ${progress.earned} / ${progress.required} · Осталось ${progress.remaining}`;
+      setAttribute(fields['xp-ring'], 'stroke-dasharray', `${progress ? progress.percent : 0} 100`);
+      setText(fields['xp-tooltip'], !progress ? '' : progress.maxLevel ? 'Макс. уровень'
+        : `Опыт: ${progress.earned} / ${progress.required} · Осталось ${progress.remaining}`);
       const bonus = isHero ? soulDamage(hero) : 0;
-      fields.damage.textContent = Number.isFinite(unit.attackDamage)
-        ? Number((getAttackDamage(unit) + bonus).toFixed(1)) : '—';
+      setText(fields.damage, Number.isFinite(unit.attackDamage)
+        ? Number((getAttackDamage(unit) + bonus).toFixed(1)) : '—');
       const activeScepter = hasActiveScepter(hero);
       const activeShard = Boolean(hero.hasAghsShard);
-      const isScepter = (item) => item?.id === AGHANIM.scepter.id;
-      const ownedScepter = activeScepter || hero.inventory.some(isScepter) || hero.backpack.some(isScepter)
-        || hero.stash?.some(isScepter) || state.couriers[hero.team]?.cargo?.some(isScepter);
       const statuses = [
-        activeScepter ? 'Активно' : ownedScepter ? 'Неактивно' : 'Не куплено',
+        activeScepter ? 'Активно' : hero.backpack.some(isScepter) ? 'В рюкзаке'
+          : hero.inventory.some(isScepter) ? 'Ожидает активации'
+          : hero.stash?.some(isScepter) || state.couriers[hero.team]?.cargo?.some(isScepter)
+            ? 'Куплено · Ожидает доставки' : 'Не куплено',
         activeShard ? 'Активно' : hasPendingShard(hero, state) ? 'Куплено · Ожидает доставки' : 'Не куплено',
       ];
       for (const [index, id] of AGHANIM_ITEMS.entries()) {
         fields[`aghanim-icon-${id}`].classList.toggle('active', index === 0 ? activeScepter : activeShard);
-        fields[`aghanim-status-${id}`].textContent = statuses[index];
+        setText(fields[`aghanim-status-${id}`], statuses[index]);
       }
       const soulLimit = getSoulLimit(hero);
       const soulTotal = `${hero.souls} / ${soulLimit}`;
-      fields.souls.textContent = soulLimit === NECROMASTERY.limit ? hero.souls : `${hero.souls}/${soulLimit}`;
+      setText(fields.souls, soulLimit === NECROMASTERY.limit ? hero.souls : `${hero.souls}/${soulLimit}`);
       fields.souls.title = soulTotal;
-      fields['soul-total'].textContent = soulTotal;
-      fields['soul-limit'].textContent = soulLimit;
+      setText(fields['soul-total'], soulTotal);
+      setText(fields['soul-limit'], soulLimit);
       const extraSouls = hero.modifiers.feast ? FEAST.bonusSouls : 0;
-      fields['soul-gain'].textContent = `${NECROMASTERY.creepSouls + extraSouls} / ${NECROMASTERY.heroSouls + extraSouls}`;
-      fields['soul-damage-bonus'].textContent = `+${bonus}`;
+      setText(fields['soul-gain'], `${NECROMASTERY.creepSouls + extraSouls} / ${NECROMASTERY.heroSouls + extraSouls}`);
+      setText(fields['soul-damage-bonus'], `+${bonus}`);
       const perSoul = soulDamagePerSoul(hero);
       if (shownSoulDamage !== perSoul) {
         shownSoulDamage = perSoul;
@@ -799,28 +854,28 @@ export function createHUD(root, engine, onRematch = () => {}, {
       const armor = getEffectiveArmor(engine.state, unit);
       const effectiveArmor = Number(armor.toFixed(1));
       const reduction = Number((unit.armor - armor).toFixed(1));
-      fields.armor.textContent = reduction ? `${effectiveArmor} (−${reduction})` : effectiveArmor;
+      setText(fields.armor, reduction ? `${effectiveArmor} (−${reduction})` : effectiveArmor);
       fields.armor.classList.toggle('armor-reduced', reduction > 0);
-      fields.speed.textContent = Number.isFinite(unit.moveSpeed) ? Math.round(getMoveSpeed(unit)) : '—';
-      fields['attack-speed'].textContent = getAttackSpeed(unit) ?? '—';
+      setText(fields.speed, Number.isFinite(unit.moveSpeed) ? Math.round(getMoveSpeed(unit)) : '—');
+      setText(fields['attack-speed'], getAttackSpeed(unit) ?? '—');
       const mr = getMagicResistanceBreakdown(unit);
-      fields['magic-resistance'].textContent = `${Math.round(mr.total * 100)}%`;
+      setText(fields['magic-resistance'], `${Math.round(mr.total * 100)}%`);
       const scaledArmor = armor * .06;
       const mrSources = mr.sources.length ? ` · доп. источники: ${mr.sources.map(percent).join(', ')}` : '';
-      fields['stats-detail'].textContent = [
+      setText(fields['stats-detail'], [
         `Урон атаки: ${fields.damage.textContent}`,
         `Интервал атаки: ${Number.isFinite(unit.attackCooldown) ? unit.attackCooldown.toFixed(2) + ' с' : '—'}`,
         `Снижение физического урона: ${percent(scaledArmor / (1 + Math.abs(scaledArmor)))}`,
         `Маг. резист: ${percent(mr.base)} база${isHero ? ` + ${percent(mr.intelligence)} от Инт` : ''}${mrSources} = ${percent(mr.total)}`,
         `Скорость передвижения: ${fields.speed.textContent}`,
-      ].join('\n');
+      ].join('\n'));
       for (const [key, [title]] of Object.entries(HERO_ATTRIBUTE_DETAILS)) {
         const attribute = isHero ? getAttribute(hero, key) : null;
-        fields[`hero-${key}`].textContent = attribute?.total ?? '';
-        fields[`${key}-breakdown`].textContent = attribute ? `${title} · ${attribute.base} + ${attribute.bonus}` : '';
+        setText(fields[`hero-${key}`], attribute?.total ?? '');
+        setText(fields[`${key}-breakdown`], attribute ? `${title} · ${attribute.base} + ${attribute.bonus}` : '');
       }
-      fields.gold.textContent = Math.floor(player.gold);
-      fields.creepScore.textContent = `${player.lastHits} / ${player.denies}`;
+      setText(fields.gold, Math.floor(player.gold));
+      setText(fields.creepScore, `${player.lastHits} / ${player.denies}`);
       for (const { id, badge, duration } of effects) {
         const unitGlyph = glyph[unit.team];
         const remainingGlyph = (unit.type === 'creep' ? unitGlyph.creepActiveUntil : unitGlyph.activeUntil) - matchTime;
@@ -854,38 +909,38 @@ export function createHUD(root, engine, onRematch = () => {}, {
         drawCooldown(button, fields[`item-cooldown-${index}`], delay || (item?.cooldown ?? 0),
           delay ? BACKPACK_ACTIVATION_DELAY : undefined);
         fields[`item-tooltip-${index}`].hidden = !spec;
-        fields[`item-${index}`].textContent = spec?.name ?? '';
-        fields[`item-type-${index}`].textContent = spec ? itemType(spec) : '';
-        fields[`item-detail-${index}`].textContent = item?.treadAttr?.toUpperCase() ?? item?.charges ?? '';
+        setText(fields[`item-${index}`], spec?.name ?? '');
+        setText(fields[`item-type-${index}`], spec ? itemType(spec) : '');
+        setText(fields[`item-detail-${index}`], item?.treadAttr?.toUpperCase() ?? item?.charges ?? '');
         button.dataset.treadAttr = item?.treadAttr ?? '';
         button.draggable = Boolean(item && !readOnly);
-        button.setAttribute('aria-disabled', String(readOnly));
+        setAttribute(button, 'aria-disabled', String(readOnly));
         button.classList.toggle('filled', Boolean(item));
         button.classList.toggle('backpack-locked', delay > 0);
         const reserved = item && isItemReserved(hero, item, engine.state);
         const details = spec ? [treadDescription(item), itemStatsText(spec), spec.description] : [];
         const sale = fields[`item-sale-${index}`];
-        sale.textContent = !item || readOnly ? '' : reserved ? 'Компонент ожидает доставки' : saleLabel(item);
+        setText(sale, !item || readOnly ? '' : reserved ? 'Компонент ожидает доставки' : saleLabel(item));
         const seconds = !readOnly && !reserved && item?.fullSellTimer > 0 ? Math.ceil(item.fullSellTimer) : '';
         button.dataset.sellSeconds = seconds;
         sale.classList.toggle('full-price', Boolean(seconds));
         if (delay) details.unshift(`Неактивен ещё ${Math.ceil(delay)} с`);
         if (rune) details.unshift(`${RUNE_LABELS[item.storedRune]} · ${Math.ceil(item.storedRuneTimer)}s`);
-        fields[`item-description-${index}`].textContent = details.filter(Boolean).join('\n');
+        setText(fields[`item-description-${index}`], details.filter(Boolean).join('\n'));
         drawAttributes(fields[`attributes-item-${index}`], spec, item?.treadAttr);
-        button.setAttribute('aria-label', spec?.name ?? `Пустой слот ${index + 1}`);
+        setAttribute(button, 'aria-label', spec?.name ?? `Пустой слот ${index + 1}`);
       });
       drawQuickbuy(player);
       const hasStash = player.stash.some(Boolean);
       stashPanel.hidden = !hasStash && !shopOpen;
       drawStoredSlots(backpack, hero, 'backpack', readOnly);
       if (!stashPanel.hidden) drawStoredSlots(stash, player, 'stash');
-      fields['tp-count'].textContent = hero.tpSlot.charges;
+      setText(fields['tp-count'], hero.tpSlot.charges);
       drawCooldown(tpButton, fields['tp-cooldown'], hero.tpSlot.cooldown, TP_COOLDOWN);
       tpButton.classList.toggle('aiming', !readOnly && isTpAiming());
       tpButton.classList.toggle('low-mana', hero.mana < TP_MANA && !isWtfMode(engine.state, hero));
       const glyphRemaining = glyphCooldown(engine.state, player.team);
-      fields['glyph-charges'].textContent = teamGlyph.charges;
+      setText(fields['glyph-charges'], teamGlyph.charges);
       glyphButton.style.setProperty('--glyph-progress', `${100 * (1 - glyphRemaining / GLYPH_COOLDOWN)}%`);
       glyphButton.classList.toggle('active', fortifying);
       glyphButton.disabled = !canActivateGlyph(engine.state, player.team) || engine.paused || Boolean(engine.state.matchResult);
@@ -926,8 +981,8 @@ export function createHUD(root, engine, onRematch = () => {}, {
         health.style.setProperty('--hp-segment', `${250 / unit.maxHp * 100}%`);
       }
       resource(resources[1], unit.mana ?? 0, unit.maxMana ?? 1, unit.maxMana ? `${Math.ceil(unit.mana)} / ${Math.ceil(unit.maxMana)}` : '');
-      fields['hp-regen'].textContent = isHero ? `+${getEffectiveHpRegen(hero).toFixed(1)}/с` : '';
-      fields['mana-regen'].textContent = `+${getEffectiveManaRegen(hero).toFixed(1)}/с`;
+      setText(fields['hp-regen'], isHero ? `+${getEffectiveHpRegen(hero).toFixed(1)}/с` : '');
+      setText(fields['mana-regen'], `+${getEffectiveManaRegen(hero).toFixed(1)}/с`);
       const wtf = isWtfMode(engine.state, hero);
       for (const { slot, wrapper, icon, upgrade, timer, rank, tooltip, manaCost } of slots) {
         const stats = getAbilityStats(hero, slot);
@@ -938,7 +993,7 @@ export function createHUD(root, engine, onRematch = () => {}, {
         wrapper.classList.toggle('low-mana', lowMana);
         wrapper.classList.toggle('low-souls', lowSouls);
         wrapper.classList.toggle('casting', hero.casting?.slot === slot);
-        icon.setAttribute('aria-disabled', String(readOnly || slot === 'P' || !hero.alive || !stats.rank || lowMana || lowSouls
+        setAttribute(icon, 'aria-disabled', String(readOnly || slot === 'P' || !hero.alive || !stats.rank || lowMana || lowSouls
           || cooldown > 0 || Boolean(hero.casting || hero.tpChannel || hero.modifiers.cyclone || hero.modifiers.fear)));
         const key = ABILITY_KEYS[slot];
         upgrade.hidden = readOnly || !canLevelUpAbility(hero, key);
@@ -949,14 +1004,14 @@ export function createHUD(root, engine, onRematch = () => {}, {
           rank.innerHTML = '<i class="learned"></i>'.repeat(stats.rank) + '<i></i>'.repeat(stats.maxRank - stats.rank);
         }
         if (manaCost) {
-          manaCost.textContent = wtf ? 0 : stats.mana;
-          fields[`mana-tip-${slot}`].textContent = `${wtf ? 0 : stats.mana} маны`;
-          fields[`cooldown-tip-${slot}`].textContent = `${wtf ? 0 : stats.cooldown} с`;
+          setText(manaCost, wtf ? 0 : stats.mana);
+          setText(fields[`mana-tip-${slot}`], `${wtf ? 0 : stats.mana} маны`);
+          setText(fields[`cooldown-tip-${slot}`], `${wtf ? 0 : stats.cooldown} с`);
         }
         const requiredLevel = nextAbilityLevelRequirement(hero, key);
         const next = requiredLevel && hero.level < requiredLevel ? `\nСледующий ранг с уровня ${requiredLevel}` : '';
         const shortage = lowSouls ? `\nНужно ${stats.souls} душ · сейчас ${hero.souls}` : '';
-        tooltip.textContent = describe(slot, stats) + next + shortage;
+        setText(tooltip, describe(slot, stats) + next + shortage);
       }
     },
   };

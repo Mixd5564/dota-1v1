@@ -54,6 +54,7 @@ export function effects(scene) {
   scene.add(flash);
   const disc = new T.CircleGeometry(1, 48).rotateX(-Math.PI / 2);
   const arc = new T.TorusGeometry(1, .07, 4, 20, Math.PI * 0.8).rotateX(Math.PI / 2);
+  const beamDirection = new T.Vector3(), up = new T.Vector3(0, 1, 0), textPoint = {};
   function fade(m, opacity) {
     const material = m.userData.translucent ??= new T.MeshBasicMaterial({ transparent: true, depthWrite: false });
     material.color.copy(m.material.color);
@@ -204,7 +205,9 @@ export function effects(scene) {
       sparks.spray(p, t, color, 14, 29, 46, p.departure);
     }
     for (const event of state.combatTexts) {
-      const p = { x: event.x, y: event.originY };
+      const p = textPoint;
+      p.x = event.x;
+      p.y = event.originY;
       if (!visible(p) || event.age >= .45) continue;
       const t = event.age / .45;
       const color = { gold: 0xffcf50, deny: 0x87919d, level: 0xffdd65, damage: 0xff9570 }[event.kind];
@@ -299,11 +302,10 @@ export function effects(scene) {
           const charge = 1 - (u.windupRemaining ?? u.attackPoint) / u.attackPoint;
           fade(mark(u, 16 + 8 * charge, 0xffb178, orb, TOWER_CRYSTAL_Y), .32 + .5 * charge);
           const m = mark(u, 1.4, 0xffab75, beam, TOWER_CRYSTAL_Y);
-          const end = new T.Vector3(target.x, terrainHeight(target.x, target.y) + 20, target.y);
-          const dir = end.sub(m.position);
+          const dir = beamDirection.set(target.x, terrainHeight(target.x, target.y) + 20, target.y).sub(m.position);
           m.position.addScaledVector(dir, 0.5);
           m.scale.y = dir.length();
-          m.quaternion.setFromUnitVectors(new T.Vector3(0, 1, 0), dir.normalize());
+          m.quaternion.setFromUnitVectors(up, dir.normalize());
         }
       }
     }
@@ -331,6 +333,7 @@ export function effects(scene) {
   }
   draw.setDensity = sparks.setDensity;
   draw.clear = () => {
+    collapseStart = undefined;
     for (const mesh of pool) mesh.visible = false;
     for (const scar of scorchPool) scar.visible = false;
     flash.intensity = 0;

@@ -348,6 +348,8 @@ export function createInputHandler(canvas, engine, camera, hud, {
   }
 
   events.addEventListener('keydown', (event) => {
+    const editing = event.target?.matches?.('input, textarea, select, [contenteditable]');
+    if (editing && event.code !== 'Escape' && event.code !== 'F9') return;
     if (!blocked() && engine.state.hero.alive && (event.altKey || event.code === 'AltLeft' || event.code === 'AltRight')) {
       altPressed = true;
       hud?.setAltPressed?.(true);
@@ -363,7 +365,9 @@ export function createInputHandler(canvas, engine, camera, hud, {
       event.preventDefault();
       stopRightRepeat();
       if (!event.repeat) {
-        if (aimedItem) {
+        if (editing && hud?.shopOpen && event.target.matches('.shop-search')) {
+          hud.closeShop();
+        } else if (aimedItem) {
           cancelAim();
         } else if (hud?.closeTalents?.()) {
           return;
