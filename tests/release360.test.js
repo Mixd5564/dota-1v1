@@ -40,9 +40,8 @@ function place(game, hero, along, across = 0) {
 }
 
 test('3.6.0 is a minor release and all 49 protected files retain the reference SHA-256', () => {
-  assert.equal(GAME_VERSION, '3.6.0');
+  assert.equal(CHANGELOG.find(({ version }) => version === '3.6.0')?.type, 'minor');
   assert.equal(CHANGELOG[0].version, GAME_VERSION);
-  assert.equal(CHANGELOG[0].type, 'minor');
   const previous = readFileSync(new URL('./protected-assets.sha256', import.meta.url), 'utf8').trim().split(/\r?\n/);
   const hashes = new Map([
     ...previous.map((line) => line.split('  ').reverse()),

@@ -80,7 +80,7 @@ function drawStructure(context, unit, color) {
   }
 }
 
-export function createMinimap(surface, camera, input, fog, blocked) {
+export function createMinimap(surface, camera, input, fog, blocked, onExplore = () => {}) {
   const context = surface.getContext('2d');
   const terrain = surface.ownerDocument.createElement('canvas');
   const terrainContext = terrain.getContext('2d');
@@ -89,8 +89,8 @@ export function createMinimap(surface, camera, input, fog, blocked) {
   let scale;
   let latestState;
 
-  function resize(pixelRatio) {
-    surface.width = surface.height = Math.round(SIZE * pixelRatio);
+  function resize(pixelRatio, compact = false) {
+    surface.width = surface.height = Math.round((compact ? 112 : SIZE) * pixelRatio);
     terrain.width = terrain.height = surface.width;
     scale = surface.width / WORLD.width;
     terrainMap = null;
@@ -120,6 +120,7 @@ export function createMinimap(surface, camera, input, fog, blocked) {
       const { x, y } = pointerWorld(event);
       if (input.selectTpTarget(x, y)) return;
       dragId = event.pointerId;
+      onExplore(true);
       surface.setPointerCapture(dragId);
       camera.centerOn(x, y);
     }
@@ -139,7 +140,10 @@ export function createMinimap(surface, camera, input, fog, blocked) {
   });
   for (const type of ['pointerup', 'pointercancel', 'lostpointercapture']) {
     surface.addEventListener(type, (event) => {
-      if (dragId === event.pointerId) dragId = null;
+      if (dragId === event.pointerId) {
+        dragId = null;
+        onExplore(false);
+      }
     });
   }
 

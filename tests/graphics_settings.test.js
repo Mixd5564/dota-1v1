@@ -5,10 +5,10 @@ import { createSettingsStore, SETTINGS_KEY } from '../src/settings/settingsStore
 
 test('graphics presets and invalid saved fields normalize to supported values', () => {
   assert.deepEqual(normalizeGraphics({ preset: 'low' }), {
-    preset: 'low', shadows: 0, renderScale: '75', particleDensity: 40, environmentDetail: 'minimal',
+    preset: 'low', shadows: 0, renderScale: 'native1', particleDensity: 40, environmentDetail: 'minimal',
   });
   assert.deepEqual(normalizeGraphics({ preset: 'medium' }), {
-    preset: 'medium', shadows: 1024, renderScale: '100', particleDensity: 100, environmentDetail: 'full',
+    preset: 'medium', shadows: 512, renderScale: 'cap125', particleDensity: 70, environmentDetail: 'full',
   });
   assert.deepEqual(normalizeGraphics({ preset: 'high', shadows: 0 }), {
     preset: 'high', shadows: 2048, renderScale: 'max', particleDensity: 150, environmentDetail: 'full',
@@ -17,7 +17,7 @@ test('graphics presets and invalid saved fields normalize to supported values', 
   assert.deepEqual(normalizeGraphics({ preset: { toString: null } }), normalizeGraphics());
   assert.deepEqual(normalizeGraphics({ preset: 'custom', shadows: -1, renderScale: '500',
     particleDensity: 150, environmentDetail: { all: true } }),
-  { ...normalizeGraphics(), preset: 'custom', particleDensity: 150 });
+  { ...normalizeGraphics({ preset: 'medium' }), preset: 'custom', particleDensity: 150 });
   assert.equal(renderPixelRatio('75', 2), .75);
   assert.equal(renderPixelRatio('100', 2), 1);
   assert.equal(renderPixelRatio('max', 3), 2);

@@ -82,6 +82,7 @@ export function makeTerrain(scene, mask) {
   fog.minFilter = fog.magFilter = T.LinearFilter;
   fog.generateMipmaps = false;
   const clock = { value: 0 };
+  const simpleWater = { value: false };
   const lightPhase = { value: 0 };
   const ground = [], extent = Math.hypot(WORLD.width, WORLD.height) / 2 + 40, bank = map.riverHalfWidth;
   const top = elevationToWorldY(1), upper = elevationToWorldY(2);
@@ -97,6 +98,7 @@ export function makeTerrain(scene, mask) {
     mat.onBeforeCompile = (shader) => {
       shader.uniforms.visibility = { value: fog };
       shader.uniforms.rippleTime = clock;
+      shader.uniforms.simpleWater = simpleWater;
       shader.uniforms.nightMix = lightPhase;
       shader.vertexShader =
         'varying vec2 mapUv;\n' +
@@ -107,21 +109,24 @@ export function makeTerrain(scene, mask) {
           mapUv = vec2(surfacePoint.x / ${WORLD.width}., 1. - surfacePoint.z / ${WORLD.height}.);`,
         );
       shader.fragmentShader =
-        'uniform float rippleTime; uniform float nightMix; uniform sampler2D visibility; varying vec2 mapUv;\n' +
+        'uniform float rippleTime; uniform float nightMix; uniform bool simpleWater; uniform sampler2D visibility; varying vec2 mapUv;\n' +
         (land ? terrainNoise : '') +
         shader.fragmentShader.replace(
           '#include <color_fragment>',
           '#include <color_fragment>\n' +
           'if(any(lessThan(mapUv,vec2(0.)))||any(greaterThan(mapUv,vec2(1.))))discard;' +
-          (water ? waterColor : land ? landColor(kind === 'radiant' ? -1 : 1) : '') +
+          (water ? `if (!simpleWater) {${waterColor}} else { diffuseColor.rgb *= .82; }`
+            : land ? landColor(kind === 'radiant' ? -1 : 1) : '') +
           'diffuseColor.rgb=mix(diffuseColor.rgb, diffuseColor.rgb*vec3(.08,.13,.23)+vec3(.008,.013,.025),texture2D(visibility,mapUv).a);',
         );
       if (water) shader.fragmentShader = shader.fragmentShader.replace('#include <normal_fragment_maps>', `
         #include <normal_fragment_maps>
+        if (!simpleWater) {
         float u = (mapUv.x + mapUv.y) * 121. + rippleTime * 2.35;
         float v = (mapUv.x - mapUv.y) * 143. - rippleTime * 1.55;
         vec3 ripple = vec3(cos(u + sin(v)) * .032, 0., sin(v + cos(u)) * .039);
         normal = normalize(normal + mat3(viewMatrix) * ripple);
+        }
       `);
     };
     mat.customProgramCacheKey = () => kind;
@@ -271,6 +276,7 @@ export function makeTerrain(scene, mask) {
   }
   return {
     ground, visibility: fog,
+    setSimpleWater(active) { simpleWater.value = active; },
     update(time, fogChanged, night = 0) {
       clock.value = time;
       lightPhase.value = night;

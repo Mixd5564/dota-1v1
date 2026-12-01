@@ -17,10 +17,10 @@ const ACTION_LABELS = Object.fromEntries(BIND_GROUPS.flatMap(({ actions }) =>
 
 const TABS = { game: 'Игра', keys: 'Клавиши', graphics: 'Графика' };
 const GRAPHICS_FIELDS = {
-  preset: ['Пресет качества', { low: 'Низкое', medium: 'Среднее', high: 'Высокое', custom: 'Пользовательское' }],
-  shadows: ['Тени', { 0: 'Выкл', 1024: 'Средние (1024)', 2048: 'Высокие (2048)' }],
-  renderScale: ['Масштаб рендера', { 75: '75%', 100: '100%', max: 'Макс (до 2x)' }],
-  particleDensity: ['Плотность частиц и VFX', { 40: 'Низкая (40%)', 100: 'Обычная (100%)', 150: 'Высокая (150%)' }],
+  preset: ['Качество графики', { auto: 'Авто', low: 'Низкое', medium: 'Среднее', high: 'Высокое', custom: 'Пользовательское' }],
+  shadows: ['Тени', { 0: 'Выкл', 512: '512', 1024: '1024', 2048: '2048' }],
+  renderScale: ['Масштаб рендера', { 75: '75%', 100: '100%', native1: '1x', cap125: 'До 1,25x', max: 'До 2x' }],
+  particleDensity: ['Плотность частиц и VFX', { 40: '40%', 70: '70%', 100: '100%', 150: '150%' }],
   environmentDetail: ['Детализация окружения', { minimal: 'Минимум', full: 'Полная' }],
 };
 
@@ -54,6 +54,9 @@ export const SETTINGS_MARKUP = `
               min="${CAMERA_SPEED.min}" max="${CAMERA_SPEED.max}" step="${CAMERA_SPEED.step}">
           </label>
           ${['rightClickDeny', 'directionalMove', 'autoRepeatRightClick', 'showEnemyTowerRange', 'showDebugPanel'].map(checkbox).join('')}
+          <label class="settings-toggle"><span>Режим интерфейса</span>
+            <select data-option="interfaceMode"><option value="auto">Авто</option>
+              <option value="desktop">ПК</option><option value="mobile">Мобильный</option></select></label>
           <label class="settings-toggle"><span>Предлагать полноэкранный режим перед матчем</span>
             <input type="checkbox" class="settings-fullscreen-prompt"></label>
           <button type="button" class="settings-fullscreen-toggle">Переключить полноэкранный режим</button>
@@ -114,6 +117,8 @@ export function createSettingsModal(root, store, onOpenChange, onSoundTest, onMe
   const graphicsFields = Object.keys(GRAPHICS_FIELDS).map((id) => ({
     id, select: root.querySelector(`[data-graphics="${id}"]`),
   }));
+  const interfaceMode = root.querySelector('[data-option="interfaceMode"]');
+  interfaceMode.addEventListener('change', () => store.setOption('interfaceMode', interfaceMode.value));
   const tabs = Object.keys(TABS).map((id) => ({
     id, button: root.querySelector(`#settings-tab-${id}`), panel: root.querySelector(`#settings-panel-${id}`),
   }));
@@ -132,6 +137,7 @@ export function createSettingsModal(root, store, onOpenChange, onSoundTest, onMe
     for (const { id, input } of toggles) input.checked = settings[id];
     fullscreenPrompt.checked = !skipsFullscreenPrompt(root.ownerDocument);
     for (const { id, select } of graphicsFields) select.value = String(settings.graphics[id]);
+    interfaceMode.value = settings.interfaceMode;
     speed.value = settings.cameraSpeed;
     speedLabel.textContent = `${settings.cameraSpeed} px/s`;
     volume.value = settings.masterVolume;

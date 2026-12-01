@@ -1,4 +1,5 @@
 import { changeGraphics, normalizeGraphics } from './graphicsPresets.js';
+import { normalizeInterfaceMode } from './interfaceMode.js';
 import { FEAST } from '../engine/config.js';
 
 export const SETTINGS_KEY = 'dota1v1_settings_v1';
@@ -35,6 +36,7 @@ const DEFAULT_BINDS = Object.freeze(Object.fromEntries(BIND_GROUPS.flatMap(({ ac
 export const DEFAULT_SETTINGS = Object.freeze({
   binds: DEFAULT_BINDS,
   graphics: Object.freeze(normalizeGraphics()),
+  interfaceMode: 'auto',
   edgePanEnabled: true,
   cameraSpeed: 900,
   rightClickDeny: false,
@@ -91,6 +93,7 @@ export function formatBindLabel(bind) {
 }
 
 function normalizedOption(name, value) {
+  if (name === 'interfaceMode') return normalizeInterfaceMode(value);
   const fallback = DEFAULT_SETTINGS[name];
   if (typeof fallback === 'boolean') return typeof value === 'boolean' ? value : fallback;
   if (!Number.isFinite(value)) return fallback;

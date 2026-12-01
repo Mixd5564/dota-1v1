@@ -48,7 +48,11 @@ export function shopMarkup(attributeMarkup, itemType) {
     </div>`;
   }).join('')}</div></section>`).join('')}
     </div>
-    <section class="shop-build" aria-label="Дерево сборки"></section>`;
+    <section class="shop-build" aria-label="Дерево сборки"></section>
+    <div class="mobile-shop-actions mobile-only">
+      <button type="button" data-mobile-buy>Купить</button>
+      <button type="button" data-mobile-pin>В быструю покупку</button>
+    </div>`;
 }
 
 export function createShop(root, engine, fields) {
@@ -60,6 +64,9 @@ export function createShop(root, engine, fields) {
   let lastCatalog;
   let hoveredTip, focusedTip;
   let category = 'all';
+  let lastTap, lastTapAt = -Infinity;
+  root.querySelector('[data-mobile-buy]').addEventListener('click', () => purchase(selected));
+  root.querySelector('[data-mobile-pin]').addEventListener('click', () => engine.pinQuickbuy(selected));
   const purchases = Object.keys(ITEMS).map((id) => {
     const button = root.querySelector(`[data-buy="${id}"]`);
     const entry = root.querySelector(`[data-shop-entry="${id}"]`);
@@ -72,7 +79,18 @@ export function createShop(root, engine, fields) {
     button.addEventListener('mouseleave', () => { if (hoveredTip === placeTip) hoveredTip = null; });
     button.addEventListener('focus', () => { focusedTip = placeTip; placeTip(); });
     button.addEventListener('blur', () => { if (focusedTip === placeTip) focusedTip = null; });
-    button.addEventListener('click', (event) => select(id, event.shiftKey));
+    button.addEventListener('click', (event) => {
+      select(id, event.shiftKey);
+      if (!root.closest?.('[data-interface="mobile"]') || event.shiftKey) return;
+      const now = performance.now();
+      if (lastTap === id && now - lastTapAt <= 320) {
+        purchase(id);
+        lastTap = null;
+      } else {
+        lastTap = id;
+        lastTapAt = now;
+      }
+    });
     button.addEventListener('contextmenu', (event) => {
       event.preventDefault();
       purchase(id);
@@ -157,7 +175,13 @@ export function createShop(root, engine, fields) {
         aria-label="${escapeLabel(label)}" title="${escapeLabel(tip)}">${iconMarkup(getItemIcon({ id }))}
         <small>${item.cost}</small>${hasItem ? '<span aria-hidden="true">✓</span>' : ''}</button>`;
     };
-    tree.innerHTML = `<div class="shop-build-parent">${node(selected, false)}<strong>${escapeLabel(ITEMS[selected].name)}</strong></div>
+    const item = ITEMS[selected];
+    tree.innerHTML = `<div class="shop-build-parent">${node(selected, false)}<strong>${escapeLabel(item.name)}</strong></div>
+      <div class="mobile-shop-description mobile-only">${escapeLabel([
+        itemStatsText(item), ...Object.entries(item.attributes ?? {}).map(([key, value]) =>
+          `+${value} ${{ all: 'ко всем атрибутам', str: 'силы', agi: 'ловкости', int: 'интеллекта' }[key]}`),
+        item.description,
+      ].filter(Boolean).join(' · '))}</div>
       ${parts.length ? `<div class="shop-build-parts">${parts.map(({ id, owned }) => node(id, owned)).join('')}</div>` : ''}`;
     attachIconFallbacks(tree);
   }

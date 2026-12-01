@@ -20,6 +20,7 @@ import { updateSellTimers } from './sellback.js';
 import { isStructureInvulnerable, updateBackdoor } from './structures.js';
 import { getSoulLimit, learnTalent, nextTalentTier } from './talents.js';
 import { canDeny, isEnemy, setAttackTarget } from './targeting.js';
+import { JOYSTICK_LEASE, joystickIntent, pickDenyTarget, pickLastHitTarget, pickSmartAttackTarget } from './touchControls.js';
 import { dropTowerAggro } from './towers.js';
 import { canPlantTree, findTreeApproachPath, updateTrees } from './trees.js';
 import { cancelTpOrder, finishTp, getTpTargets, startTp } from './tp.js';
@@ -67,6 +68,7 @@ export function createEngine({ random = Math.random, botEnabled = true, mode, bo
   function halt(unit) {
     unit.casting = null;
     unit.directionalMove = false;
+    unit.joystick = null;
     unit.windupRemaining = null;
     unit.faceTarget = null;
     unit.runeTargetId = null;
@@ -155,15 +157,15 @@ export function createEngine({ random = Math.random, botEnabled = true, mode, bo
     return sold;
   }
 
-  function issueAttackCommand(targetId, allowAlly = false, heroId = state.hero.id, { showMarker = true } = {}) {
+  function issueAttackCommand(targetId, allowAlly = false, heroId = state.hero.id, { showMarker = true, mobileDeny = false } = {}) {
     const unit = getControlledHero(heroId);
     const target = state.entities[targetId];
     if (!unit?.alive || unit.tpChannel || !target?.alive || target.modifiers?.cyclone || isStructureInvulnerable(state, target)
       || !isEntityVisible(state, unit.team, target)) return;
     if (target.team === unit.team) {
-      if (!allowAlly || target.type !== 'creep') return;
-      const dropped = dropTowerAggro(state, unit);
-      if (!canDeny(unit, target)) {
+      if (!allowAlly || (!mobileDeny && target.type !== 'creep')) return;
+      const dropped = target.type === 'creep' && dropTowerAggro(state, unit);
+      if (!canDeny(unit, target, mobileDeny)) {
         if (dropped) halt(unit);
         return;
       }
@@ -171,6 +173,7 @@ export function createEngine({ random = Math.random, botEnabled = true, mode, bo
       drawCreepAggro(state, unit);
     }
     unit.attackMove = false;
+    unit.mobileDeny = mobileDeny;
     unit.casting = null;
     unit.faceTarget = null;
     unit.runeTargetId = null;
@@ -180,6 +183,7 @@ export function createEngine({ random = Math.random, botEnabled = true, mode, bo
     unit.targetY = unit.y;
     unit.holdPosition = false;
     unit.directionalMove = false;
+    unit.joystick = null;
     setAttackTarget(unit, targetId);
     unit.lastSeenAttackPoint = { x: target.x, y: target.y };
     clearPath(unit);
@@ -547,6 +551,29 @@ export function createEngine({ random = Math.random, botEnabled = true, mode, bo
         { x: x + Math.cos(angle) * offset, y: y + Math.sin(angle) * offset });
     },
     castAbility, issueFaceCommand,
+    issueMobileAttack(heroId, mode) {
+      const hero = getControlledHero(heroId);
+      if (!hero || hero.casting || hero.tpChannel) return false;
+      const select = mode === 'deny' ? pickDenyTarget : mode === 'lastHit' ? pickLastHitTarget : pickSmartAttackTarget;
+      const target = select(state, hero.team);
+      if (!target) return false;
+      issueAttackCommand(target.id, mode === 'deny', hero.id, { mobileDeny: mode === 'deny' });
+      return true;
+    },
+    issueJoystick(heroId, dx, dy) {
+      const hero = getControlledHero(heroId);
+      if (!hero || hero.casting || hero.tpChannel) return false;
+      const intent = joystickIntent(hero, dx, dy);
+      if (!intent) {
+        if (hero.joystick && hero.directionalMove) halt(hero);
+        return true;
+      }
+      if (!hero.joystick || !hero.directionalMove) halt(hero);
+      hero.holdPosition = false;
+      hero.directionalMove = true;
+      hero.joystick = { ...intent, until: state.matchTime + JOYSTICK_LEASE };
+      return true;
+    },
     buyItem: buy, pinQuickbuy, buyQuickbuy,
     clearQuickbuy(heroId = state.hero.id) { const hero = getHero(heroId); if (hero) hero.quickbuyTarget = null; },
     sellItem: sell,

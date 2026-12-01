@@ -20,6 +20,13 @@ export function createRenderer(canvas, fog, camera) {
   gl.shadowMap.type = T.PCFSoftShadowMap;
   gl.shadowMap.autoUpdate = false;
   const scene = new T.Scene();
+  const blobs = new T.InstancedMesh(new T.CircleGeometry(1, 16).rotateX(-Math.PI / 2),
+    new T.MeshBasicMaterial({ color: 0x091118, opacity: .24, transparent: true, depthWrite: false }), 128);
+  const blobPose = new T.Object3D();
+  blobs.count = 0;
+  blobs.frustumCulled = false;
+  blobs.instanceMatrix.setUsage(T.DynamicDrawUsage);
+  scene.add(blobs);
   scene.background = new T.Color(0x303c46);
   scene.fog = new T.Fog(0x43525d, 850, 1630);
   const hemi = new T.HemisphereLight(0xffecd4, 0x50687a, 1.62);
@@ -199,6 +206,9 @@ export function createRenderer(canvas, fog, camera) {
       }
       if (graphics?.renderScale !== next.renderScale) applyPixelRatio(next.renderScale);
       graphics = next;
+      terrain.setSimpleWater(next.preset === 'low');
+      fog.setRate?.(next.preset === 'low' ? 18 : next.preset === 'medium' ? 24 : 30);
+      blobs.visible = !next.shadows;
       cues.setDensity(next.particleDensity);
       environment.setDetail(next.environmentDetail === 'full');
       setAccentLights(next.shadows > 0 && next.environmentDetail === 'full');
@@ -208,7 +218,7 @@ export function createRenderer(canvas, fog, camera) {
       dpr = ratio;
       applyPixelRatio(graphics?.renderScale);
       gl.setSize(w, h, false);
-      hud.resize(w, h, Math.min(dpr, 2));
+      hud.resize(w, h, renderPixelRatio(graphics?.renderScale, dpr));
       overlayTime = -Infinity;
     },
     draw(state, camera, mouse, hover, options, pulse, ward, blink, tp, rangeState) {
@@ -216,7 +226,7 @@ export function createRenderer(canvas, fog, camera) {
       updateLighting(night);
       const { x, y } = camera.focus;
       if (sun.castShadow && (gl.shadowMap.needsUpdate || renderedHero !== state.hero
-        || state.matchTime - shadowTime >= 1 / 72
+        || state.matchTime - shadowTime >= 1 / (graphics?.preset === 'medium' ? 30 : 72)
         || Math.abs(x - shadowX) + Math.abs(y - shadowY) >= 24)) {
         centerShadows();
         gl.shadowMap.needsUpdate = true;
@@ -262,6 +272,7 @@ export function createRenderer(canvas, fog, camera) {
           actors.delete(u);
         }
       camera.colliders.length = 0;
+      blobs.count = 0;
       for (const u of live) {
         let a = actors.get(u);
         if (!a) {
@@ -310,7 +321,15 @@ export function createRenderer(canvas, fog, camera) {
         a.hit.scale.set(u.radius || 12, a.height / 2, u.radius || 12);
         a.hit.updateMatrixWorld();
         if (u.alive) camera.colliders.push(a.hit);
+        if (blobs.visible && blobs.count < blobs.instanceMatrix.count
+          && (u.type === 'hero' || u.type === 'creep' || u.type === 'courier')) {
+          blobPose.position.set(u.x, terrainHeight(u.x, u.y) + 1.1, u.y);
+          blobPose.scale.setScalar((u.radius || 15) * 1.25);
+          blobPose.updateMatrix();
+          blobs.setMatrixAt(blobs.count++, blobPose.matrix);
+        }
       }
+      if (blobs.count) blobs.instanceMatrix.needsUpdate = true;
       const pointer = rangeState.pointer;
       const hoveredSentry = pointer && state.wards.find((unit) => {
         if (!unit.sentry || !live.has(unit)) return false;

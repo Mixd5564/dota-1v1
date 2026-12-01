@@ -17,19 +17,29 @@ export function createFogLayer(surface) {
   let previousHero;
   let previousPhase;
   let previousTreeRevision;
+  const wardIds = [];
+  let rate = 30;
   let lastUpdate = -Infinity;
   let settling = false;
   return {
     mask,
+    setRate(hz) { rate = hz; },
     update(state) {
       const phase = state.dayNight?.phase;
-      const changed = previousHero !== state.hero || previousPhase !== phase || previousTreeRevision !== state.treeRevision;
-      if (changed || state.matchTime - lastUpdate >= 1 / 30 - 1e-8) {
+      const wardChange = wardIds.length !== state.wards.length
+        || state.wards.some((ward, index) => ward.id !== wardIds[index]);
+      const changed = previousHero !== state.hero || previousPhase !== phase
+        || previousTreeRevision !== state.treeRevision || wardChange;
+      if (changed || state.matchTime - lastUpdate >= 1 / rate - 1e-8) {
         const gridChanged = updateVisionGrid(state, state.hero.team, grid);
         const blend = changed ? 1 : Math.min(1, (state.matchTime - lastUpdate) / 0.1);
         previousHero = state.hero;
         previousPhase = phase;
         previousTreeRevision = state.treeRevision;
+        if (wardChange) {
+          wardIds.length = state.wards.length;
+          state.wards.forEach((ward, index) => { wardIds[index] = ward.id; });
+        }
         lastUpdate = state.matchTime;
         if (!changed && !gridChanged && !settling) return false;
         settling = false;

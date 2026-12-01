@@ -97,6 +97,12 @@ function moveToward(unit, x, y, dt, stoppingDistance, slide = true, trees) {
 }
 
 export function advanceDirectionalMove(hero, dt, trees) {
+  if (hero.joystick) {
+    const { dx, dy, strength } = hero.joystick;
+    const distance = 240;
+    moveToward(hero, hero.x + dx * distance, hero.y + dy * distance, dt * strength, 0, true, trees);
+    return;
+  }
   const { targetX, targetY } = hero;
   if (!moveToward(hero, targetX, targetY, dt, 0, false, trees)
     || Math.hypot(hero.x - targetX, hero.y - targetY) <= 1e-7) {

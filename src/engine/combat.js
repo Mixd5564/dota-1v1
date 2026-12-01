@@ -84,7 +84,13 @@ function updateHero(state, hero, dt, random) {
     return;
   }
   if (hero.directionalMove) {
-    advanceDirectionalMove(hero, dt, state.trees);
+    const stick = hero.joystick;
+    if (stick && state.matchTime >= stick.until) {
+      hero.joystick = null;
+      hero.directionalMove = false;
+      hero.targetX = hero.x;
+      hero.targetY = hero.y;
+    } else advanceDirectionalMove(hero, dt, state.trees);
     return;
   }
   if (hero.holdPosition) {
@@ -114,7 +120,7 @@ function updateHero(state, hero, dt, random) {
     attackMove = false;
     target = null;
   }
-  if ((!isEnemy(hero, target) && !canDeny(hero, target)) || isStructureInvulnerable(state, target)
+  if ((!isEnemy(hero, target) && !canDeny(hero, target, hero.mobileDeny)) || isStructureInvulnerable(state, target)
     || (attackMove && !inRange(hero, target))) {
     target = attackMove ? nearestEnemyIn(state.units, hero, hero.attackRange,
       (enemy) => !isStructureInvulnerable(state, enemy) && isEntityVisible(state, hero.team, enemy)) : null;
@@ -167,6 +173,7 @@ function updateCreep(state, creep, dt, random) {
 export function respawnHero(hero, point, time) {
   hero.respawnedAt = time;
   hero.holdPosition = hero.directionalMove = false;
+  hero.joystick = null;
   hero.respawnTimer = 0;
   hero.alive = true;
   hero.hp = hero.maxHp;

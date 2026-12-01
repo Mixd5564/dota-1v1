@@ -99,6 +99,8 @@ function replica(send) {
     'moveItem',
     'sellItem',
     'issueFaceCommand',
+    'issueMobileAttack',
+    'issueJoystick',
   ])
     api[name] = (_hero, ...args) => cmd(name, args);
   for (const name of [

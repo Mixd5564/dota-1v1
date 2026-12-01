@@ -51,7 +51,6 @@ test('3.5.0 adds two genuine PNG files and preserves the 47 protected asset hash
   }
   assert.equal(CHANGELOG.find(({ version }) => version === '3.5.0')?.type, 'minor');
   assert.equal(CHANGELOG[0].version, GAME_VERSION);
-  assert.equal(CHANGELOG[0].type, 'minor');
 });
 
 test('both sides have separated tower ranges, safe river high ground and compact reachable bases', () => {

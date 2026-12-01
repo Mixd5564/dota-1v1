@@ -5,9 +5,10 @@ export function isEnemy(unit, target) {
   return Boolean(target?.alive && !target.modifiers?.cyclone && target.team !== unit.team);
 }
 
-export function canDeny(hero, target) {
-  return Boolean(target?.alive && target.type === 'creep'
-    && hero.team === target.team && target.hp < target.maxHp / 2);
+export function canDeny(hero, target, mobile = false) {
+  return Boolean(target?.alive && !target.modifiers?.cyclone && hero.team === target.team
+    && (target.type === 'creep' && (target.hp < target.maxHp * .5 || (mobile && target.hp === target.maxHp * .5))
+      || mobile && target.type === 'tower' && target.hp <= target.maxHp * .1));
 }
 
 export function isHoverTarget(hero, target) {

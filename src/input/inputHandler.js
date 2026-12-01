@@ -18,6 +18,7 @@ export function createInputHandler(canvas, engine, camera, hud, {
   settings = hud?.settings ?? createSettingsStore(),
   events = window,
   now = () => performance.now(),
+  isMobile = () => false,
 } = {}) {
   let pointer = null;
   let altPressed = false;
@@ -36,7 +37,7 @@ export function createInputHandler(canvas, engine, camera, hud, {
   let pulseUntil = -Infinity;
   let observedHero = engine.state.hero;
   let wasAlive = observedHero.alive;
-  const blocked = () => hud?.menuOpen || hud?.settingsOpen || engine.paused || Boolean(engine.state.matchResult);
+  const blocked = () => isMobile() || hud?.menuOpen || hud?.settingsOpen || engine.paused || Boolean(engine.state.matchResult);
 
   const stopRightRepeat = () => { rightRepeat = null; };
   settings.subscribe(({ autoRepeatRightClick }) => {

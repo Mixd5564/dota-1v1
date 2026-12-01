@@ -182,6 +182,7 @@ export function createHUD(root, engine, onRematch = () => {}, {
   onUseItem = (slot) => engine.useItem(engine.state.hero.id, slot),
   onSoundTest = () => {},
   onPauseChange = () => {}, onTp = () => {}, isTpAiming = () => false, onMenu = () => {}, isMenuOpen = () => false,
+  isMobile = () => false,
 } = {}) {
   root.innerHTML = `
     <canvas id="minimap" class="minimap" aria-label="Мини-карта"></canvas>
@@ -489,7 +490,7 @@ export function createHUD(root, engine, onRematch = () => {}, {
   function drawRuneCountdown() {
     const badge = fields['rune-countdown'];
     const phaseBadge = fields['day-countdown'];
-    badge.hidden = !altPressed || isMenuOpen() || modal.open || quickPaused || Boolean(engine.state.matchResult);
+    badge.hidden = (!altPressed && !isMobile()) || isMenuOpen() || modal.open || quickPaused || Boolean(engine.state.matchResult);
     phaseBadge.hidden = badge.hidden;
     if (badge.hidden) return;
     const { type, remaining } = getNextRuneInfo(engine.state.matchTime);
@@ -650,7 +651,9 @@ export function createHUD(root, engine, onRematch = () => {}, {
     const upgrade = wrapper.querySelector('.ability-upgrade');
     trackRangeHover(icon, { ability: slot });
     upgrade.addEventListener('click', () => { if (!inspectedUnit()) engine.levelUpAbility(engine.state.hero.id, ABILITY_KEYS[slot]); });
-    if (slot !== 'P') icon.addEventListener('click', () => { if (!inspectedUnit()) engine.castAbility(engine.state.hero.id, slot); });
+    if (slot !== 'P') icon.addEventListener('click', () => {
+      if (!inspectedUnit() && !(isMobile() && 'QWE'.includes(slot))) engine.castAbility(engine.state.hero.id, slot);
+    });
     return {
       slot, wrapper, icon, upgrade, timer: wrapper.querySelector('.cooldown'),
       rank: wrapper.querySelector('.ability-rank'),

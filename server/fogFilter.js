@@ -48,6 +48,7 @@ export function fogFilter(state, side, knownTrees = new Map()) {
       faceTarget,
       runeTargetId,
       treeOrder,
+      joystick,
       ...view
     } = unit;
     view.attackTargetId = knownId(view.attackTargetId);

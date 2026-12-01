@@ -11,8 +11,12 @@ import { createMinimap } from './ui/minimap.js';
 import { createMainMenu } from './ui/mainMenu.js';
 import { createFullscreenPrompt } from './ui/fullscreen.js';
 import { createNetClient } from './net/netClient.js';
+import { createMobileControls } from './ui/mobileControls.js';
+import { resolveInterfaceMode } from './settings/interfaceMode.js';
+import { renderPixelRatio, resolveGraphics } from './settings/graphicsPresets.js';
 import './ui/hud.css';
 import './ui/shop.css';
+import './ui/mobile.css';
 
 const canvas = document.querySelector('#game');
 const localEngine = createEngine();
@@ -25,20 +29,22 @@ const settings = createSettingsStore();
 const sound = createSoundManager();
 let previousTime;
 let startMenu;
+let interfaceMode, portrait = false, currentGraphics, lastSize;
+const coarsePointer = window.matchMedia('(pointer: coarse)');
+const isMobile = () => interfaceMode === 'mobile';
 
 function applySettings(options) {
   camera.setOptions(options);
   sound.setOptions(options);
-  renderer.setGraphics(options.graphics);
+  updateLayout(options);
 }
-applySettings(settings.getSettings());
-settings.subscribe(applySettings);
 window.addEventListener('pointerdown', sound.unlock, true);
 window.addEventListener('keydown', sound.unlock, true);
 
 function resetView(hero) {
   sound.reset();
   input.reset();
+  mobile.reset();
   hud.inspect(null);
   camera.centerOn(hero.x, hero.y);
   previousTime = undefined;
@@ -48,9 +54,10 @@ const hudRoot = document.querySelector('#hero-hud');
 const fullscreen = createFullscreenPrompt(document.body);
 const hud = createHUD(hudRoot, engine, resetView, {
   settings,
-  onUseItem: (slot) => input.activateItem(slot),
-  onTp: () => input.activateTp(),
-  isTpAiming: () => input.tpMode,
+  onUseItem: (slot) => { if (!isMobile()) input.activateItem(slot); },
+  onTp: () => { if (!isMobile()) input.activateTp(); },
+  isTpAiming: () => isMobile() ? mobile.itemAim?.mode === 'tp' : input.tpMode,
+  isMobile,
   isMenuOpen: () => fullscreen.open || Boolean(startMenu?.open),
   onMenu() {
     net.leave();
@@ -65,15 +72,18 @@ const hud = createHUD(hudRoot, engine, resetView, {
   onPauseChange(paused) {
     previousTime = undefined;
     input.reset();
+    mobile.reset();
     if (!paused) canvas.focus();
   },
   onSettingsOpen(open) {
     startMenu?.setSettingsOpen(open);
     previousTime = undefined;
     input.reset();
+    mobile.reset();
   },
 });
-const input = createInputHandler(canvas, engine, camera, hud);
+const input = createInputHandler(canvas, engine, camera, hud, { isMobile });
+const mobile = createMobileControls(hudRoot, canvas, engine, camera, hud);
 const net = createNetClient({
   room: room => startMenu.lobby(room),
   status: text => startMenu.status(text),
@@ -88,7 +98,7 @@ const net = createNetClient({
     const reconnect = !fullscreen.open && activeEngine.room?.code === game.room?.code
       && activeEngine.pauseBy === 'Переподключение…';
     activeEngine = game;
-    if (reconnect) enterMatch(game.state.hero);
+    if (reconnect || isMobile()) enterMatch(game.state.hero);
     else fullscreen.beforeStart(() => enterMatch(game.state.hero));
     hud.syncOverlay();
   },
@@ -96,12 +106,14 @@ const net = createNetClient({
 startMenu = createMainMenu(hudRoot, {
   net,
   onStart(options) {
-    fullscreen.beforeStart(() => {
+    const start = () => {
       net.leave();
       activeEngine = localEngine;
       engine.startNewMatch(options);
       enterMatch(engine.state.hero);
-    });
+    };
+    if (isMobile()) start();
+    else fullscreen.beforeStart(start);
   },
   onSettings: hud.toggleSettings,
 });
@@ -115,23 +127,57 @@ startMenu.setOpen(true);
 net.resume(new URLSearchParams(location.search).get('room'));
 hud.syncOverlay();
 const minimap = createMinimap(document.querySelector('#minimap'), camera, input, fog,
-  () => engine.paused || Boolean(engine.state.matchResult));
+  () => portrait || hud.menuOpen || hud.settingsOpen || engine.paused || Boolean(engine.state.matchResult),
+  (active) => { if (isMobile()) mobile.explore(active); });
 
-function resize() {
+function updateLayout(options = settings.getSettings()) {
+  const viewportWidth = window.innerWidth, viewportHeight = window.innerHeight;
+  const next = resolveInterfaceMode(options.interfaceMode, {
+    width: viewportWidth, height: viewportHeight, coarse: coarsePointer.matches, touchPoints: navigator.maxTouchPoints,
+  });
+  if (next !== interfaceMode) {
+    input.reset();
+    if (next === 'mobile') hudRoot.querySelector('.sandbox-panel').open = false;
+  }
+  interfaceMode = next;
+  portrait = isMobile() && viewportHeight > viewportWidth;
+  if (document.documentElement.dataset.interface !== interfaceMode) document.documentElement.dataset.interface = interfaceMode;
+  mobile.setMode(isMobile(), portrait);
+  currentGraphics = resolveGraphics(options.graphics, interfaceMode);
+  renderer.setGraphics(currentGraphics);
+  if (portrait) previousTime = undefined;
   const { width, height } = canvas.getBoundingClientRect();
+  const dpr = window.devicePixelRatio || 1;
+  const size = `${width}:${height}:${dpr}:${interfaceMode}:${currentGraphics.renderScale}`;
+  if (lastSize === size) return;
+  lastSize = size;
   camera.resize(width, height);
-  renderer.resize(width, height, window.devicePixelRatio);
-  minimap.resize(window.devicePixelRatio);
+  renderer.resize(width, height, dpr);
+  minimap.resize(isMobile() ? renderPixelRatio(currentGraphics.renderScale, dpr) : dpr, isMobile());
 }
 
-window.addEventListener('resize', resize);
-resize();
+window.addEventListener('resize', () => updateLayout());
+window.addEventListener('orientationchange', () => updateLayout());
+coarsePointer.addEventListener('change', () => updateLayout());
+applySettings(settings.getSettings());
+settings.subscribe(applySettings);
 camera.centerOn(engine.state.hero.x, engine.state.hero.y);
 
 let fps = 0;
 let lastPanelDraw = -Infinity;
+let lastMinimapDraw = -Infinity;
+let nextMobileFrame;
+const MOBILE_FRAME_INTERVAL = 1000 / 60;
 
 function frame(now) {
+  if (isMobile() && currentGraphics.preset === 'low') {
+    if (nextMobileFrame !== undefined && now + .5 < nextMobileFrame) {
+      requestAnimationFrame(frame);
+      return;
+    }
+    if (nextMobileFrame === undefined || now - nextMobileFrame >= MOBILE_FRAME_INTERVAL) nextMobileFrame = now;
+    nextMobileFrame += MOBILE_FRAME_INTERVAL;
+  } else nextMobileFrame = undefined;
   const elapsed = previousTime === undefined ? 0 : (now - previousTime) / 1000;
   previousTime = now;
   const dt = Math.min(elapsed, 0.05);
@@ -140,31 +186,43 @@ function frame(now) {
     fps = fps === 0 ? currentFps : fps + (currentFps - fps) * 0.1;
   }
 
-  if (!engine.paused && !engine.state.matchResult) {
+  if (isMobile()) mobile.frame(dt, now);
+  if (!engine.paused && !engine.state.matchResult && (!portrait || activeEngine !== localEngine)) {
     engine.update(dt);
-    input.updateCamera(dt);
+    if (!isMobile()) input.updateCamera(dt);
     camera.tick(dt);
   }
   input.updateRightRepeat();
   sound.playEvents(engine.consumeSoundEvents());
   const options = settings.getSettings();
-  const pointer = input.pointer;
+  if (portrait) {
+    requestAnimationFrame(frame);
+    return;
+  }
+  const pointer = isMobile() ? mobile.pointer : input.pointer;
   const mouse = pointer && camera.screenToWorld(pointer.x, pointer.y);
-  renderer.draw(engine.state, camera, mouse, input.hoveredTargetId,
-    options, input.selectionPulse, input.wardPlacementMode, input.blinkMode, input.tpMode, {
+  const itemAim = isMobile() ? mobile.itemAim : input.itemAim;
+  const mode = itemAim?.mode;
+  renderer.draw(engine.state, camera, mouse, isMobile() ? mobile.targetId : input.hoveredTargetId,
+    options, input.selectionPulse, mode === 'wardPlacement', mode === 'blinkPlacement', mode === 'tp', {
       active: !engine.paused && !engine.state.matchResult,
-      hover: input.aiming || engine.state.hero.casting || engine.state.hero.tpChannel ? null : hud.rangeHover,
-      treeAim: input.treeAim,
-      itemAim: input.itemAim,
+      hover: isMobile() ? mobile.rangeHover
+        : input.aiming || engine.state.hero.casting || engine.state.hero.tpChannel ? null : hud.rangeHover,
+      treeAim: isMobile() ? itemAim : input.treeAim,
+      itemAim,
       pointer,
-      treeTarget: mouse && input.getTreeTarget(mouse.x, mouse.y),
+      treeTarget: mouse && (isMobile() ? mobile.treeTarget(mouse) : input.getTreeTarget(mouse.x, mouse.y)),
       inspectedUnit: hud.inspectedUnit,
       alt: hud.altPressed,
     });
   // Keep the 3D view on every frame and refresh the HUD at the local or network UI rate.
-  const panelInterval = 1000 / (activeEngine === localEngine ? 60 : 30);
-  if (now - lastPanelDraw >= panelInterval || elapsed === 0) {
+  const panelInterval = 1000 / (isMobile() || activeEngine !== localEngine ? 30 : 60);
+  const minimapInterval = isMobile() && currentGraphics.preset === 'low' ? 1000 / 18 : panelInterval;
+  if (now - lastMinimapDraw >= minimapInterval || elapsed === 0) {
     minimap.draw(engine.state);
+    lastMinimapDraw = now;
+  }
+  if (now - lastPanelDraw >= panelInterval || elapsed === 0) {
     hud.draw(engine.state.hero);
     lastPanelDraw = now;
   }

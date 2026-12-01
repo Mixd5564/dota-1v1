@@ -17,6 +17,8 @@ const schemas = {
   issueAttackCommand: [id, choice(true, false)],
   issueRuneCommand: [id],
   issueFaceCommand: [coord, coord],
+  issueMobileAttack: [choice('attack', 'lastHit', 'deny')],
+  issueJoystick: [v => Number.isFinite(v) && Math.abs(v) <= 1, v => Number.isFinite(v) && Math.abs(v) <= 1],
   issueStopCommand: [],
   issueHoldCommand: [],
   castAbility: [choice('Q', 'W', 'E', 'D', 'R')],
@@ -59,6 +61,8 @@ export function applyCommand(engine, side, name, args) {
     case 'moveItem':
     case 'useItem':
     case 'issueFaceCommand':
+    case 'issueMobileAttack':
+    case 'issueJoystick':
     case 'learnTalent':
     case 'learnNextTalent':
       return engine[name](hero, ...args);
