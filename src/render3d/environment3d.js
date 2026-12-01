@@ -1,9 +1,10 @@
 import * as T from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { WORLD } from '../engine/config.js';
+import { worldToLane } from '../engine/map.js';
 import { canPlantTree, PLANTED_RADIUS } from '../engine/trees.js';
 import { isPointVisible } from '../engine/vision.js';
-import { createEnvironmentLayout } from './environmentLayout.js';
+import { createEnvironmentLayout, createSceneryLayout } from './environmentLayout.js';
 import { terrainHeight } from './coords.js';
 import { makeSurfaceTextures } from './terrainTextures.js';
 
@@ -52,24 +53,37 @@ function rock(team) {
   ]);
 }
 
-function tree(kind) {
+function tree(kind, detailed = false) {
+  const roots = detailed
+    ? [timber([0, .04, 0], [.45, .012, .29], .1, 0x59483c),
+      timber([-.01, .05, 0], [-.43, .013, .37], .09, 0x675341)] : [];
   if (kind === 'pine') return solid([
+    ...roots,
     timber([0, 0, 0], [0, .9, 0], .18, 0x77523a),
     cone(.96, .44, .36, 0x245243), cone(.82, .46, .51, 0x347154),
     cone(.65, .49, .66, 0x508651), cone(.42, .38, .84, 0x88aa63),
+    ...(detailed ? [cone(.29, .33, .95, 0x8db16b),
+      timber([0, .36, 0], [-.76, .28, -.16], .056, 0x527953)] : []),
   ]);
   if (kind === 'grove') return solid([
+    ...roots,
     timber([0, 0, 0], [.1, .83, 0], .18, 0x6d5038),
     boulder(0, .75, 0, .76, .28, .68, 0x8eae56),
     boulder(.5, .62, -.05, .42, .25, .56, 0x4b8a51),
     boulder(-.46, .62, .18, .44, .24, .5, 0x326b47),
     boulder(.18, .92, .19, .45, .19, .41, 0x9dbb72),
     boulder(-.14, .58, -.47, .52, .23, .41, 0x608952),
+    ...(detailed ? [boulder(.47, .81, .02, .44, .17, .32, 0x85a555),
+      boulder(-.35, .78, -.32, .39, .2, .4, 0x769454),
+      timber([0, .35, 0], [.53, .59, -.35], .09, 0x826455)] : []),
   ]);
   if (kind === 'charredPine') return solid([
+    ...roots,
     timber([0, 0, 0], [.05, .96, 0], .2, 0x4c3b38),
     cone(.78, .36, .42, 0x302d37), cone(.61, .38, .59, 0x494150), cone(.34, .34, .8, 0x716073),
     timber([0, .45, 0], [.65, .64, -.32], .076, 0x775d5d),
+    ...(detailed ? [timber([.04, .27, 0], [-.63, .49, .36], .085, 0x614650),
+      timber([-.34, .4, .22], [-.54, .62, .45], .045, 0x82636a)] : []),
   ]);
   if (kind === 'planted') return solid([
     timber([0, 0, 0], [.08, .9, 0], .18, 0x837047),
@@ -78,6 +92,7 @@ function tree(kind) {
     boulder(.02, .87, .04, .52, .23, .53, 0x65ce72),
   ]);
   return solid([
+    ...roots,
     timber([0, 0, 0], [.13, .97, 0], .19, 0x51434d),
     timber([.02, .28, 0], [-.71, .73, -.25], .11, 0x53424d),
     timber([.13, .56, 0], [.72, .89, .2], .1, 0x66505d),
@@ -85,6 +100,8 @@ function tree(kind) {
     timber([.12, .43, .01], [.5, .64, -.65], .095, 0x584853),
     timber([.43, .66, .13], [.59, .93, .26], .054, 0x805b64),
     timber([-.34, .59, -.2], [-.62, .63, -.46], .045, 0x624950),
+    ...(detailed ? [timber([.13, .86, 0], [-.19, 1.15, -.17], .045, 0x82606f),
+      timber([.38, .59, -.45], [.63, .78, -.7], .04, 0x916770)] : []),
   ]);
 }
 
@@ -127,7 +144,81 @@ function decorationGeometry(kind, team) {
   }
 }
 
-function material(visibility, clock, glowing = false, bark = null) {
+function sceneryGeometry(kind, team) {
+  const dark = team === 'dire';
+  const stone = dark ? 0x68606e : 0x9ca186;
+  const bright = dark ? 0xff743b : 0xffd18a;
+  const column = (top, bottom, height, y, color, sides = 8) =>
+    painted(new T.CylinderGeometry(top, bottom, height, sides).translate(0, y, 0), color);
+  const ring = (radius, thickness, y, color) =>
+    painted(new T.TorusGeometry(radius, thickness, 4, 24).rotateX(-Math.PI / 2).translate(0, y, 0), color);
+  switch (kind) {
+    case 'shore':
+      return solid([boulder(.15, .12, 0, .72, .44, .68, stone), boulder(-.52, .1, -.2, .28, .23, .52, 0x536457)]);
+    case 'ruin':
+      return solid([column(.8, .97, .15, .075, stone), column(.47, .56, .64, .45, stone, 6),
+        column(.54, .61, .095, .72, 0xc3b194), boulder(.49, .19, -.22, .45, .19, .48, 0x667c49),
+        boulder(-.12, .91, .03, .5, .15, .38, 0xa39c81), ring(.53, .032, .37, 0xbfb397)]);
+    case 'banner': {
+      const cloth = dark ? 0x561f38 : 0x435f46;
+      const emblem = dark ? 0xe4774c : 0xead194;
+      return solid([column(.26, .48, .1, .05, stone),
+        timber([-.6, 0, 0], [-.6, 1.04, .02], .064, stone),
+        timber([-.70, .91, 0], [.77, .91, 0], .044, stone),
+        painted(new T.BoxGeometry(1.11, .46, .06).translate(.01, .66, 0), cloth),
+        painted(new T.BoxGeometry(.78, .21, .055).rotateZ(.27).translate(.1, .44, .006), cloth),
+        painted(new T.BoxGeometry(.26, .13, .072).rotateZ(.45).translate(.05, .69, 0), emblem),
+        painted(new T.BoxGeometry(.1, .25, .075).rotateZ(-.35).translate(.05, .68, 0), emblem)]);
+    }
+    case 'obsidian':
+      return solid([boulder(0, .11, 0, .82, .22, .75, 0x4b444f),
+        painted(new T.ConeGeometry(.42, .94, 5).rotateZ(.39).translate(-.14, .49, 0), 0x423e57),
+        painted(new T.ConeGeometry(.32, .78, 4).rotateZ(-.44).translate(.41, .40, .12), 0x756077),
+        painted(new T.ConeGeometry(.09, .54, 4).rotateZ(-.44).translate(.45, .43, .32), bright)]);
+    case 'runeSlab':
+      return solid([boulder(0, .3, 0, .92, .48, .75, 0x59505d),
+        timber([-.42, .73, -.29], [.24, .81, .03], .058, bright),
+        timber([.21, .8, .02], [-.1, .77, .4], .065, 0xd94e36)]);
+    case 'roots':
+      return solid([timber([-.88, .04, 0], [-.17, .48, .22], .22, 0x5c4448),
+        timber([-.22, .47, .24], [.65, .03, -.34], .18, 0x6a4f54),
+        timber([-.22, .39, .17], [.5, .03, .71], .16, 0x493940)]);
+    case 'fern': case 'flowers': {
+      const leaves = [];
+      for (let leaf = 0; leaf < 7; leaf++) {
+        const x = Math.cos(leaf * .9) * .81, z = Math.sin(leaf * .9) * .75;
+        const y = .4 + Math.sin(leaf * 2.4) * .24;
+        leaves.push(timber([0, 0, 0], [x, y, z], .08, 0x677c3d));
+        leaves.push(boulder(x * .74, y, z * .72, .24, .16, .19,
+          kind === 'flowers' ? (leaf % 2 ? 0xe6bc73 : 0xd6c6bf) : (leaf % 2 ? 0x809e51 : 0x527b46)));
+      }
+      return solid(leaves);
+    }
+    case 'campfire':
+      return solid(Array.from({ length: 8 }, (_, i) =>
+        boulder(.68 * Math.cos(i * .785), .13, .68 * Math.sin(i * .785), .24, .23, .21, stone))
+        .concat([timber([-.5, .05, -.4], [.47, .23, .2], .16, 0x5f3b30),
+          timber([.28, .06, -.46], [-.33, .24, .5], .17, 0x6f4a35)]));
+    case 'flame':
+      return solid([painted(new T.OctahedronGeometry(1).scale(.32, .44, .34).translate(0, .48, 0), 0xff9a4f),
+        painted(new T.OctahedronGeometry(1).scale(.18, .4, .17).translate(.12, .62, -.08), 0xffdc7b)]);
+    case 'ritual':
+      return solid([column(.91, 1, .13, .08, stone, 9), ring(.7, .049, .18, bright),
+        ring(.56, .021, .19, 0xb34240), column(.28, .42, .38, .34, 0x5b4555, 5)]);
+    case 'bone':
+      return solid([timber([-.63, .07, 0], [.5, .21, .26], .14, 0xb19d83),
+        boulder(-.57, .15, 0, .2, .18, .23, 0xc7b394), boulder(.53, .2, .28, .19, .17, .22, 0xc7b394)]);
+    case 'runePlinth':
+      return solid([column(.76, 1, .4, .09, stone), column(.66, .76, .26, .37, stone),
+        ring(.64, .039, .52, dark ? 0x85a8ff : 0x90fff0), ring(.46, .028, .52, dark ? 0xb094ff : 0xc2ffe8)]);
+    case 'motes':
+      return solid(Array.from({ length: 7 }, (_, i) => boulder(Math.sin(i * 5.53) * .82, (i + 1) / 8,
+        Math.cos(i * 3.17) * .79, .023, .023, .023, dark ? 0xef8055 : 0xe7ee7d)));
+    default: return decorationGeometry(kind, team);
+  }
+}
+
+function material(visibility, clock, glowing = false, bark = null, motes = false) {
   const mat = new T.MeshStandardMaterial({
     vertexColors: true, flatShading: true, roughness: .9, map: bark,
     emissive: glowing ? 0xff6c22 : 0,
@@ -136,8 +227,9 @@ function material(visibility, clock, glowing = false, bark = null) {
   mat.onBeforeCompile = (shader) => {
     shader.uniforms.propMask = { value: visibility };
     shader.uniforms.propTime = clock;
-    shader.vertexShader = 'varying vec2 propUv;\n' + shader.vertexShader.replace('#include <begin_vertex>', `
+    shader.vertexShader = 'uniform float propTime; varying vec2 propUv;\n' + shader.vertexShader.replace('#include <begin_vertex>', `
       #include <begin_vertex>
+      ${motes ? 'transformed.y += sin(propTime*1.6 + position.y*35.)*.14; transformed.x += cos(propTime*.9 + position.x*5.)*.18;' : ''}
       vec4 prop = modelMatrix * instanceMatrix * vec4(position, 1.);
       propUv = vec2(prop.x / ${WORLD.width}., 1. - prop.z / ${WORLD.height}.);
     `);
@@ -149,19 +241,23 @@ function material(visibility, clock, glowing = false, bark = null) {
         gl_FragColor.rgb = mix(gl_FragColor.rgb, gl_FragColor.rgb * vec3(.08,.13,.23) + vec3(.008,.013,.025), shade);
       `);
   };
-  mat.customProgramCacheKey = () => glowing ? 'environment-glow' : 'environment';
+  mat.customProgramCacheKey = () => motes ? 'environment-motes' : glowing ? 'environment-glow' : 'environment';
   return mat;
 }
 
 export function createEnvironment(scene, visibility) {
   const layout = createEnvironmentLayout();
-  const primary = new T.Group(), secondary = new T.Group();
+  const scenery = createSceneryLayout();
+  const primary = new T.Group(), secondary = new T.Group(), landmarks = new T.Group(), accents = new T.Group();
   primary.name = 'Primary scenery';
   secondary.name = 'Secondary scenery';
-  scene.add(primary, secondary);
+  landmarks.name = 'Scenery details';
+  accents.name = 'High scenery details';
+  scene.add(primary, secondary, landmarks, accents);
   const pose = new T.Object3D(), clock = { value: 0 };
   const stone = material(visibility, clock);
   const glow = material(visibility, clock, true);
+  const drifting = material(visibility, clock, true, null, true);
   const bark = visibility.image?.ownerDocument ? makeSurfaceTextures(visibility.image.ownerDocument, 'bark').map : null;
   const forestSurface = material(visibility, clock, false, bark);
 
@@ -170,7 +266,7 @@ export function createEnvironment(scene, visibility) {
     mesh.name = entries[0].kind;
     if (dynamic) mesh.instanceMatrix.setUsage(T.DynamicDrawUsage);
     entries.forEach((entry, index) => {
-      pose.position.set(entry.x, terrainHeight(entry.x, entry.y), entry.y);
+      pose.position.set(entry.x, entry.elevation ?? terrainHeight(entry.x, entry.y), entry.y);
       pose.rotation.y = entry.angle;
       pose.scale.set(entry.radius, entry.height, entry.radius);
       pose.updateMatrix();
@@ -202,7 +298,22 @@ export function createEnvironment(scene, visibility) {
     }
   }
 
+  const families = new Map();
+  for (const entry of scenery) {
+    const key = [entry.team, entry.kind, entry.detail].join('/');
+    if (!families.has(key)) families.set(key, []);
+    families.get(key).push(entry);
+  }
+  for (const entries of families.values()) {
+    const { kind, team, detail } = entries[0];
+    const group = detail === 'high' ? accents : landmarks;
+    const mat = kind === 'motes' ? drifting : ['runeSlab', 'runePlinth', 'ritual'].includes(kind) ? glow : stone;
+    batch(group, entries, sceneryGeometry(kind, team), mat, false);
+    if (kind === 'campfire') batch(group, entries, sceneryGeometry('flame', team), glow, false);
+  }
+
   const forest = new Map(), planted = [];
+  const treeBatches = [], treeGeometries = new Map();
   const stump = solid([
     painted(new T.CylinderGeometry(.28, .42, .24, 7).translate(0, .12, 0), 0x574038),
     painted(new T.CylinderGeometry(.25, .25, .02, 7).translate(0, .245, 0), 0xcf9d68),
@@ -237,8 +348,8 @@ export function createEnvironment(scene, visibility) {
   highlight.name = 'Tango target';
   highlight.visible = false;
   scene.add(highlight);
-  const neutralTint = new T.Color(1, 1, 1), highlightTint = new T.Color(1.13, 1.55, 1.12);
-  let registry, highlighted, revision;
+  const highlightTint = new T.Color(1.13, 1.55, 1.12);
+  let registry, highlighted, revision, fullDetail = false;
 
   function writeTree(mesh, index, entry, shown) {
     pose.position.set(entry.x, terrainHeight(entry.x, entry.y), entry.y);
@@ -253,19 +364,27 @@ export function createEnvironment(scene, visibility) {
     const variants = new Map();
     for (const tree of trees) {
       if (tree.isPlanted) continue;
-      if (!variants.has(tree.variant)) variants.set(tree.variant, []);
-      variants.get(tree.variant).push({
+      const { along, across } = worldToLane(tree.x, tree.y);
+      const sector = [tree.variant, Math.floor(along / 770), Math.sign(across)].join('/');
+      if (!variants.has(sector)) variants.set(sector, []);
+      const variation = .5 + .5 * Math.sin(tree.x * .27 + tree.y * .48);
+      variants.get(sector).push({
         ...tree, kind: tree.variant, source: tree, radius: tree.radius * 2.15,
-        height: tree.radius * (tree.variant === 'grove' ? 3.25 : 3.65),
+        height: tree.radius * (tree.variant === 'grove' ? 3.2 : 3.5) * (.84 + .33 * variation),
         angle: (tree.x + tree.y * 1.63) % (2 * Math.PI),
+        tint: new T.Color(.85 + .15 * variation, .90 + .16 * variation, .89 + .12 * variation),
       });
     }
-    for (const [kind, entries] of variants) {
-      const crown = batch(primary, entries, tree(kind), forestSurface, true, true);
+    for (const entries of variants.values()) {
+      const { kind } = entries[0];
+      if (!treeGeometries.has(kind)) treeGeometries.set(kind, [tree(kind), tree(kind, true)]);
+      const geometries = treeGeometries.get(kind);
+      const crown = batch(primary, entries, geometries[Number(fullDetail)], forestSurface, true, true);
+      treeBatches.push({ crown, geometries });
       const stumps = batch(primary, entries, stump, forestSurface, true, true);
       stumps.name = kind + ' stumps';
       entries.forEach((entry, index) => {
-        crown.setColorAt(index, neutralTint);
+        crown.setColorAt(index, entry.tint);
         writeTree(stumps, index, entry, false);
         forest.set(entry.id, { crown, stumps, index, entry, alive: true });
       });
@@ -292,10 +411,10 @@ export function createEnvironment(scene, visibility) {
       writeTree(stumps, index, entry, !record.alive);
     }
     if (target?.id !== highlighted) {
-      for (const [id, tint] of [[highlighted, neutralTint], [target?.id, highlightTint]]) {
+      for (const [id, tint] of [[highlighted, null], [target?.id, highlightTint]]) {
         const record = forest.get(id);
         if (!record) continue;
-        record.crown.setColorAt(record.index, tint);
+        record.crown.setColorAt(record.index, tint ?? record.entry.tint);
         record.crown.instanceColor.needsUpdate = true;
       }
       highlighted = target?.id;
@@ -308,11 +427,22 @@ export function createEnvironment(scene, visibility) {
   }
 
   return {
-    anchors: layout.secondary.filter(({ kind }) => kind === 'brazier' || kind === 'lantern'),
-    setDetail(full) { secondary.visible = full; },
+    anchors: [...layout.secondary, ...scenery].filter(({ kind }) =>
+      ['brazier', 'lantern', 'campfire', 'ritual', 'obsidian'].includes(kind)),
+    setDetail(full, high = full) {
+      secondary.visible = landmarks.visible = full;
+      accents.visible = high;
+      if (fullDetail === high) return;
+      fullDetail = high;
+      for (const { crown, geometries } of treeBatches) {
+        crown.geometry = geometries[Number(high)];
+        crown.computeBoundingSphere();
+      }
+    },
     update(state, { target, plant } = {}) {
       clock.value = state.matchTime;
       glow.emissiveIntensity = .36 + (state.dayNight?.nightFactor ?? 0) * .56;
+      drifting.emissiveIntensity = glow.emissiveIntensity;
       updateForest(state, target);
       let count = 0;
       for (const tree of state.trees) {

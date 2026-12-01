@@ -72,7 +72,7 @@ export function chooseCreepTarget(state, creep) {
   const forced = state.entities[creep.aggroTargetId];
   if (state.matchTime < creep.aggroUntil - 1e-8 && isEnemy(creep, forced)) return forced;
   creep.aggroTargetId = null;
-  return nearestEnemyIn(state.units, creep, DETECTION_RANGE, (unit) => unit.type !== 'courier'
+  return nearestEnemyIn(state.units, creep, DETECTION_RANGE, (unit) => unit.type !== 'courier' && unit.type !== 'neutral'
     && !isStructureInvulnerable(state, unit)
     && (getElevation(unit.x, unit.y) !== 2 || hasLineOfSight(creep, unit, state)));
 }

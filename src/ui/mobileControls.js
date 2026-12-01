@@ -351,7 +351,7 @@ export function createMobileControls(root, surface, engine, camera, hud) {
       const tree = targetedTree(point, state);
       if (tree) engine[item.id === 'tango' ? 'issueTangoCommand' : 'issueQuellingCommand'](slot, tree.id, hero.id);
     } else if (mode === 'cycloneTarget') {
-      const valid = (unit) => unit.type === 'hero' && unit.team !== hero.team && unit.alive
+      const valid = (unit) => (unit.type === 'hero' || unit.type === 'neutral') && unit.team !== hero.team && unit.alive
         && !unit.modifiers.cyclone && isEntityVisible(state, hero.team, unit);
       const target = camera.pick(x, y, valid) ?? state.units.find((unit) =>
         valid(unit) && Math.hypot(unit.x - point.x, unit.y - point.y) <= unit.radius + 22);
@@ -400,7 +400,7 @@ export function createMobileControls(root, surface, engine, camera, hud) {
       if (aim?.mode !== 'cycloneTarget' || !aim.pointer) return null;
       const { state } = engine;
       return camera.pick(aim.pointer.x, aim.pointer.y,
-        (unit) => unit.type === 'hero' && unit.team !== state.hero.team && unit.alive
+        (unit) => (unit.type === 'hero' || unit.type === 'neutral') && unit.team !== state.hero.team && unit.alive
           && !unit.modifiers.cyclone && isEntityVisible(state, state.hero.team, unit))?.id ?? null;
     },
     get rangeHover() {

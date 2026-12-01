@@ -10,18 +10,27 @@ export function getAttribute(unit, key) {
   return { base, bonus, total: base + bonus };
 }
 
-export function getAttackSpeed(unit, includeFeast = true) {
-  if (unit.type === 'hero') return Math.max(20, BASE_ATTACK_SPEED + getAttribute(unit, 'agi').total + (unit.attackSpeedBonus ?? 0)
-    + (includeFeast && unit.modifiers?.feast ? getFeastAttackSpeed(unit) : 0));
-  return Number.isFinite(unit.attackCooldown) ? BASE_ATTACK_SPEED : null;
+export function getAttackSpeed(unit, includeFeast = true, includeFrost = true) {
+  if (!Number.isFinite(unit.attackCooldown) && unit.type !== 'hero') return null;
+  const speed = unit.type === 'hero' ? BASE_ATTACK_SPEED + getAttribute(unit, 'agi').total + (unit.attackSpeedBonus ?? 0)
+    + (includeFeast && unit.modifiers?.feast ? getFeastAttackSpeed(unit) : 0) : BASE_ATTACK_SPEED;
+  return Math.max(20, speed - (includeFrost && unit.modifiers?.neutralFrost ? 25 : 0));
 }
 
 export function syncAttackCooldown(hero) {
-  hero.attackCooldown = hero.baseAttackTime * BASE_ATTACK_SPEED / getAttackSpeed(hero);
+  hero.attackCooldown = hero.baseAttackTime * BASE_ATTACK_SPEED / getAttackSpeed(hero, true, false);
+}
+
+export function getFrostAttackTimeFactor(unit) {
+  if (!unit.modifiers?.neutralFrost) return 1;
+  const speed = getAttackSpeed(unit);
+  return speed ? getAttackSpeed(unit, true, false) / speed : 1;
 }
 
 export function getAttackPoint(unit) {
-  return unit.modifiers?.feast ? unit.attackPoint * getAttackSpeed(unit, false) / getAttackSpeed(unit) : unit.attackPoint;
+  return unit.modifiers?.feast
+    ? unit.attackPoint * getAttackSpeed(unit, false, false) / getAttackSpeed(unit)
+    : unit.attackPoint * getFrostAttackTimeFactor(unit);
 }
 export function getMagicResistanceBreakdown(unit) {
   const hero = unit.type === 'hero';

@@ -1,6 +1,7 @@
 import { isEntityVisible, isPointVisible } from '../src/engine/vision.js';
 import { getArmorReduction } from '../src/engine/modifiers.js';
 import { getMatchStats } from '../src/engine/matchStats.js';
+import { observeNeutralCamps } from '../src/engine/neutrals.js';
 import { hasBackdoor, isStructure, isStructureInvulnerable } from '../src/engine/structures.js';
 
 function observedTrees(state, point, known) {
@@ -21,7 +22,7 @@ function observedTrees(state, point, known) {
   return result;
 }
 
-export function fogFilter(state, side, knownTrees = new Map()) {
+export function fogFilter(state, side, knownTrees = new Map(), knownCamps = new Set()) {
   const visible = (u) => isEntityVisible(state, side, u);
   const point = (p) => isPointVisible(state, side, p.x, p.y);
   const hero = state.entities[side + 'Hero'];
@@ -49,6 +50,11 @@ export function fogFilter(state, side, knownTrees = new Map()) {
       runeTargetId,
       treeOrder,
       joystick,
+      home,
+      outsideSince,
+      returning,
+      healReadyAt,
+      lightningReadyAt,
       ...view
     } = unit;
     view.attackTargetId = knownId(view.attackTargetId);
@@ -121,10 +127,12 @@ export function fogFilter(state, side, knownTrees = new Map()) {
     nextWaveAt: state.nextWaveAt,
     runes: state.runes.map((r) => (visible(r) ? r : null)),
     wards,
+    neutralCampMarkers: observeNeutralCamps(state, side, knownCamps),
     trees: observedTrees(state, point, knownTrees),
     projectiles: state.projectiles.filter(point).map(({ id, x, y, angle, kind, team, attackerId, flightDistance, remainingDistance }) =>
       ({ id, x, y, angle, kind, team, attackerId: knownId(attackerId), flightDistance, remainingDistance })),
-    itemEffects: state.itemEffects.filter((effect) => effect.id === 'ancient_collapse' || point(effect))
+    itemEffects: state.itemEffects.filter((effect) => effect.id === 'ancient_collapse' || (point(effect)
+      && (effect.endX === undefined || isPointVisible(state, side, effect.endX, effect.endY))))
       .map((effect) => effect.unitId && !knownId(effect.unitId) ? { ...effect, unitId: null } : effect),
     razeBursts: state.razeBursts.filter(point),
     soulWaves: state.soulWaves

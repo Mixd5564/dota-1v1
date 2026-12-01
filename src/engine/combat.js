@@ -2,13 +2,14 @@ import {
   COMBAT_TEXT_DURATION, FOUNTAIN_REJUVENATION, HERO_KILL_GOLD, HERO_RESPAWN_TIME, HIGH_GROUND_MISS_CHANCE, isItemEnabled, NECROMASTERY, SANDBOX_RESPAWN_TIME,
 } from './config.js';
 import { gainSouls, soulDamage, updateAbilities } from './abilities.js';
-import { getAttackPoint, magicDamage, syncAttackCooldown } from './attributes.js';
+import { getAttackPoint, getFrostAttackTimeFactor, magicDamage, syncAttackCooldown } from './attributes.js';
 import { chooseCreepTarget } from './creeps.js';
 import { COURIER_BOUNTY, COURIER_RESPAWN_TIME } from './courier.js';
 import { checkMatchResult } from './gameState.js';
 import { addItemEffect, blockMagicDamage, delayBlinkOnDamage, ITEMS, updateItems } from './items.js';
 import { awardGold, recordDamage, recordMatchEvent } from './matchStats.js';
 import { getElevation } from './map.js';
+import { aggroNeutralCamp, updateNeutral, updateNeutralAuras } from './neutrals.js';
 import { advanceDirectionalMove, clearPath, distanceBetween, followPath, moveUnit, resolveAlliedHeroCollision, setPath, turnToward } from './movement.js';
 import { getAttackDamage, getMoveSpeed, interruptRegeneration, physicalDamage, tickModifiers, toWorldSpeed, updateHeroRegeneration } from './modifiers.js';
 import { addCombatText, rewardCreepDeath } from './progression.js';
@@ -42,8 +43,9 @@ function aimAndAttack(state, unit, target, dt, random) {
 
   unit.windupRemaining = null;
   // The caller subtracts this step once after acting.
-  unit.cooldownRemaining = unit.attackCooldown + dt;
+  unit.cooldownRemaining = unit.attackCooldown * getFrostAttackTimeFactor(unit) + dt;
   const damage = attackDamageAgainst(unit, target);
+  aggroNeutralCamp(state, target, unit);
   revealAttacker(state, unit, target);
   if (unit.type === 'hero') queueSound(state, 'attack_launch', unit);
 
@@ -56,6 +58,7 @@ function aimAndAttack(state, unit, target, dt, random) {
   state.projectiles.push({
     id: state.projectileSequence,
     ...(unit.type === 'fountain' && { kind: 'fountain' }),
+    ...(unit.variant === 'ghost' && { kind: 'neutral_frost' }),
     x: unit.x, y: unit.y,
     angle: Math.atan2(target.y - unit.y, target.x - unit.x),
     attackerId: unit.id,
@@ -216,7 +219,7 @@ function kill(state, unit, killer) {
     unit.lastSeenAttackPoint = null;
     unit.revealUntil = null;
     unit.souls -= Math.floor(unit.souls * NECROMASTERY.deathLossFraction);
-    if (killer && killer.team !== unit.team) {
+    if (killer && killer.team !== unit.team && killer.team in state.score) {
       state.score[killer.team]++;
       const type = state.score.radiant + state.score.dire === 1 ? 'first_blood' : 'hero_kill';
       recordMatchEvent(state, type, killer.team, unit.id);
@@ -234,7 +237,7 @@ function kill(state, unit, killer) {
   }
   unit.attackMove = false;
   if (unit === state.hero) state.attackMove = false;
-  if (unit.type === 'creep') rewardCreepDeath(state, unit, killer);
+  if (unit.type === 'creep' || unit.type === 'neutral') rewardCreepDeath(state, unit, killer);
   else checkMatchResult(state);
 }
 
@@ -247,6 +250,7 @@ function updateHealth(state, unit, dt) {
     updateStructureHealth(state, unit, dt);
     return;
   }
+  if (unit.type === 'neutral') return;
   const base = state.map.bases.find(({ faction }) => faction === unit.team);
   if (unit.type !== 'hero') {
     if (unit.alive && unit.hp < unit.maxHp && distanceBetween(unit, base) <= state.map.fountainRadius) {
@@ -274,7 +278,10 @@ function dealDamage(state, attacker, target, damage) {
   }
   recordDamage(state, attacker, target, damage);
   target.hp -= damage;
-  if (damage > 0) target.hitAt = state.matchTime;
+  if (damage > 0) {
+    target.hitAt = state.matchTime;
+    aggroNeutralCamp(state, target, attacker);
+  }
   if (damage > 0 && target.type === 'hero' && attacker
     && (attacker.type === 'creep' || isStructure(attacker)
       || (attacker.type === 'hero' && attacker.team !== target.team))) updateSellTimers(state, target, Infinity);
@@ -299,7 +306,7 @@ function dealAttackDamage(state, attacker, target) {
   dealDamage(state, attacker, target, physicalDamage(state, target, damage));
 }
 
-function impact(state, attackerId, target, attackDamage, isMiss) {
+function impact(state, attackerId, target, attackDamage, isMiss, kind) {
   if (target.modifiers?.cyclone) return;
   const attacker = state.entities[attackerId];
   if (target.type === 'ward') {
@@ -322,7 +329,16 @@ function impact(state, attackerId, target, attackDamage, isMiss) {
     attackDamage += stacks * 3;
     target.modifiers.fountainSwipes = { stacks: stacks + 1, remaining: 5, duration: 5 };
   }
-  dealDamage(state, attacker, target, physicalDamage(state, target, attackDamage));
+  const damage = physicalDamage(state, target, attackDamage);
+  dealDamage(state, attacker, target, damage);
+  if (target.alive && !target.fortified && damage > 0 && kind === 'neutral_frost') {
+    const timeFactor = getFrostAttackTimeFactor(target);
+    target.modifiers.neutralFrost = { remaining: 1.5, duration: 1.5 };
+    const change = getFrostAttackTimeFactor(target) / timeFactor;
+    target.cooldownRemaining *= change;
+    if (target.windupRemaining != null) target.windupRemaining *= change;
+    addItemEffect(state, 'neutral_frost', target, false);
+  }
 }
 
 function advanceProjectile(state, projectile, dt) {
@@ -351,7 +367,7 @@ function advanceProjectile(state, projectile, dt) {
   const distance = Math.hypot(dx, dy);
   const step = projectile.speed * dt;
   if (distance <= step + target.radius) {
-    impact(state, projectile.attackerId, target, projectile.damage, projectile.isMiss);
+    impact(state, projectile.attackerId, target, projectile.damage, projectile.isMiss, projectile.kind);
     return false;
   }
   projectile.angle = Math.atan2(dy, dx);
@@ -391,11 +407,16 @@ export function updateCombat(state, dt, random) {
       tpSlot.cooldown = tpSlot.cooldown > dt + EPSILON ? tpSlot.cooldown - dt : 0;
     }
     tickItemModifiers(state, unit, dt);
-    const feastPoint = unit.modifiers.feast && getAttackPoint(unit);
+    const previousPoint = (unit.modifiers.feast || unit.modifiers.neutralFrost) && getAttackPoint(unit);
+    const frostFactor = getFrostAttackTimeFactor(unit);
+    const hadFeast = Boolean(unit.modifiers.feast);
     tickModifiers(unit, dt);
-    if (feastPoint && !unit.modifiers.feast) {
-      syncAttackCooldown(unit);
-      if (unit.windupRemaining != null) unit.windupRemaining *= unit.attackPoint / feastPoint;
+    const feastExpired = hadFeast && !unit.modifiers.feast;
+    const frostExpired = frostFactor > 1 && !unit.modifiers.neutralFrost;
+    if (feastExpired) syncAttackCooldown(unit);
+    if (frostExpired) unit.cooldownRemaining /= frostFactor;
+    if ((feastExpired || frostExpired) && previousPoint && unit.windupRemaining != null) {
+      unit.windupRemaining *= getAttackPoint(unit) / previousPoint;
     }
     updateHealth(state, unit, dt);
     if (state.matchResult) return;
@@ -409,6 +430,8 @@ export function updateCombat(state, dt, random) {
 
   updateAbilities(state, dt, dealMagicDamage, dealAttackDamage);
   if (state.matchResult) return;
+  updateNeutralAuras(state, dt);
+  const attackNeutralTarget = (match, actor, target, elapsed) => aimAndAttack(match, actor, target, elapsed, random);
   for (const unit of state.units) {
     const wasChanneling = unit.tpChannel;
     if (unit.type === 'hero') advanceTp(state, unit, dt);
@@ -416,6 +439,7 @@ export function updateCombat(state, dt, random) {
     if (unit.type === 'hero' && !unit.casting && !wasChanneling
       && (unit.modifiers.fear || unit.team === 'radiant' || !state.sandbox.botFrozen)) updateHero(state, unit, dt, random);
     if (unit.type === 'creep') updateCreep(state, unit, dt, random);
+    if (unit.type === 'neutral') updateNeutral(state, unit, dt, attackNeutralTarget, dealMagicDamage);
     if (unit.type === 'tower' || unit.type === 'fountain') {
       const target = chooseTowerTarget(state, unit);
       setAttackTarget(unit, target?.id);

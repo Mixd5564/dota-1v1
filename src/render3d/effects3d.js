@@ -106,6 +106,11 @@ export function effects(scene) {
         trail(p, 4, 17, 0xff5969, height);
         continue;
       }
+      if (p.kind === 'neutral_frost') {
+        trail(p, 5, 24, 0x60baff, 32);
+        mark(p, 5, 0xceefff, orb, 32);
+        continue;
+      }
       const tower = state.entities[p.attackerId]?.type === 'tower';
       trail(p, tower ? 7 : 4, tower ? 23 : 13, p.team === 'dire' ? 0xff5947 : 0xffd070, 23);
       mark(p, tower ? 6 : 3, 0xffefd0, orb, 23);
@@ -153,6 +158,36 @@ export function effects(scene) {
         continue;
       }
       const t = 1 - (p.expiresAt - state.matchTime) / ITEM_EFFECT_DURATION;
+      if (p.id === 'neutral_lightning') {
+        const end = { x: p.endX, y: p.endY };
+        if (!visible(end)) continue;
+        const dx = end.x - p.x, dy = end.y - p.y;
+        const length = Math.hypot(dx, dy) || 1;
+        let last = p, height = terrainHeight(p.x, p.y) + 35;
+        for (let segment = 1; segment <= 6; segment++) {
+          const progress = segment / 6;
+          const swing = segment === 6 ? 0 : (segment % 2 ? 1 : -1) * Math.min(length * .096, 27);
+          const point = { x: p.x + dx * progress - dy * swing / length, y: p.y + dy * progress + dx * swing / length };
+          const nextHeight = terrainHeight(point.x, point.y) + 21 + 21 * Math.sin(progress * Math.PI);
+          const midpoint = { x: (last.x + point.x) / 2, y: (last.y + point.y) / 2 };
+          const bolt = fade(mark(midpoint, 3.2, segment % 2 ? 0xb5eaff : 0xa584ff, beam), Math.max(0, 1.15 - t));
+          bolt.position.y = (height + nextHeight) / 2;
+          beamDirection.set(point.x - last.x, nextHeight - height, point.y - last.y);
+          bolt.scale.y = beamDirection.length();
+          bolt.quaternion.setFromUnitVectors(up, beamDirection.normalize());
+          last = point;
+          height = nextHeight;
+        }
+        sparks.spray(end, t, 0xb8a5ff, 12, 32, 46);
+        continue;
+      }
+      if (p.id === 'neutral_heal' || p.id === 'neutral_frost') {
+        const heal = p.id === 'neutral_heal', age = Math.max(0, t);
+        const color = heal ? 0x7aff96 : 0xa3ddff;
+        fade(mark(p, 15 + age * 32, color, ring, 4), 1 - age);
+        sparks.spray(p, age, color, 12, 28, heal ? 57 : 28);
+        continue;
+      }
       if (p.id === 'feast') {
         const owner = state.entities[p.unitId];
         const point = owner?.alive && isEntityVisible(state, state.hero.team, owner) ? owner : p;
@@ -225,6 +260,10 @@ export function effects(scene) {
     }
     for (const u of state.units) {
       if (!u.alive || !isEntityVisible(state, state.hero.team, u)) continue;
+      if (u.modifiers.neutralFrost) fade(mark(u, u.radius + 3, 0x9ddaec, ring, 5), .7);
+      if (u.variant === 'koboldForeman' && u.modifiers.neutralSpeedAura) {
+        fade(mark(u, 24 + Math.sin(state.matchTime * 4) * 2, 0xffcf5a), .81);
+      }
       if (u.modifiers?.cyclone) {
         for (let layer = 0; layer < 9; layer++) {
           const strand = mark(u, 13 + layer * 3.8, layer % 2 ? 0xacebff : 0xe9fbff, arc, 6 + layer * 10);

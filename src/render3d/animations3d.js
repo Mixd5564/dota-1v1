@@ -1,11 +1,11 @@
-import { getAttackPoint } from '../engine/attributes.js';
+import { getAttackPoint, getFrostAttackTimeFactor } from '../engine/attributes.js';
 import { animateActorModel, HERO_MODEL_SCALE } from './actorModels.js';
 
 export function attackPose(unit) {
   const attackPoint = getAttackPoint(unit);
   if (unit.windupRemaining != null && attackPoint > 0)
     return -(1 - Math.max(0, unit.windupRemaining) / attackPoint);
-  const age = unit.attackCooldown - unit.cooldownRemaining;
+  const age = unit.attackCooldown * getFrostAttackTimeFactor(unit) - unit.cooldownRemaining;
   return age >= 0 && age < .13 ? 1 - age / .13 : 0;
 }
 
@@ -22,7 +22,7 @@ export function animateActor(actor, unit, time) {
   const ultimate = cast?.slot === 'R';
   const attack = attackPose(unit);
   const thrust = attack + (ultimate ? 0 : progress);
-  const moving = unit.type === 'hero' || unit.type === 'courier' || unit.type === 'creep';
+  const moving = unit.type === 'hero' || unit.type === 'courier' || unit.type === 'creep' || unit.type === 'neutral';
   const blend = 1 - Math.exp(-dt * 28);
   mesh.rotation.z += ((moving ? -.13 * speed - .32 * thrust : 0) - mesh.rotation.z) * blend;
   mesh.rotation.x += ((moving ? Math.max(-.25, Math.min(.25, Math.sin(turn) * 3)) : 0) - mesh.rotation.x) * blend;

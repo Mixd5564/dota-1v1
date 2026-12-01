@@ -8,6 +8,7 @@ const ACTIONS = {
   sandboxRefresh: 'Сброс КД',
   sandboxToggleWtf: '-WTF',
   sandboxSpawnRune: 'Спавн руны',
+  sandboxSpawnNeutrals: 'Спавн нейтралов',
   sandboxSkipPrematch: 'Пропустить прематч',
   sandboxToggleDayNight: 'День / Ночь',
   sandboxRespawnBot: 'Респавн бота',

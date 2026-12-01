@@ -5,9 +5,10 @@ import { isStructure } from './structures.js';
 const EPSILON = 1e-8;
 
 export function getMoveSpeed(unit) {
-  const { razeStack, requiemSlow, haste, blood_grenade } = unit.modifiers ?? {};
+  const { razeStack, requiemSlow, haste, blood_grenade, neutralSpeedAura, neutralFrost } = unit.modifiers ?? {};
   const speed = haste?.fixedMoveSpeed ?? (unit.moveSpeed * (1 - (razeStack?.slow ?? 0))
-    * (1 - (requiemSlow?.slow ?? 0)) * (1 - (blood_grenade?.slow ?? 0)));
+    * (1 - (requiemSlow?.slow ?? 0)) * (1 - (blood_grenade?.slow ?? 0))
+    * (1 + (neutralSpeedAura?.bonus ?? 0)) * (neutralFrost ? .75 : 1));
   return Math.max(MIN_MOVE_SPEED, Math.min(MAX_MOVE_SPEED, speed));
 }
 
@@ -78,7 +79,12 @@ export function interruptRegeneration(target, attacker, damage) {
 export function getArmorReduction(state, unit) {
   if (!unit.alive || unit.type === 'courier') return 0;
   if (unit.visibleArmorReduction !== undefined) return unit.visibleArmorReduction;
-  const source = state.entities[unit.team === 'radiant' ? 'direHero' : 'radiantHero'];
+  if (unit.team === 'neutral') return Math.max(
+    presenceReduction(unit, state.entities.radiantHero), presenceReduction(unit, state.entities.direHero));
+  return presenceReduction(unit, state.entities[unit.team === 'radiant' ? 'direHero' : 'radiantHero']);
+}
+
+function presenceReduction(unit, source) {
   const structure = isStructure(unit) || unit.isBuilding;
   if (structure && !getTalentBonus(source, 'presenceBuildings')) return 0;
   const rank = source.abilities.presence;

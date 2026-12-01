@@ -1,6 +1,7 @@
 import { WORLD } from '../engine/config.js';
 import { getTpTargets } from '../engine/tp.js';
 import { laneToWorld } from '../engine/map.js';
+import { observeNeutralCamps } from '../engine/neutrals.js';
 import { isEntityVisible, isPointVisible } from '../engine/vision.js';
 import { isStructure, STRUCTURE_LABELS } from '../engine/structures.js';
 
@@ -88,6 +89,8 @@ export function createMinimap(surface, camera, input, fog, blocked, onExplore = 
   let terrainMap;
   let scale;
   let latestState;
+  let campTrees;
+  const knownCamps = new Set();
 
   function resize(pixelRatio, compact = false) {
     surface.width = surface.height = Math.round((compact ? 112 : SIZE) * pixelRatio);
@@ -160,6 +163,25 @@ export function createMinimap(surface, camera, input, fog, blocked, onExplore = 
       context.drawImage(terrain, 0, 0);
       context.setTransform(scale, 0, 0, scale, 0, 0);
       fog.draw(context, state);
+      if (campTrees !== state.trees) {
+        campTrees = state.trees;
+        knownCamps.clear();
+      }
+      const activeCamps = state.serverVisibility ? state.neutralCampMarkers ?? []
+        : observeNeutralCamps(state, state.hero.team, knownCamps);
+      for (const camp of state.map.camps) {
+        if (!activeCamps.includes(camp.id)) continue;
+        context.beginPath();
+        context.moveTo(camp.x, camp.y - 64);
+        context.lineTo(camp.x + 57, camp.y + 43);
+        context.lineTo(camp.x - 57, camp.y + 43);
+        context.closePath();
+        context.strokeStyle = '#211806';
+        context.lineWidth = 19;
+        context.stroke();
+        context.fillStyle = '#f6d46e';
+        context.fill();
+      }
       for (const unit of state.units) {
         if (!unit.alive || !isEntityVisible(state, state.hero.team, unit)) continue;
         if (isStructure(unit)) {

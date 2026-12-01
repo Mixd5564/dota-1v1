@@ -88,7 +88,9 @@ test('planting checks the tree footprint, and invalid coordinates never select a
 test('a tree order routes around a dense copse that blocks direct sliding', () => {
   const game = setup();
   const { state, direHero } = game;
-  const tree = state.trees.find((candidate) => candidate.id === 'tree-230');
+  const grove = laneToWorld(994, 382);
+  const tree = state.trees.find((candidate) => Math.hypot(candidate.x - grove.x, candidate.y - grove.y) < 3);
+  assert.ok(tree);
   Object.assign(direHero, laneToWorld(660, 81));
   game.issueStopCommand(direHero.id);
   assert.ok(game.buyItem(direHero.id, 'tango'));

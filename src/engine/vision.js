@@ -143,12 +143,13 @@ export function isEntityVisible(state, team, entity) {
 
 export function getInspectableUnit(state, id) {
   const unit = id && state.entities[id];
-  return unit?.alive && unit !== state.hero && (isStructure(unit) || Object.hasOwn(UNIT_VISION, unit.type))
+  return unit?.alive && unit !== state.hero && (unit.type === 'neutral' || isStructure(unit) || Object.hasOwn(UNIT_VISION, unit.type))
     && isEntityVisible(state, state.hero.team, unit) ? unit : null;
 }
 
 export function revealAttacker(state, attacker, target) {
   if ((attacker.type !== 'hero' && attacker.type !== 'creep') || attacker.team === target.team
+    || target.team === 'neutral'
     || isEntityVisible(state, target.team, attacker)) return;
   attacker.revealUntil ??= {};
   attacker.revealUntil[target.team] = state.matchTime + REVEAL_DURATION;

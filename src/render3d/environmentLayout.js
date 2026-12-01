@@ -38,7 +38,14 @@ export function createEnvironmentLayout(seed = 2200) {
       ...laneToWorld(along, across), kind, team,
       radius: width * scale, height: tall * scale, angle: random() * Math.PI * 2,
     };
-    if (canPlace(entry)) layout[tier].push(entry);
+    const nearCamp = map.camps.some((camp) => (
+      Math.abs(camp.along - along) < camp.halfAlong + entry.radius + 12
+      && Math.abs(camp.across - across) < camp.halfAcross + entry.radius + 12
+    ) || (
+      Math.abs(camp.along + camp.side * 151 - along) < 33 + entry.radius
+      && across * camp.side > 90 && across * camp.side < 480
+    ));
+    if (!nearCamp && canPlace(entry)) layout[tier].push(entry);
   }
   for (const side of [-1, 1]) {
     const team = side < 0 ? 'radiant' : 'dire';
@@ -70,4 +77,48 @@ export function createEnvironmentLayout(seed = 2200) {
     }
   }
   return layout;
+}
+
+export function createSceneryLayout() {
+  const scenery = [];
+  function set(team, kind, along, across, radius, height, detail, elevation) {
+    scenery.push({ team, kind, ...laneToWorld(along, across), radius, height, detail, elevation,
+      angle: (Math.abs(along * .059 + across * .077) % 1) * Math.PI * 2 });
+  }
+  for (const camp of map.camps) {
+    const { faction: team, side, along, across } = camp;
+    const dark = side > 0;
+    // Keep silhouettes on the outer edge, away from the camp's pull and approach corridors.
+    set(team, dark ? 'ritual' : 'campfire', along - side * 72, across + side * 72, 25, 16, 'medium');
+    for (const [offset, scale] of [[-117, 18], [-72, 11], [-28, 14], [21, 12], [71, 13]]) {
+      set(team, dark ? 'bone' : 'mossRock', along + side * offset, across + side * 96, scale, scale * .73, 'high');
+    }
+    for (const flank of [-1, 1]) {
+      for (const depth of [536, 915, 1340, 1870, 2310, 2550, 2770, 3005]) {
+        const bannerAcross = depth >= 2770 ? 190 : 231;
+        const point = { ...laneToWorld(side * depth, flank * bannerAcross), height: 45, radius: 14 };
+        if (canPlace(point)) set(team, 'banner', side * depth, flank * bannerAcross, 15, 50, 'medium');
+      }
+      for (let depth = 291; depth < 2950; depth += 137) {
+        const border = 288 + 57 * (1 + Math.cos(depth * .67)) + (depth > 2240 ? 0 : 44);
+        const point = { ...laneToWorld(side * depth, flank * border), height: 40, radius: 23 };
+        if (!canPlace(point) || Math.hypot(point.x - camp.x, point.y - camp.y) < 167) continue;
+        set(team, dark ? 'obsidian' : 'ruin', side * depth, flank * border, 19, 29 + depth % 27, 'medium');
+        set(team, dark ? 'runeSlab' : 'fern', side * (depth + 22), flank * (border + 35), 16, dark ? 5 : 20, 'high');
+        set(team, dark ? 'roots' : 'flowers', side * (depth - 32), flank * (border - 23), 21, dark ? 5 : 9, 'high');
+        set(team, 'motes', side * (depth + 12), flank * border, 35, 40, 'high');
+      }
+      for (let span = 116; span < 1480; span += 64) {
+        if (Math.abs(span - 360) < 75) continue;
+        const height = 7 + span % 9;
+        set(team, 'shore', side * (map.riverHalfWidth - 5 - span % 7), flank * span, 12 + span % 8, height, 'medium', -2);
+        set(team, dark ? 'roots' : 'shore', side * (map.riverHalfWidth + 12), flank * (span + 16), 13, height, 'high');
+      }
+    }
+  }
+  for (const [index, rune] of map.runeSpots.entries()) {
+    scenery.push({ ...rune, team: index ? 'dire' : 'radiant', kind: 'runePlinth',
+      radius: 28, height: 12, detail: 'medium', angle: index * Math.PI });
+  }
+  return scenery;
 }

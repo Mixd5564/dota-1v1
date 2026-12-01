@@ -64,7 +64,8 @@ export function rewardCreepDeath(state, creep, killer) {
   }
 
   for (const hero of [state.entities.radiantHero, state.entities.direHero]) {
-    if (hero.alive && hero.team !== creep.team && distanceBetween(hero, creep) <= XP_RANGE) {
+    if (hero.alive && (creep.type === 'neutral' ? hero === killer
+      : hero.team !== creep.team && distanceBetween(hero, creep) <= XP_RANGE)) {
       grantXp(state, hero, creep.xpBounty * (denied ? 0.5 : 1));
     }
   }

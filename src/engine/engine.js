@@ -1,12 +1,13 @@
 import { BLINK_COOLDOWN, isItemEnabled, isWtfMode, LEVEL_THRESHOLDS, MOVE_MARKER_DURATION, PASSIVE_GOLD_PER_SECOND, WORLD } from './config.js';
 import { activateFeast, learnAbility, prepareCast } from './abilities.js';
-import { syncAttackCooldown } from './attributes.js';
+import { getFrostAttackTimeFactor, syncAttackCooldown } from './attributes.js';
 import { createBot } from './bot.js';
 import { checkMatchResult, createGameState } from './gameState.js';
 import { respawnHero, updateCombat } from './combat.js';
 import { commandCourierDeliver, updateCouriers } from './courier.js';
 import { toggleDayNight, updateDayNight } from './dayNight.js';
 import { drawCreepAggro, limitCreepDisplacement, removeDeadCreeps, separateCreeps, updateWaves } from './creeps.js';
+import { aggroNeutralCamp, removeDeadNeutrals, spawnNeutralCamps, updateNeutralSpawns } from './neutrals.js';
 import { activateGlyph, refillGlyph, updateFortification } from './glyph.js';
 import { addItemEffect, buyItem, canBuyItem, castTreeItem, consumeItemCharge, getAvailableItems, getTreeItem, ITEMS, moveItem, sellItem, useItem } from './items.js';
 import { getBlinkDestination, isWardPointWalkable, laneToWorld } from './map.js';
@@ -251,7 +252,8 @@ export function createEngine({ random = Math.random, botEnabled = true, mode, bo
   function issueCycloneCommand(slot, targetId, heroId = state.hero.id) {
     const hero = getHero(heroId);
     const target = state.entities[targetId ?? heroId];
-    if (!hero || useItem(state, hero, slot) !== 'cycloneTarget' || target?.type !== 'hero' || !target.alive
+    if (!hero || useItem(state, hero, slot) !== 'cycloneTarget' || !target?.alive
+      || (target.type !== 'hero' && target.type !== 'neutral')
       || target.modifiers.cyclone) return false;
     const spec = ITEMS.cyclone;
     if (target !== hero && (target.team === hero.team || hero.modifiers.fear || hero.tpChannel
@@ -261,13 +263,15 @@ export function createEngine({ random = Math.random, botEnabled = true, mode, bo
       hero.mana -= spec.manaCost;
       hero.inventory[slot].cooldown = spec.cooldown;
     }
-    const effects = target === hero ? ['razeStack', 'blood_grenade', 'fear', 'requiemSlow'] : ['tango', 'salve', 'bottle'];
+    const effects = target === hero ? ['razeStack', 'blood_grenade', 'fear', 'requiemSlow', 'neutralFrost'] : ['tango', 'salve', 'bottle'];
+    if (target === hero) target.cooldownRemaining /= getFrostAttackTimeFactor(hero);
     for (const id of effects) delete target.modifiers[id];
     if (hero !== target) halt(hero);
     halt(target);
     target.holdPosition = false;
     cancelTpOrder(target);
     target.modifiers.cyclone = { remaining: spec.duration, duration: spec.duration, attackerId: hero.id, self: hero === target };
+    aggroNeutralCamp(state, target, hero);
     return true;
   }
 
@@ -386,6 +390,9 @@ export function createEngine({ random = Math.random, botEnabled = true, mode, bo
     for (const unit of state.units) {
       for (const field of ['hitAt', 'lastDamageAt', 'respawnedAt', 'creepAggroReadyAt', 'grenadeReadyAt']) shift(unit, field);
       shift(unit.treeOrder, 'checkedAt');
+      if (unit.type === 'neutral') {
+        for (const field of ['outsideSince', 'healReadyAt', 'lightningReadyAt']) shift(unit, field);
+      }
       for (const team of Object.keys(unit.revealUntil ?? {})) shift(unit.revealUntil, team);
     }
     for (const team of ['radiant', 'dire']) {
@@ -426,9 +433,12 @@ export function createEngine({ random = Math.random, botEnabled = true, mode, bo
       updateDayNight(state.dayNight, state.matchTime);
       updateFortification(state);
       updateBackdoor(state);
-      while (state.itemEffects[0]?.expiresAt <= state.matchTime + 1e-8) state.itemEffects.shift();
+      for (let effect = state.itemEffects.length - 1; effect >= 0; effect--) {
+        if (state.itemEffects[effect].expiresAt <= state.matchTime + 1e-8) state.itemEffects.splice(effect, 1);
+      }
       updateRunes(state, random);
       updateWards(state);
+      updateNeutralSpawns(state, random);
       updateTrees(state, step);
       const earningTime = Math.min(step, Math.max(0, state.matchTime));
       for (const hero of heroes) updateSellTimers(state, hero, step);
@@ -443,6 +453,7 @@ export function createEngine({ random = Math.random, botEnabled = true, mode, bo
       const creepStarts = state.creeps.map((creep) => ({ creep, x: creep.x, y: creep.y }));
       updateCombat(state, step, random);
       removeDeadCreeps(state);
+      removeDeadNeutrals(state);
       if (!state.matchResult) separateCreeps(state.creeps, step, state.entities);
       for (const { creep, x, y } of creepStarts) {
         if (creep.alive) limitCreepDisplacement(creep, x, y, step);
@@ -503,6 +514,7 @@ export function createEngine({ random = Math.random, botEnabled = true, mode, bo
       return state.sandbox.wtfMode;
     }),
     sandboxSpawnRune: sandboxAction(() => state.matchTime >= 0 && spawnPowerRune(state, random)),
+    sandboxSpawnNeutrals: sandboxAction(() => spawnNeutralCamps(state, random)),
     sandboxJumpTo: (id) => {
       if (state.mode !== 'sandbox' || paused) return false;
       const point = state.map.structures.find((entry) => entry.id === id);

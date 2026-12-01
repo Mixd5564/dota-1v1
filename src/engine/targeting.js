@@ -13,7 +13,7 @@ export function canDeny(hero, target, mobile = false) {
 
 export function isHoverTarget(hero, target) {
   return canDeny(hero, target) || (isEnemy(hero, target)
-    && (target.type === 'hero' || target.type === 'creep' || isStructure(target) || target.type === 'ward'));
+    && (target.type === 'hero' || target.type === 'creep' || target.type === 'neutral' || isStructure(target) || target.type === 'ward'));
 }
 
 export function inRange(unit, target) {

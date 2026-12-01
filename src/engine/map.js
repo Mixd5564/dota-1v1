@@ -58,6 +58,16 @@ const structures = positions.flatMap(([kind, along, across, type]) =>
     return { id: faction + kind, kind, type, faction, ...laneToWorld(side * along, side * across) };
   }));
 
+const camps = [-1, 1].map((side) => {
+  const along = side * 770;
+  const across = side * 375;
+  return {
+    id: side < 0 ? 'radiantSmall' : 'direSmall', side,
+    faction: side < 0 ? 'radiant' : 'dire', along, across,
+    halfAlong: 130, halfAcross: 105, ...laneToWorld(along, across),
+  };
+});
+
 export const map = {
   laneHalfWidth: 100,
   riverHalfWidth,
@@ -70,6 +80,7 @@ export const map = {
   fountainRadius: 105,
   runeSpots: [laneToWorld(0, -360), laneToWorld(0, 360)],
   structures,
+  camps,
   bases: structures.filter(({ type }) => type === 'fountain').map(({ faction, x, y }) => ({ faction, x, y })),
   towers: structures.filter(({ type }) => type === 'tower'),
   creepSpawnDistance: baseHighGround + 150,

@@ -8,6 +8,7 @@ export class MatchSession {
     this.engine = createEngine({ mode: 'multiplayer', skipPrematch: room.skipPrematch, winCondition: room.winCondition });
     this.serverTick = 0;
     this.knownTrees = { radiant: new Map(), dire: new Map() };
+    this.knownCamps = { radiant: new Set(), dire: new Set() };
     this.pauseBy = '';
     this.timer = setInterval(() => this.tick(), 1000 / 30);
   }
@@ -26,7 +27,7 @@ export class MatchSession {
       serverTick: this.serverTick,
       serverTime: Date.now(),
       pauseBy: this.pauseBy,
-      state: fogFilter(this.engine.state, p.side, this.knownTrees[p.side]),
+      state: fogFilter(this.engine.state, p.side, this.knownTrees[p.side], this.knownCamps[p.side]),
     });
   }
   command(p, msg) {

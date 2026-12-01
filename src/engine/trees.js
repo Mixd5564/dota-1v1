@@ -30,31 +30,56 @@ export function createTrees(seed = 2400) {
     return value / 4294967296;
   };
   for (const side of [-1, 1]) {
+    value = seed >>> 0;
     const biome = biomeAt(side);
-    for (const flank of [-1, 1]) {
-      for (let row = 0; row < 5; row++) {
-        const groveEnd = row < 2 ? map.baseApproach - 180 : 1320;
+    const camp = map.camps.find((entry) => entry.side === side);
+    function plantMapTree(along, across, radius) {
+      const crown = radius * 2.15;
+      const point = laneToWorld(along, across);
+      if (point.x < crown || point.x > WORLD.width - crown || point.y < crown || point.y > WORLD.height - crown
+        || landmarks.some(([landmark, clearance]) => distance(point, landmark) < clearance + crown)
+        || trees.some((tree) => distance(tree, point) < (tree.radius + radius) * 1.65)) return;
+      const mix = random();
+      const variant = biome === 'radiant' ? (mix < .5 ? 'pine' : 'grove')
+        : (mix < .5 ? 'ashTree' : 'charredPine');
+      trees.push(createTree(`tree-${trees.length + 1}`, point, radius, biome, variant));
+    }
+
+    for (const flank of [side, -side]) {
+      for (let row = 0; row < 7; row++) {
+        const groveEnd = row < 3 ? map.baseApproach - 110 : map.baseApproach - 250;
         for (let depth = 218 + (row % 2) * 38; depth < groveEnd; depth += 82) {
-          // Break up the rows with passages between the shoreline and the tower groves.
           if ((row < 3 && Math.abs(depth - (flank === side ? 426 : 500)) < 45)
-            || (row > 0 && Math.abs(depth - 966) < 33)) continue;
+            || (row > 0 && Math.abs(depth - 1060) < 44)) continue;
           const along = side * (depth + (random() - .5) * 32);
           const across = flank * (157 + row * 73 + (random() - .5) * 22);
           const radius = 15 + Math.floor(random() * 5);
           const crown = radius * 2.15;
-          const point = laneToWorld(along, across);
-          if (Math.abs(across) - crown <= map.laneHalfWidth
+          const campApproach = flank === side && ((Math.abs(along - camp.along) < 80 && Math.abs(across) < 270)
+            || (Math.abs(along - side * 921) < 67 && Math.abs(across) < 515)
+            || (Math.abs(along - camp.along) < camp.halfAlong + crown
+              && Math.abs(across - camp.across) < camp.halfAcross + crown));
+          if (campApproach || Math.abs(across) - crown <= map.laneHalfWidth
             || Math.abs(along) - crown <= map.riverHalfWidth + 18
-            || (Math.abs(along) < Math.abs(map.radiantStairs.highAlong) + 52 && Math.abs(across) < 205)
-            || point.x < crown || point.x > WORLD.width - crown
-            || point.y < crown || point.y > WORLD.height - crown
-            || landmarks.some(([landmark, clearance]) => distance(point, landmark) < clearance + crown)
-            || trees.some((tree) => distance(tree, point) < (tree.radius + radius) * 1.65)) continue;
-          const variant = biome === 'radiant' ? (random() < .5 ? 'pine' : 'grove')
-            : (random() < .55 ? 'ashTree' : 'charredPine');
-          trees.push(createTree(`tree-${trees.length + 1}`, point, radius, biome, variant));
+            || (Math.abs(along) < 280 && Math.abs(across) > 246)
+            || (Math.abs(along) < Math.abs(map.radiantStairs.highAlong) + 52 && Math.abs(across) < 205)) continue;
+          plantMapTree(along, across, radius);
         }
       }
+      for (let depth = 2350; depth < 2960; depth += 82) {
+        for (let border = 310; border < 680; border += 76) {
+          if (Math.abs(depth - 2615) < 49 && border < 455) continue;
+          plantMapTree(side * (depth + (random() - .5) * 30), flank * (border + (random() - .5) * 22),
+            15 + Math.floor(random() * 5));
+        }
+      }
+    }
+  }
+  for (const camp of map.camps) {
+    for (const offset of [-24, 24]) {
+      const point = laneToWorld(camp.along + offset * camp.side, camp.side * 231);
+      trees.push(createTree(`${camp.id}-tree-${offset}`, point, 18, camp.faction,
+        camp.side < 0 ? 'grove' : 'ashTree'));
     }
   }
   return trees;

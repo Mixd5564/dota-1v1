@@ -34,7 +34,7 @@ export function pickSmartAttackTarget(state, team) {
   let best = null, priority = Infinity, distance = Infinity;
   for (const target of [...state.units, ...state.wards]) {
     if (!isEnemy(hero, target) || !attackable(state, hero, target)) continue;
-    const rank = target.type === 'hero' ? 0 : target.type === 'creep' ? 1 :
+    const rank = target.type === 'hero' ? 0 : (target.type === 'creep' || target.type === 'neutral') ? 1 :
       isStructure(target) ? 2 : target.type === 'ward' ? 3 : Infinity;
     const range = Math.hypot(target.x - hero.x, target.y - hero.y);
     if (range > hero.attackRange + (rank === 0 ? 230 : 190) || rank === Infinity) continue;
@@ -53,8 +53,8 @@ export function pickLastHitTarget(state, team) {
   const blade = hero.inventory.some((item) => item?.id === 'quelling_blade' && isItemEnabled(item));
   const damage = getAttackDamage(hero) + soulDamage(hero) + (blade ? (hero.projectileSpeed ? 4 : 8) : 0);
   let best = null, lethal = false;
-  for (const target of state.creeps) {
-    if (!isEnemy(hero, target) || !attackable(state, hero, target)
+  for (const target of state.units) {
+    if ((target.type !== 'creep' && target.type !== 'neutral') || !isEnemy(hero, target) || !attackable(state, hero, target)
       || Math.hypot(target.x - hero.x, target.y - hero.y) > hero.attackRange + APPROACH) continue;
     const kill = target.hp <= physicalDamage(state, target, damage);
     if (!best || (kill && !lethal) || (kill === lethal && target.hp < best.hp)) {

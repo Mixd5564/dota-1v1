@@ -5,8 +5,6 @@ import { CHANGELOG } from '../src/ui/changelogData.js';
 
 test('the changelog is complete, unique and sorted from the current version to launch', () => {
   assert.ok(CHANGELOG.length > 0);
-  assert.equal(CHANGELOG[0].version, '4.0.0');
-  assert.equal(CHANGELOG[0].type, 'major');
   assert.equal(CHANGELOG[0].version, GAME_VERSION);
   assert.equal(CHANGELOG.at(-1).version, '1.0.0');
   const versions = new Set();

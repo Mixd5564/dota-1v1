@@ -60,6 +60,7 @@ function replica(send) {
       state.entities = Object.fromEntries(state.units.map((u) => [u.id, u]));
       state.hero = state.entities[data.localSide + 'Hero'];
       state.creeps = state.units.filter((u) => u.type === 'creep');
+      state.neutrals = state.units.filter((u) => u.type === 'neutral');
       state.couriers = Object.fromEntries(
         state.units.filter((u) => u.type === 'courier').map((u) => [u.team, u]),
       );

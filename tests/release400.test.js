@@ -3,7 +3,6 @@ import { createHash } from 'node:crypto';
 import { readFileSync, readdirSync } from 'node:fs';
 import test from 'node:test';
 import { applyCommand } from '../server/commands.js';
-import { GAME_VERSION } from '../src/engine/config.js';
 import { createUnit } from '../src/engine/entities.js';
 import { laneToWorld } from '../src/engine/map.js';
 import { joystickIntent, pickDenyTarget, pickLastHitTarget, pickSmartAttackTarget } from '../src/engine/touchControls.js';
@@ -137,9 +136,7 @@ test('automatic graphics and interface preferences resolve and persist while man
 });
 
 test('major 4.0.0 keeps all 49 protected files byte-identical', () => {
-  assert.equal(GAME_VERSION, '4.0.0');
-  assert.equal(CHANGELOG[0].version, GAME_VERSION);
-  assert.equal(CHANGELOG[0].type, 'major');
+  assert.equal(CHANGELOG.find(({ version }) => version === '4.0.0')?.type, 'major');
   const manifest = readFileSync(new URL('./protected-assets.sha256', import.meta.url), 'utf8').trim().split(/\r?\n/);
   manifest.push(
     'a8bd7df2c6b3abda2fe6b5cf61d12545b14e2bd62d2442fefa960e4dd08a19e7  public/assets/icons/aghanims_shard.png',

@@ -35,10 +35,11 @@ export function overlay(canvas) {
           ctx.fillText(Math.ceil(u.expiresAt - state.matchTime) + 's', x, y);
           if (u.hp < u.maxHp) bar(x - 11, y + 4, 22, 3, u.hp / u.maxHp, ctx.fillStyle);
         } else if (u.maxHp) {
-          const w = u.type === 'creep' ? 30 : 56,
+          const w = u.type === 'creep' || u.type === 'neutral' ? 30 : 56,
             left = Math.round(x - w / 2),
             top = Math.round(y);
-          bar(left, top, w, 5, u.hp / u.maxHp, u.team !== state.hero.team ? '#ef7886' : '#81d59b');
+          bar(left, top, w, 5, u.hp / u.maxHp, u.type === 'neutral' ? '#dcba6f'
+            : u.team !== state.hero.team ? '#ef7886' : '#81d59b');
           if (u.maxMana) {
             bar(left, top + 7, w, 3, u.mana / u.maxMana, '#65acf0');
             ctx.fillStyle = '#152822';

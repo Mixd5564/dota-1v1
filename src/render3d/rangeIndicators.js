@@ -1,5 +1,8 @@
 import * as T from 'three';
 import { WORLD } from '../engine/config.js';
+import { laneToWorld, map } from '../engine/map.js';
+import { campBlocker } from '../engine/neutrals.js';
+import { isEntityVisible } from '../engine/vision.js';
 import { terrainHeight } from './coords.js';
 import { hoverRanges, mapRanges } from './rangeGeometry.js';
 
@@ -7,9 +10,44 @@ const CIRCLE_SEGMENTS = 384;
 const GUIDE_SEGMENTS = 96;
 const inside = ({ x, y }) => x >= 0 && y >= 0 && x <= WORLD.width && y <= WORLD.height;
 
+function campFrame(camp, width, height, color) {
+  const vertices = [];
+  const corners = [[-1, -1], [1, -1], [1, 1], [-1, 1]];
+  const vertex = (along, across) => {
+    const { x, y } = laneToWorld(camp.along + along, camp.across + across);
+    return [x, terrainHeight(x, y) + height, y];
+  };
+  for (let i = 0; i < corners.length; i++) {
+    const end = corners[(i + 1) % corners.length];
+    const [a, b, c, d] = [corners[i], end, corners[i], end].map(([along, across], corner) => {
+      const padding = corner < 2 ? width : -width;
+      return vertex(along * (camp.halfAlong + padding), across * (camp.halfAcross + padding));
+    });
+    vertices.push(...a, ...b, ...c, ...c, ...b, ...d);
+  }
+  const geometry = new T.BufferGeometry();
+  geometry.setAttribute('position', new T.Float32BufferAttribute(vertices, 3));
+  return new T.Mesh(geometry, new T.MeshBasicMaterial({ color, side: T.DoubleSide, depthWrite: false }));
+}
+
 export function createRangeIndicators(scene) {
   const pool = [];
-  return function draw(state, options, { active, hover, alt, treeAim }) {
+  const boxes = map.camps.map((camp) => {
+    const group = new T.Group();
+    group.name = 'Spawn box ' + camp.id;
+    const edge = campFrame(camp, 1.65, 2.4, 0xd4ee61);
+    group.add(campFrame(camp, 3, 2.15, 0x383018), edge);
+    edge.renderOrder = 2;
+    group.visible = false;
+    scene.add(group);
+    return { camp, group, edge };
+  });
+  return function draw(state, options, { active, hover, alt, treeAim, itemAim }) {
+    for (const { camp, group, edge } of boxes) {
+      group.visible = Boolean(active && (alt || itemAim?.mode === 'wardPlacement'));
+      if (group.visible) edge.material.color.setHex(campBlocker(state, camp,
+        (unit) => isEntityVisible(state, state.hero.team, unit)) ? 0xff5448 : 0xd4ee61);
+    }
     const ranges = active ? [
       ...mapRanges(state, alt, options.showEnemyTowerRange),
       ...hoverRanges(state.hero, treeAim ? { itemIndex: treeAim.slot } : hover),

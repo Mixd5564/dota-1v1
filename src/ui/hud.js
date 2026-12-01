@@ -6,10 +6,11 @@ import { AGHANIM, BACKPACK_ACTIVATION_DELAY, BACKPACK_SIZE, FEAST, FOUNTAIN_REJU
   HASTE_MOVE_SPEED, INVENTORY_SIZE, isWtfMode, NECROMASTERY, WIN_CONDITIONS } from '../engine/config.js';
 import { hasBackdoor, isStructure, isStructureInvulnerable, STRUCTURE_LABELS } from '../engine/structures.js';
 import { GLYPH_DURATION, GLYPH_COOLDOWN, canActivateGlyph, glyphCooldown } from '../engine/glyph.js';
-import { getAttackSpeed, getAttribute, getMagicResistanceBreakdown } from '../engine/attributes.js';
+import { getAttackSpeed, getAttribute, getFrostAttackTimeFactor, getMagicResistanceBreakdown } from '../engine/attributes.js';
 import { ITEMS, getAttributeBonuses, getSellPrice, hasPendingShard, isInBaseShop, isItemReserved } from '../engine/items.js';
 import { getAttackDamage, getEffectiveArmor, getEffectiveHpRegen, getEffectiveManaRegen, getMoveSpeed } from '../engine/modifiers.js';
 import { distanceBetween } from '../engine/movement.js';
+import { NEUTRAL_VARIANTS } from '../engine/neutrals.js';
 import { getLevelProgress } from '../engine/progression.js';
 import { RUNES, getNextRuneInfo } from '../engine/runes.js';
 import { canCastTp, TP_COOLDOWN, TP_MANA } from '../engine/tp.js';
@@ -100,6 +101,9 @@ const EFFECTS = {
   feast: [FEAST.name, 'feast', FEAST.duration, FEAST.description],
   cyclone: ['Cyclone', 'cyclone', 2.5, 'Герой поднят в воздух и неуязвим.', true],
   blood_grenade: ['Blood Grenade', 'blood_grenade', 5, '15 маг. урона в секунду и −15% скорости передвижения.', true],
+  neutralFrost: ['Морозная атака', null, 1.5, '−25% скорости передвижения и −25 скорости атаки.', true],
+  neutralSpeedAura: ['Аура скорости', null, null, '+12% скорости передвижения.'],
+  neutralManaAura: ['Аура маны', null, null, '+2,5 маны в секунду.'],
   presence: [ABILITY_LABELS.D, 'D', null, 'Броня снижена, пока герой в зоне вражеской ауры.', true],
 };
 
@@ -787,10 +791,11 @@ export function createHUD(root, engine, onRematch = () => {}, {
       heroConsole.dataset.unitAlive = String(unit.alive);
       heroConsole.dataset.hasMana = String(Boolean(unit.maxMana));
       fields['inspection-label'].hidden = !readOnly;
-      const name = isHero ? UI_LABELS.heroName : STRUCTURE_LABELS[unit.structure] ?? UNIT_LABELS[unit.kind ?? unit.type];
+      const name = isHero ? UI_LABELS.heroName : STRUCTURE_LABELS[unit.structure]
+        ?? NEUTRAL_VARIANTS[unit.variant]?.label ?? UNIT_LABELS[unit.kind ?? unit.type];
       setText(fields['unit-name'], name);
       fields['unit-name'].title = name;
-      setIcon(fields['unit-portrait'], isHero ? 'portrait' : unit.type === 'building' ? 'tower' : unit.type);
+      setIcon(fields['unit-portrait'], isHero ? 'portrait' : unit.type === 'building' ? 'tower' : unit.type === 'neutral' ? 'creep' : unit.type);
       talentPanel.draw(isHero ? hero : null, readOnly);
       for (const team of ['radiant','dire']) {
         const timer = Math.ceil(engine.state.respawns?.[team] ?? engine.state.entities[team+'Hero']?.respawnTimer ?? 0);
@@ -867,7 +872,7 @@ export function createHUD(root, engine, onRematch = () => {}, {
       const mrSources = mr.sources.length ? ` · доп. источники: ${mr.sources.map(percent).join(', ')}` : '';
       setText(fields['stats-detail'], [
         `Урон атаки: ${fields.damage.textContent}`,
-        `Интервал атаки: ${Number.isFinite(unit.attackCooldown) ? unit.attackCooldown.toFixed(2) + ' с' : '—'}`,
+        `Интервал атаки: ${Number.isFinite(unit.attackCooldown) ? (unit.attackCooldown * getFrostAttackTimeFactor(unit)).toFixed(2) + ' с' : '—'}`,
         `Снижение физического урона: ${percent(scaledArmor / (1 + Math.abs(scaledArmor)))}`,
         `Маг. резист: ${percent(mr.base)} база${isHero ? ` + ${percent(mr.intelligence)} от Инт` : ''}${mrSources} = ${percent(mr.total)}`,
         `Скорость передвижения: ${fields.speed.textContent}`,
@@ -881,14 +886,14 @@ export function createHUD(root, engine, onRematch = () => {}, {
       setText(fields.creepScore, `${player.lastHits} / ${player.denies}`);
       for (const { id, badge, duration } of effects) {
         const unitGlyph = glyph[unit.team];
-        const remainingGlyph = (unit.type === 'creep' ? unitGlyph.creepActiveUntil : unitGlyph.activeUntil) - matchTime;
+        const remainingGlyph = (unit.type === 'creep' ? unitGlyph?.creepActiveUntil : unitGlyph?.activeUntil ?? -Infinity) - matchTime;
         const effect = id === 'invulnerable' && isStructure(unit) ? isStructureInvulnerable(engine.state, unit)
           : id === 'backdoor' ? hasBackdoor(engine.state, unit) : id === 'glyph'
           ? (!readOnly || unit.fortified) && remainingGlyph > 1e-8 && { remaining: remainingGlyph }
           : unit.modifiers[id];
         badge.hidden = id === 'presence' ? reduction <= 0 : !effect;
         if (badge.hidden) continue;
-        const remaining = effect?.remaining;
+        const remaining = id === 'neutralSpeedAura' || id === 'neutralManaAura' ? null : effect?.remaining;
         if (id === 'cyclone') {
           badge.classList.toggle('debuff', !effect.self);
           badge.querySelector('.ability-tooltip small').textContent = effect.self ? 'Бафф' : 'Дебафф';
@@ -985,7 +990,8 @@ export function createHUD(root, engine, onRematch = () => {}, {
       }
       resource(resources[1], unit.mana ?? 0, unit.maxMana ?? 1, unit.maxMana ? `${Math.ceil(unit.mana)} / ${Math.ceil(unit.maxMana)}` : '');
       setText(fields['hp-regen'], isHero ? `+${getEffectiveHpRegen(hero).toFixed(1)}/с` : '');
-      setText(fields['mana-regen'], `+${getEffectiveManaRegen(hero).toFixed(1)}/с`);
+      const manaRegen = isHero ? getEffectiveManaRegen(hero) : unit.modifiers.neutralManaAura?.manaPerSecond ?? 0;
+      setText(fields['mana-regen'], `+${manaRegen.toFixed(1)}/с`);
       const wtf = isWtfMode(engine.state, hero);
       for (const { slot, wrapper, icon, upgrade, timer, rank, tooltip, manaCost } of slots) {
         const stats = getAbilityStats(hero, slot);

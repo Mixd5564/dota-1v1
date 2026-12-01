@@ -283,7 +283,7 @@ export function createInputHandler(canvas, engine, camera, hud, {
           : engine.issueTangoCommand(slot, tree.id);
       } else if (mode === 'cycloneTarget') {
         const state = engine.state;
-        const qualifies = (unit) => unit.type === 'hero' && unit.alive && !unit.modifiers.cyclone
+        const qualifies = (unit) => (unit.type === 'hero' || unit.type === 'neutral') && unit.alive && !unit.modifiers.cyclone
           && isEntityVisible(state, state.hero.team, unit);
         const target = camera.pick?.(pointer.x, pointer.y, qualifies)
           ?? state.units.find((unit) => qualifies(unit) && Math.hypot(unit.x - x, unit.y - y) <= unit.radius);

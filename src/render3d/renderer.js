@@ -8,6 +8,7 @@ import { PLANTED_RADIUS } from '../engine/trees.js';
 import { terrainHeight } from './coords.js';
 import { makeTerrain } from './terrain3d.js';
 import { model, heights, tintModel, animateTower, disposeModel, TOWER_CRYSTAL_Y } from './models3d.js';
+import { animateNeutral, createNeutralModel, neutralHeights } from './neutralModels.js';
 import { animateActor } from './animations3d.js';
 import { HERO_MODEL_SCALE } from './actorModels.js';
 import { loadModel } from './modelLoader.js';
@@ -51,9 +52,9 @@ export function createRenderer(canvas, fog, camera) {
     lastNight = night;
     for (const [color, day, dark] of lighting) color.lerpColors(day, dark, night);
     sun.intensity = 2.4 - night * 1.18;
-    hemi.intensity = 1.62 - night * .28;
+    hemi.intensity = 1.62 - night * .19;
     scene.fog.near = 920 - night * 120;
-    scene.fog.far = 1660 - night * 190;
+    scene.fog.far = 1570 - night * 185;
   }
   function centerShadows() {
     const texel = 1800 / sun.shadow.mapSize.x;
@@ -144,6 +145,11 @@ export function createRenderer(canvas, fog, camera) {
       mesh.position.set(point.x + index * 14 - 42, terrainHeight(point.x, point.y), point.y - 30);
       preview.add(mesh);
     });
+    for (const variant of Object.keys(neutralHeights)) {
+      const mesh = createNeutralModel(variant);
+      mesh.position.set(point.x, terrainHeight(point.x, point.y), point.y - 60);
+      preview.add(mesh);
+    }
     let offset = 0;
     for (const mesh of actorModels.values()) {
       mesh.position.set(point.x + offset * 22, terrainHeight(point.x, point.y) + 10, point.y + 20);
@@ -182,7 +188,8 @@ export function createRenderer(canvas, fog, camera) {
       gl.clear();
       setShadows(Boolean(graphics?.shadows));
       setAccentLights(graphics?.shadows > 0 && graphics.environmentDetail === 'full');
-      environment.setDetail(graphics?.environmentDetail === 'full');
+      environment.setDetail(graphics?.environmentDetail === 'full',
+        graphics?.environmentDetail === 'full' && graphics?.preset !== 'medium');
       environment.update(state);
       cues.clear();
       ranges(state, {}, { active: false });
@@ -206,11 +213,11 @@ export function createRenderer(canvas, fog, camera) {
       }
       if (graphics?.renderScale !== next.renderScale) applyPixelRatio(next.renderScale);
       graphics = next;
-      terrain.setSimpleWater(next.preset === 'low');
+      terrain.setDetail(next.environmentDetail !== 'full' ? 0 : next.preset === 'medium' ? 1 : 2);
       fog.setRate?.(next.preset === 'low' ? 18 : next.preset === 'medium' ? 24 : 30);
       blobs.visible = !next.shadows;
       cues.setDensity(next.particleDensity);
-      environment.setDetail(next.environmentDetail === 'full');
+      environment.setDetail(next.environmentDetail === 'full', next.environmentDetail === 'full' && next.preset !== 'medium');
       setAccentLights(next.shadows > 0 && next.environmentDetail === 'full');
       if (next.shadows) gl.shadowMap.needsUpdate = true;
     },
@@ -276,15 +283,18 @@ export function createRenderer(canvas, fog, camera) {
       for (const u of live) {
         let a = actors.get(u);
         if (!a) {
-          const key = u.type === 'creep' ? 'creep_' + u.kind : heights[u.type] ? u.type : 'rune';
-          const mesh = actorModels.get(u.team + key) ?? model(u, key, !u.sentry, state.hero.team);
+          const key = u.type === 'neutral' ? u.variant : u.type === 'creep' ? 'creep_' + u.kind
+            : heights[u.type] ? u.type : 'rune';
+          const mesh = u.type === 'neutral' ? createNeutralModel(key)
+            : actorModels.get(u.team + key) ?? model(u, key, !u.sentry, state.hero.team);
           mesh.scale.setScalar(1);
           mesh.rotation.set(0, 0, 0);
           a = {
             mesh,
             hit: new T.Mesh(hitGeometry, invisible),
-            height: heights[key],
+            height: heights[key] ?? neutralHeights[key],
             key,
+            phase: u.type === 'neutral' ? Number(u.id.slice(8)) * 2.399 : 0,
           };
           a.hit.userData.unit = u;
           actors.set(u, a);
@@ -296,7 +306,7 @@ export function createRenderer(canvas, fog, camera) {
               ? 80 - Math.min(42, terrainHeight(u.x, u.y)) + 4 * Math.sin(t * 3)
               : u.type === 'hero'
                 ? 2 + 2 * Math.sin(t * 3)
-                : 0;
+                : u.type === 'neutral' ? animateNeutral(a.mesh, t, a.phase) : 0;
         const cyclone = u.modifiers?.cyclone;
         const lift = cyclone ? Math.min(1, (cyclone.duration - cyclone.remaining) / 0.18, cyclone.remaining / 0.22)
           * (52 + 5 * Math.sin(t * 7)) : 0;
@@ -322,7 +332,7 @@ export function createRenderer(canvas, fog, camera) {
         a.hit.updateMatrixWorld();
         if (u.alive) camera.colliders.push(a.hit);
         if (blobs.visible && blobs.count < blobs.instanceMatrix.count
-          && (u.type === 'hero' || u.type === 'creep' || u.type === 'courier')) {
+          && (u.type === 'hero' || u.type === 'creep' || u.type === 'courier' || u.type === 'neutral')) {
           blobPose.position.set(u.x, terrainHeight(u.x, u.y) + 1.1, u.y);
           blobPose.scale.setScalar((u.radius || 15) * 1.25);
           blobPose.updateMatrix();

@@ -1,6 +1,5 @@
 import { CanvasTexture, RepeatWrapping, SRGBColorSpace } from 'three';
 
-const SIZE = 256;
 const PALETTES = {
   turf: ['#9aaa82', '#cfce9d', '#527b58', '#e3dbaf'],
   ash: ['#a29ba9', '#c4b8be', '#545064', '#deaa83'],
@@ -24,8 +23,12 @@ function tiledTexture(surface, srgb = false) {
 }
 
 export function makeSurfaceTextures(doc, kind) {
-  const color = layer(doc, SIZE), height = layer(doc, SIZE);
+  const size = kind === 'bark' || kind === 'water' ? 256 : 512;
+  const color = layer(doc, size), height = layer(doc, size);
+  const rough = kind === 'bark' || kind === 'water' ? null : layer(doc, size);
   const paint = color.getContext('2d'), relief = height.getContext('2d');
+  const grain = rough?.getContext('2d');
+  const brushes = grain ? [paint, relief, grain] : [paint, relief];
   const palette = PALETTES[kind];
   let seed = 2400 + Object.keys(PALETTES).indexOf(kind) * 818;
   const rand = () => {
@@ -33,32 +36,40 @@ export function makeSurfaceTextures(doc, kind) {
     return seed / 4294967296;
   };
   paint.fillStyle = palette[0];
-  paint.fillRect(0, 0, SIZE, SIZE);
+  paint.fillRect(0, 0, size, size);
   relief.fillStyle = '#777';
-  relief.fillRect(0, 0, SIZE, SIZE);
+  relief.fillRect(0, 0, size, size);
+  if (grain) {
+    grain.fillStyle = '#d7d7d7';
+    grain.fillRect(0, 0, size, size);
+  }
 
   function stamp(x, y, width, tall, angle, shade, alpha) {
     paint.fillStyle = palette[shade];
     relief.fillStyle = ['#888', '#aaa', '#414141', '#c6c6c6'][shade];
-    paint.globalAlpha = relief.globalAlpha = alpha;
-    for (const brush of [paint, relief]) {
+    if (grain) grain.fillStyle = ['#d7d7d7', '#b6b6b6', '#eeeeee', '#9d9d9d'][shade];
+    for (const brush of brushes) {
+      brush.globalAlpha = alpha;
       brush.beginPath();
       brush.ellipse(x, y, width, tall, angle, 0, Math.PI * 2);
       brush.fill();
     }
   }
 
-  for (let i = 0; i < 4600; i++) {
-    const x = rand() * SIZE, y = rand() * SIZE, radius = .3 + rand() * 1.65;
+  const count = size === 512 ? 9600 : 4600;
+  for (let i = 0; i < count; i++) {
+    const x = rand() * size, y = rand() * size, radius = .3 + rand() * 1.65;
     stamp(x, y, radius, radius * (.26 + rand() * .74), rand() * Math.PI, i % 2 + 1, .14 + rand() * .24);
   }
   for (let i = 0; i < 480; i++) {
-    const x = rand() * SIZE, y = rand() * SIZE;
-    const radius = 1.5 + rand() * (kind === 'stone' ? 12 : 5);
+    const x = rand() * size, y = rand() * size;
+    const radius = (size / 256) * (1.5 + rand() * (kind === 'stone' ? 12 : 5));
     const angle = kind === 'bark' ? Math.PI / 2 + rand() * .25 : rand() * Math.PI;
     const tall = radius * (kind === 'stone' ? .42 : .22);
     stamp(x, y + .95, radius, tall, angle, 2, .40);
     stamp(x, y, radius, tall, angle, i % 2 ? 3 : 1, .35);
   }
-  return { map: tiledTexture(color, true), bumpMap: tiledTexture(height) };
+  return {
+    map: tiledTexture(color, true), bumpMap: tiledTexture(height), roughnessMap: rough ? tiledTexture(rough) : null,
+  };
 }

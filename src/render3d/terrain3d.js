@@ -20,6 +20,14 @@ const waterColor = `
   diffuseColor.rgb += crest * mix(vec3(.066,.095,.086), vec3(.043,.070,.11), nightMix);
   diffuseColor.rgb *= mix(.69, 1.09, shallows);
   diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.46,.7,.66), foam * .46);
+  if (terrainDetail > 1.) {
+    float ripple = sin(across*.061 + along*.182 - rippleTime*2.9 + cos(across*.033)*.88);
+    float glint = cos(across*.071 + along*.038 - rippleTime + sin(across*.029 - along*.02));
+    float hair = smoothstep(.91, 1., ripple) * smoothstep(.22, .97, glint);
+    float wake = (1. - smoothstep(5., 18., shoreDistance + ripple*3.2)) * (1. - foam);
+    vec3 gleam = mix(vec3(.124,.132,.102), vec3(.083,.138,.222), nightMix);
+    diffuseColor.rgb += gleam * hair + vec3(.06,.085,.11) * wake;
+  }
   diffuseColor.a += foam * .14;
 `;
 
@@ -37,7 +45,7 @@ const terrainNoise = `
   }
 `;
 
-const landColor = (side) => `
+const landColor = ({ side, along: campAlong, across: campAcross }) => `
   vec2 p = vec2(mapUv.x - .5, .5 - mapUv.y) * ${WORLD.width}.;
   float along = (p.x - p.y) * .70710678;
   float across = (p.x + p.y) * .70710678;
@@ -72,7 +80,46 @@ const landColor = (side) => `
     track += vec3(.47,.14,.031) * ember;
     meadow += vec3(.19,.04,.008) * ember;
   `}
+  if (terrainDetail > 0.) {
+    vec2 pavers = vec2(along + across*.09, across - along*.035) / vec2(36., 24.);
+    pavers.x += mod(floor(pavers.y), 2.) * .5;
+    vec2 tile = floor(pavers), center = abs(fract(pavers) - .5);
+    float chip = soilHash(tile + .27);
+    float slabEdge = max(center.x*.96, center.y) + min(center.x, center.y) * (.22 + chip*.36);
+    float slab = 1. - smoothstep(.39, .51, slabEdge);
+    float tileMask = (1. - smoothstep(67., 98., abs(across))) * smoothstep(.03, .44, chip);
+    vec3 stone = ${side < 0 ? 'mix(vec3(.24,.23,.17),vec3(.54,.46,.31),chip)' :
+      'mix(vec3(.104,.09,.121),vec3(.31,.245,.253),chip)'};
+    float curb = 1. - smoothstep(3., 12., abs(abs(across) - 87. - 6.*ruts));
+    track = mix(track, mix(track*.61, stone, slab), tileMask * .85);
+    track += stone * curb * (1. - .32 * smoothstep(.39,.5,abs(fract(along / 31.)-.5)));
+    if (terrainDetail > 1.) {
+      float wear = soilNoise(p * .13) + soilNoise(p * .309) * .5;
+      float fracture = abs(soilNoise(vec2(along *.12, across*.078) + chip) - .52);
+      track *= .86 + .21 * wear - slab * tileMask * (1. - smoothstep(.012,.046,fracture)) * .24;
+      meadow *= .76 + .31 * wear;
+    }
+  }
   diffuseColor.rgb *= mix(meadow, track, path);
+  vec2 campOffset = vec2((along - ${campAlong}.) / 128., (across - ${campAcross}.) / 99.);
+  float clearing = 1. - smoothstep(.69, 1.27, length(campOffset) + ruts * .22);
+  diffuseColor.rgb = mix(diffuseColor.rgb, track * ${side < 0 ? '.72' : '.68'} * (.81 + patches*.26), clearing * .92);
+`;
+
+const courtyard = `
+  if (terrainDetail > 0.) {
+    vec2 p = vec2(mapUv.x - .5, .5 - mapUv.y) * ${WORLD.width}.;
+    float along = abs((p.x - p.y) * .70710678);
+    float across = (p.x + p.y) * .70710678;
+    vec2 stone = vec2(along / 37., across / 32.);
+    stone.x += mod(floor(stone.y), 2.) * .5;
+    vec2 edge = abs(fract(stone) - .5);
+    float mortar = smoothstep(.43, .5, max(edge.x, edge.y));
+    float radius = length(vec2((along - 2790.)*.96, across));
+    float inlay = 1. - smoothstep(1.2, 5., abs(mod(radius + 14., 38.) - 19.));
+    diffuseColor.rgb *= .78 + (1. - mortar) * (.19 + .18 * sin(dot(floor(stone), vec2(7.5, 1.9))));
+    diffuseColor.rgb += vec3(.16,.098,.065) * inlay * (1. - smoothstep(112., 138., radius));
+  }
 `;
 
 export function makeTerrain(scene, mask) {
@@ -82,23 +129,25 @@ export function makeTerrain(scene, mask) {
   fog.minFilter = fog.magFilter = T.LinearFilter;
   fog.generateMipmaps = false;
   const clock = { value: 0 };
-  const simpleWater = { value: false };
+  const terrainDetail = { value: 0 };
   const lightPhase = { value: 0 };
   const ground = [], extent = Math.hypot(WORLD.width, WORLD.height) / 2 + 40, bank = map.riverHalfWidth;
   const top = elevationToWorldY(1), upper = elevationToWorldY(2);
   function surface(color, kind, texture, { vertexColors = false } = {}) {
     const water = kind === 'water';
     const land = kind === 'radiant' || kind === 'dire';
+    const court = kind.endsWith('court');
     const mat = new T.MeshStandardMaterial({
       color, map: texture.map, vertexColors, side: T.DoubleSide, flatShading: kind === 'cliff',
       bumpMap: water ? null : texture.bumpMap, bumpScale: land ? .72 : 1.8,
+      roughnessMap: texture.roughnessMap,
       transparent: water, depthWrite: !water, opacity: water ? .75 : 1,
       roughness: water ? .22 : land ? .91 : .78, metalness: water ? .16 : .02,
     });
     mat.onBeforeCompile = (shader) => {
       shader.uniforms.visibility = { value: fog };
       shader.uniforms.rippleTime = clock;
-      shader.uniforms.simpleWater = simpleWater;
+      shader.uniforms.terrainDetail = terrainDetail;
       shader.uniforms.nightMix = lightPhase;
       shader.vertexShader =
         'varying vec2 mapUv;\n' +
@@ -109,19 +158,19 @@ export function makeTerrain(scene, mask) {
           mapUv = vec2(surfacePoint.x / ${WORLD.width}., 1. - surfacePoint.z / ${WORLD.height}.);`,
         );
       shader.fragmentShader =
-        'uniform float rippleTime; uniform float nightMix; uniform bool simpleWater; uniform sampler2D visibility; varying vec2 mapUv;\n' +
+        'uniform float rippleTime; uniform float nightMix; uniform float terrainDetail; uniform sampler2D visibility; varying vec2 mapUv;\n' +
         (land ? terrainNoise : '') +
         shader.fragmentShader.replace(
           '#include <color_fragment>',
           '#include <color_fragment>\n' +
           'if(any(lessThan(mapUv,vec2(0.)))||any(greaterThan(mapUv,vec2(1.))))discard;' +
-          (water ? `if (!simpleWater) {${waterColor}} else { diffuseColor.rgb *= .82; }`
-            : land ? landColor(kind === 'radiant' ? -1 : 1) : '') +
+          (water ? `if (terrainDetail > 0.) {${waterColor}} else { diffuseColor.rgb *= .82; }`
+            : land ? landColor(map.camps.find((camp) => camp.faction === kind)) : court ? courtyard : '') +
           'diffuseColor.rgb=mix(diffuseColor.rgb, diffuseColor.rgb*vec3(.08,.13,.23)+vec3(.008,.013,.025),texture2D(visibility,mapUv).a);',
         );
       if (water) shader.fragmentShader = shader.fragmentShader.replace('#include <normal_fragment_maps>', `
         #include <normal_fragment_maps>
-        if (!simpleWater) {
+        if (terrainDetail > 0.) {
         float u = (mapUv.x + mapUv.y) * 121. + rippleTime * 2.35;
         float v = (mapUv.x - mapUv.y) * 143. - rippleTime * 1.55;
         vec3 ripple = vec3(cos(u + sin(v)) * .032, 0., sin(v + cos(u)) * .039);
@@ -274,9 +323,45 @@ export function makeTerrain(scene, mask) {
     })));
     masonryBatch(rails, masonry, biome + ' base parapets', false);
   }
+
+  const perimeter = new T.Group();
+  perimeter.name = 'Map perimeter';
+  scene.add(perimeter);
+  const perimeterStone = new T.MeshStandardMaterial({ vertexColors: true, flatShading: true, side: T.DoubleSide });
+  for (const [x0, y0, x1, y1, dx, dy] of [
+    [0, 0, WORLD.width, 0, 0, -1], [WORLD.width, 0, WORLD.width, WORLD.height, 1, 0],
+    [WORLD.width, WORLD.height, 0, WORLD.height, 0, 1], [0, WORLD.height, 0, 0, -1, 0],
+  ]) {
+    const positions = [], indices = [], colors = [];
+    for (let i = 0; i <= 82; i++) {
+      const progress = i / 82, x = T.MathUtils.lerp(x0, x1, progress), y = T.MathUtils.lerp(y0, y1, progress);
+      const along = (x - y) * Math.SQRT1_2;
+      const crest = Math.abs(along) < bank ? -10 : Math.abs(along) < map.baseApproach ? top : upper;
+      const edge = along > 0 ? new T.Color(0x443a47) : new T.Color(0x565947);
+      for (let tier = 0; tier < 4; tier++) {
+        const irregular = Math.sin(i * 3.89 + tier * 4.23);
+        const offset = tier * (42 + (tier ? irregular * 11 : 0));
+        positions.push(x + dx * offset, crest - tier * 38 + (tier ? irregular * 7 : 0), y + dy * offset);
+        colors.push(...edge.clone().multiplyScalar(.82 + irregular * .14 - tier * .13).toArray());
+        if (tier && i) {
+          const end = i * 4 + tier;
+          indices.push(end - 5, end - 4, end, end - 5, end, end - 1);
+        }
+      }
+    }
+    const geometry = new T.BufferGeometry();
+    geometry.setAttribute('position', new T.Float32BufferAttribute(positions, 3));
+    geometry.setAttribute('color', new T.Float32BufferAttribute(colors, 3));
+    geometry.setIndex(indices);
+    geometry.computeVertexNormals();
+    perimeter.add(new T.Mesh(geometry, perimeterStone));
+  }
   return {
     ground, visibility: fog,
-    setSimpleWater(active) { simpleWater.value = active; },
+    setDetail(level) {
+      terrainDetail.value = level;
+      perimeter.visible = level > 0;
+    },
     update(time, fogChanged, night = 0) {
       clock.value = time;
       lightPhase.value = night;
