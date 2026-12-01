@@ -1,5 +1,6 @@
 import { randomInt, randomUUID } from 'node:crypto';
 import { MatchSession } from './matchSession.js';
+import { normalizeWinCondition, WIN_CONDITIONS } from '../src/engine/config.js';
 
 const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 const other = (side) => (side === 'radiant' ? 'dire' : 'radiant');
@@ -17,6 +18,7 @@ export function createRoomManager({ graceMs = 45000 } = {}) {
         side: p.side,
         host: p === room.host,
         skipPrematch: room.skipPrematch,
+        winCondition: room.winCondition,
         playing: Boolean(room.match),
         players: room.players.map(({ name, side, ready, rematch }) => ({ name, side, ready, rematch })),
       });
@@ -89,7 +91,7 @@ export function createRoomManager({ graceMs = 45000 } = {}) {
         do {
           code = Array.from({ length: 6 }, () => alphabet[randomInt(alphabet.length)]).join('');
         } while (rooms.has(code));
-        room = { code, players: [], skipPrematch: false };
+        room = { code, players: [], skipPrematch: false, winCondition: normalizeWinCondition(msg.winCondition) };
         rooms.set(code, room);
       } else if (msg.type === 'join') {
         room = typeof msg.code === 'string' && rooms.get(msg.code.trim().toUpperCase());
@@ -144,6 +146,10 @@ export function createRoomManager({ graceMs = 45000 } = {}) {
       room.players.forEach((v) => {
         v.ready = false;
       });
+    } else if (msg.type === 'winCondition' && room.host === p && Object.hasOwn(WIN_CONDITIONS, msg.value)) {
+      if (room.winCondition === msg.value) return;
+      room.winCondition = msg.value;
+      for (const player of room.players) player.ready = false;
     } else if (
       msg.type === 'start' &&
       room.host === p &&

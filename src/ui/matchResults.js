@@ -1,4 +1,6 @@
 import { ITEMS } from '../engine/items.js';
+import { normalizeWinCondition, WIN_CONDITIONS } from '../engine/config.js';
+import { STRUCTURE_LABELS } from '../engine/structures.js';
 import { getMatchDuration, getMatchStats } from '../engine/matchStats.js';
 import { getItemIcon, iconMarkup } from './icons.js';
 import { UI_LABELS, escapeLabel } from './labels.js';
@@ -8,7 +10,7 @@ const DIFFICULTY = { easy: 'лёгкий', medium: 'средний', hard: 'сл
 const ROLE = { player: 'Игрок', bot: 'Бот' };
 const EVENTS = {
   first_blood: 'Первая кровь', hero_kill: 'Убийство героя',
-  tower_destroyed: 'Разрушена башня T1', level_6: 'Достигнут 6-й уровень',
+  tower_destroyed: 'Разрушена постройка', level_6: 'Достигнут 6-й уровень',
 };
 const number = new Intl.NumberFormat('ru-RU', { maximumFractionDigits: 0 }).format;
 
@@ -20,6 +22,7 @@ export const MATCH_RESULTS_MARKUP = `
         <h2 data-field="resultTitle"></h2>
         <p data-field="resultReason"></p>
         <p data-field="resultScore"></p>
+        <small data-field="resultCondition"></small>
       </header>
       <div class="match-results-body">
         <table class="match-stats" aria-label="Статистика сторон">
@@ -66,7 +69,7 @@ function tableRows(left, right) {
   row('Net Worth', 'netWorth');
   pair('GPM / XPM', 'gpm', 'xpm');
   row('Урон по герою', 'heroDamage');
-  row('Урон по T1', 'towerDamage');
+  row('Урон по постройкам', 'towerDamage');
   row(escapeLabel(UI_LABELS.razeQ.replace(/\s*\([^()]*\)\s*$/u, '')) + ' / AoE', 'razeAccuracy',
     (accuracy, stats) => `${number(accuracy)}% <small>(${stats.razeHits}/${stats.razeCasts})</small>`);
   row('Подобранные руны', 'runesPicked');
@@ -89,13 +92,18 @@ export function renderMatchResults(fields, state) {
   const role = network ? {player:'Свет',bot:'Тьма'} : ROLE;
   if (fields['role-Игрок']) fields['role-Игрок'].textContent = role.player;
   if (fields['role-Бот']) fields['role-Бот'].textContent = role.bot;
-  fields.resultReason.textContent = matchResult.reason === 'disconnect' ? 'Соперник покинул матч' : matchResult.reason === 'kills' ? '2 убийства' : 'Башня T1 разрушена';
+  const rule = WIN_CONDITIONS[normalizeWinCondition(state.winCondition)];
+  if (fields.resultCondition) fields.resultCondition.textContent = rule.label;
+  fields.resultReason.textContent = matchResult.reason === 'disconnect' ? 'Соперник покинул матч'
+    : matchResult.reason === 'kills' ? (rule.kills === 1 ? '1 убийство' : '2 убийства')
+      : matchResult.reason === 'ancient' ? 'Трон разрушен' : 'Башня T1 разрушена';
   fields.resultScore.textContent = network ? `Дуэль · ${state.score.radiant} — ${state.score.dire}` : `${formatMatchClock(getMatchDuration(state))} · Дуэль · Бот: ${DIFFICULTY[state.botDifficulty]}`;
   fields.resultStats.innerHTML = tableRows(state.resultStats?.radiant ?? getMatchStats(state, 'radiant'), state.resultStats?.dire ?? getMatchStats(state, 'dire'));
   fields.resultTimeline.innerHTML = state.matchStats.timeline.map(({ time: seconds, type, actor, target }) => {
     const opponent = target?.startsWith('radiant') ? role.player : role.bot;
     const detail = type === 'level_6' ? role[actor] : `${role[actor]} → ${opponent}`;
-    return `<li><time>${formatMatchClock(seconds)}</time><div><strong>${EVENTS[type]}</strong><small>${detail}</small></div></li>`;
+    const name = type === 'tower_destroyed' ? STRUCTURE_LABELS[target?.replace(/^(radiant|dire)/, '')] : null;
+    return `<li><time>${formatMatchClock(seconds)}</time><div><strong>${name ? `${name} · разрушение` : EVENTS[type]}</strong><small>${detail}</small></div></li>`;
   }).join('') || '<li class="match-timeline-empty">Ключевых событий нет</li>';
   fields.resultTimeline.scrollTop = 0;
 }

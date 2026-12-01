@@ -38,10 +38,14 @@ function point({ x, y }) { return { x, y }; }
 
 export function mapRanges(state, alt, showEnemyTowerRange) {
   const ranges = [];
-  for (const tower of [state.entities.radiantT1, state.entities.direT1]) {
+  for (const { id, type } of state.map.structures) {
+    if (type !== 'tower' && type !== 'fountain') continue;
+    const tower = state.entities[id];
+    if (!tower) continue;
     const allied = tower.team === state.hero.team;
     if (!tower.alive || !(allied ? alt : alt || showEnemyTowerRange)
       || !isEntityVisible(state, state.hero.team, tower)) continue;
+    if (tower.structure !== 'T1' && Math.hypot(tower.x - state.hero.x, tower.y - state.hero.y) > tower.attackRange + 800) continue;
     ranges.push({ ...point(tower), radius: tower.attackRange, color: allied ? 0x76e8bd : 0xff7885 });
   }
   if (alt) {

@@ -1,5 +1,5 @@
 import {
-  COMBAT_TEXT_DURATION, HERO_KILL_GOLD, HERO_RESPAWN_TIME, HIGH_GROUND_MISS_CHANCE, isItemEnabled, NECROMASTERY, SANDBOX_RESPAWN_TIME,
+  COMBAT_TEXT_DURATION, FOUNTAIN_REJUVENATION, HERO_KILL_GOLD, HERO_RESPAWN_TIME, HIGH_GROUND_MISS_CHANCE, isItemEnabled, NECROMASTERY, SANDBOX_RESPAWN_TIME,
 } from './config.js';
 import { gainSouls, soulDamage, updateAbilities } from './abilities.js';
 import { getAttackPoint, magicDamage, syncAttackCooldown } from './attributes.js';
@@ -18,11 +18,12 @@ import { chooseTowerTarget, defendAgainstHeroHit } from './towers.js';
 import { advanceTp, finishTp } from './tp.js';
 import { isEntityVisible, revealAttacker } from './vision.js';
 import { updateSellTimers } from './sellback.js';
+import { isStructure, isStructureInvulnerable, mitigateBackdoor, updateStructureHealth } from './structures.js';
 
 const EPSILON = 1e-8;
 
 function attackDamageAgainst(unit, target) {
-  const quelling = unit.type === 'hero' && target.type !== 'hero' && target.type !== 'tower'
+  const quelling = unit.type === 'hero' && target.type !== 'hero' && !isStructure(target)
     && unit.inventory.some((item) => item?.id === 'quelling_blade' && isItemEnabled(item));
   const ranged = unit.ranged ?? Boolean(unit.projectileSpeed);
   return getAttackDamage(unit) + (unit.type === 'hero' ? soulDamage(unit) : 0)
@@ -30,7 +31,7 @@ function attackDamageAgainst(unit, target) {
 }
 
 function aimAndAttack(state, unit, target, dt, random) {
-  const facingTime = unit.type === 'tower' ? dt : turnToward(unit, target.x, target.y, dt);
+  const facingTime = isStructure(unit) ? dt : turnToward(unit, target.x, target.y, dt);
   const attackPoint = getAttackPoint(unit);
   // The windup can occupy the end of the interval between launches.
   const wait = Math.max(0, unit.cooldownRemaining - attackPoint);
@@ -54,6 +55,7 @@ function aimAndAttack(state, unit, target, dt, random) {
   state.projectileSequence = (state.projectileSequence ?? 0) + 1;
   state.projectiles.push({
     id: state.projectileSequence,
+    ...(unit.type === 'fountain' && { kind: 'fountain' }),
     x: unit.x, y: unit.y,
     angle: Math.atan2(target.y - unit.y, target.x - unit.x),
     attackerId: unit.id,
@@ -61,7 +63,7 @@ function aimAndAttack(state, unit, target, dt, random) {
     team: unit.team,
     speed: unit.projectileSpeed,
     damage,
-    isMiss: target.type !== 'ward' && isUphill && random() < HIGH_GROUND_MISS_CHANCE,
+    isMiss: unit.type !== 'fountain' && target.type !== 'ward' && isUphill && random() < HIGH_GROUND_MISS_CHANCE,
   });
 }
 
@@ -87,7 +89,7 @@ function updateHero(state, hero, dt, random) {
   }
   if (hero.holdPosition) {
     const target = nearestEnemyIn(state.units, hero, hero.attackRange,
-      (enemy) => isEntityVisible(state, hero.team, enemy));
+      (enemy) => !isStructureInvulnerable(state, enemy) && isEntityVisible(state, hero.team, enemy));
     setAttackTarget(hero, target?.id);
     if (target) aimAndAttack(state, hero, target, dt, random);
     return;
@@ -112,9 +114,10 @@ function updateHero(state, hero, dt, random) {
     attackMove = false;
     target = null;
   }
-  if ((!isEnemy(hero, target) && !canDeny(hero, target)) || (attackMove && !inRange(hero, target))) {
+  if ((!isEnemy(hero, target) && !canDeny(hero, target)) || isStructureInvulnerable(state, target)
+    || (attackMove && !inRange(hero, target))) {
     target = attackMove ? nearestEnemyIn(state.units, hero, hero.attackRange,
-      (enemy) => isEntityVisible(state, hero.team, enemy)) : null;
+      (enemy) => !isStructureInvulnerable(state, enemy) && isEntityVisible(state, hero.team, enemy)) : null;
     setAttackTarget(hero, target?.id);
   }
 
@@ -176,7 +179,7 @@ export function respawnHero(hero, point, time) {
 function kill(state, unit, killer) {
   unit.hp = 0;
   unit.alive = false;
-  addItemEffect(state, unit.type === 'hero' ? 'souls' : 'death', unit, false);
+  addItemEffect(state, unit.type === 'hero' ? 'souls' : unit.structure === 'Ancient' ? 'ancient_collapse' : 'death', unit, false);
   setAttackTarget(unit);
   unit.windupRemaining = null;
   unit.cooldownRemaining = 0;
@@ -218,7 +221,7 @@ function kill(state, unit, killer) {
       }
     }
   }
-  if (unit.type === 'tower') {
+  if (isStructure(unit)) {
     const opponent = unit.team === 'radiant' ? 'dire' : 'radiant';
     recordMatchEvent(state, 'tower_destroyed', opponent, unit.id);
   }
@@ -233,8 +236,17 @@ function updateHealth(state, unit, dt) {
     kill(state, unit);
     return;
   }
-  if (unit.type !== 'hero') return;
+  if (isStructure(unit)) {
+    updateStructureHealth(state, unit, dt);
+    return;
+  }
   const base = state.map.bases.find(({ faction }) => faction === unit.team);
+  if (unit.type !== 'hero') {
+    if (unit.alive && unit.hp < unit.maxHp && distanceBetween(unit, base) <= state.map.fountainRadius) {
+      unit.hp = Math.min(unit.maxHp, unit.hp + unit.maxHp * FOUNTAIN_REJUVENATION.hpRate * dt);
+    }
+    return;
+  }
   if (!unit.alive) {
     unit.respawnTimer = Math.max(0, unit.respawnTimer - dt);
     if (unit.respawnTimer > EPSILON) return;
@@ -245,16 +257,19 @@ function updateHealth(state, unit, dt) {
 
 function dealDamage(state, attacker, target, damage) {
   if (!target.alive || target.modifiers?.cyclone) return;
-  if (target.fortified) {
+  if (target.fortified || isStructureInvulnerable(state, target)) {
     addCombatText(state, target, '0', 'damage');
     return;
   }
-  if (target.type === 'tower' && damage > 0) target.lastDamageAt = state.matchTime;
+  if (isStructure(target)) {
+    if (damage > 0) target.lastDamageAt = state.matchTime;
+    damage = mitigateBackdoor(state, target, damage);
+  }
   recordDamage(state, attacker, target, damage);
   target.hp -= damage;
   if (damage > 0) target.hitAt = state.matchTime;
   if (damage > 0 && target.type === 'hero' && attacker
-    && (attacker.type === 'creep' || attacker.type === 'tower'
+    && (attacker.type === 'creep' || isStructure(attacker)
       || (attacker.type === 'hero' && attacker.team !== target.team))) updateSellTimers(state, target, Infinity);
   delayBlinkOnDamage(state, target, attacker, damage);
   interruptRegeneration(target, attacker, damage);
@@ -264,7 +279,7 @@ function dealDamage(state, attacker, target, damage) {
 }
 
 function dealMagicDamage(state, attacker, target, damage) {
-  if (!target.alive || target.type === 'tower' || target.modifiers?.cyclone) return;
+  if (!target.alive || isStructure(target) || target.modifiers?.cyclone) return;
   const remaining = blockMagicDamage(state, target, damage, magicDamage(target, damage));
   if (remaining > 0) dealDamage(state, attacker, target, remaining);
 }
@@ -292,6 +307,11 @@ function impact(state, attackerId, target, attackDamage, isMiss) {
     addCombatText(state, target, 'MISS', 'miss');
     return;
   }
+  if (attacker?.type === 'fountain' && !target.fortified) {
+    const stacks = target.modifiers.fountainSwipes?.stacks ?? 0;
+    attackDamage += stacks * 3;
+    target.modifiers.fountainSwipes = { stacks: stacks + 1, remaining: 5, duration: 5 };
+  }
   dealDamage(state, attacker, target, physicalDamage(state, target, attackDamage));
 }
 
@@ -306,7 +326,7 @@ function advanceProjectile(state, projectile, dt) {
     addItemEffect(state, 'blood_grenade', projectile, false);
     const attacker = state.entities[projectile.attackerId];
     for (const target of state.units) {
-      if (target.type === 'tower' || !isEnemy(attacker, target) || distanceBetween(projectile, target) > spec.radius) continue;
+      if (isStructure(target) || !isEnemy(attacker, target) || distanceBetween(projectile, target) > spec.radius) continue;
       dealMagicDamage(state, attacker, target, spec.damage);
       if (target.alive) target.modifiers.blood_grenade = {
         remaining: spec.duration, duration: spec.duration, slow: spec.slow, attackerId: attacker.id,
@@ -386,7 +406,7 @@ export function updateCombat(state, dt, random) {
     if (unit.type === 'hero' && !unit.casting && !wasChanneling
       && (unit.modifiers.fear || unit.team === 'radiant' || !state.sandbox.botFrozen)) updateHero(state, unit, dt, random);
     if (unit.type === 'creep') updateCreep(state, unit, dt, random);
-    if (unit.type === 'tower') {
+    if (unit.type === 'tower' || unit.type === 'fountain') {
       const target = chooseTowerTarget(state, unit);
       setAttackTarget(unit, target?.id);
       if (target) aimAndAttack(state, unit, target, dt, random);

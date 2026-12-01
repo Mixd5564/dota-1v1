@@ -1,3 +1,5 @@
+import { STRUCTURE_LABELS } from '../engine/structures.js';
+
 const ACTIONS = {
   sandboxAddLevel: '+1 LVL',
   sandboxMaxLevel: 'Уровень 30',
@@ -19,11 +21,23 @@ export const SANDBOX_MARKUP = `
       ${Object.entries(ACTIONS).map(([action, label]) =>
         `<button type="button" data-sandbox="${action}">${label}</button>`).join('')}
       <button type="button" class="sandbox-reset">Сбросить сцену</button>
+      <label class="sandbox-travel">Переход по карте
+        <select class="sandbox-location">
+          ${['radiant', 'dire'].map((side) => `<optgroup label="${side === 'radiant' ? 'Свет' : 'Тьма'}">
+            ${Object.entries(STRUCTURE_LABELS).map(([id, label]) => `<option value="${side + id}">${label}</option>`).join('')}
+          </optgroup>`).join('')}
+        </select>
+      </label>
+      <button type="button" class="sandbox-jump">Перейти</button>
     </div>
   </details>`;
 
 export function createSandboxPanel(root, engine, onReset) {
   const panel = root.querySelector('.sandbox-panel');
+  const location = root.querySelector('.sandbox-location');
+  root.querySelector('.sandbox-jump').addEventListener('click', () => {
+    if (engine.sandboxJumpTo(location.value)) onReset(engine.state.hero);
+  });
   const buttons = Object.fromEntries(Object.keys(ACTIONS).map((action) => {
     const button = root.querySelector(`[data-sandbox="${action}"]`);
     button.addEventListener('click', () => engine[action]());

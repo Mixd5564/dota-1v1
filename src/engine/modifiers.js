@@ -1,5 +1,6 @@
 import { FOUNTAIN_REJUVENATION, MAX_MOVE_SPEED, MIN_MOVE_SPEED, MS_TO_PX, PRESENCE } from './config.js';
 import { getTalentBonus } from './talents.js';
+import { isStructure } from './structures.js';
 
 const EPSILON = 1e-8;
 
@@ -79,7 +80,7 @@ export function getArmorReduction(state, unit) {
   if (!unit.alive || unit.type === 'courier') return 0;
   if (unit.visibleArmorReduction !== undefined) return unit.visibleArmorReduction;
   const source = state.entities[unit.team === 'radiant' ? 'direHero' : 'radiantHero'];
-  const structure = unit.type === 'tower' || unit.type === 'building' || unit.isBuilding;
+  const structure = isStructure(unit) || unit.isBuilding;
   if (structure && !getTalentBonus(source, 'presenceBuildings')) return 0;
   const rank = source.abilities.presence;
   if (!source.alive || !rank || Math.hypot(unit.x - source.x, unit.y - source.y) > PRESENCE.radius) return 0;

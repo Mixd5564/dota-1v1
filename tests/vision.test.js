@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { createLaneMatch } from './laneMatch.js';
+import { WORLD } from '../src/engine/config.js';
 import { createInputHandler } from '../src/input/inputHandler.js';
 import { getElevation, laneToWorld } from '../src/engine/map.js';
 import { createVisionGrid, isEntityVisible, isPointVisible, updateVisionGrid } from '../src/engine/vision.js';
@@ -133,12 +134,12 @@ test('Dire does not harass or cast at a player hidden by high ground', () => {
   assert.equal(enemy.attackTargetId, null);
 });
 
-test('minimap coordinates scale and clamp to the 2400 by 2400 world', () => {
+test('minimap coordinates scale and clamp to the full map', () => {
   const rect = { left: 14, top: 350, width: 196, height: 196 };
   assert.deepEqual(minimapToWorld(14, 350, rect), { x: 0, y: 0 });
-  assert.deepEqual(minimapToWorld(112, 448, rect), { x: 1200, y: 1200 });
-  assert.deepEqual(minimapToWorld(210, 546, rect), { x: 2400, y: 2400 });
-  assert.deepEqual(minimapToWorld(-40, 800, rect), { x: 0, y: 2400 });
+  assert.deepEqual(minimapToWorld(112, 448, rect), laneToWorld(0));
+  assert.deepEqual(minimapToWorld(210, 546, rect), { x: WORLD.width, y: WORLD.height });
+  assert.deepEqual(minimapToWorld(-40, 800, rect), { x: 0, y: WORLD.height });
 });
 
 test('minimap drag moves the camera, right click issues orders, and settings block both', () => {
@@ -164,20 +165,20 @@ test('minimap drag moves the camera, right click issues orders, and settings blo
     return event;
   };
   assert.equal(pointer('pointerdown', 0, 110, 110).cancelBubble, true);
-  assert.deepEqual(camera.screenToWorld(400, 300), { x: 1200, y: 1200 });
+  assert.deepEqual(camera.screenToWorld(400, 300), laneToWorld(0));
   pointer('pointermove', -1, 160, 110);
-  assert.deepEqual(camera.screenToWorld(400, 300), { x: 1800, y: 1200 });
+  assert.deepEqual(camera.screenToWorld(400, 300), { x: WORLD.width * .75, y: WORLD.height * .5 });
   pointer('pointerup', 0, 160, 110);
   pointer('pointerdown', 2, 135, 110);
-  assert.equal(hero.targetX, 1500);
+  assert.equal(hero.targetX, WORLD.width * .625);
   assert.equal(state.attackMove, false);
   events.dispatchEvent(Object.assign(new Event('keydown'), { code: 'KeyA' }));
   pointer('pointerdown', 2, 110, 160);
-  assert.equal(hero.targetY, 1800);
+  assert.equal(hero.targetY, WORLD.height * .75);
   assert.equal(state.attackMove, true);
   hud.settingsOpen = true;
   pointer('pointerdown', 0, 110, 160);
   pointer('pointerdown', 2, 110, 100);
-  assert.equal(hero.targetY, 1800);
-  assert.equal(camera.x, 1400);
+  assert.equal(hero.targetY, WORLD.height * .75);
+  assert.equal(camera.x, WORLD.width * .75 - 400);
 });

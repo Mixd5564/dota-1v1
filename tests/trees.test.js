@@ -153,7 +153,7 @@ test('a planted tree stops directional hero movement and leaves the creep route 
   game.update(1);
   assert.ok(Math.abs(distance(hero, tree) - (hero.radius + tree.radius)) < 1e-7);
   assert.equal(hero.directionalMove, false);
-  game.update(5);
+  game.update(6);
   assert.ok(state.creeps.some((creep) => creep.team === 'radiant' && worldToLane(creep.x, creep.y).along > -500));
 });
 

@@ -1,5 +1,5 @@
 export const GLYPH = { buildingDuration: 7, creepDuration: 3, maxCharges: 2, initialCharges: 1, rechargeTime: 360 };
-export const GAME_VERSION = '3.3.0';
+export const GAME_VERSION = '3.4.0';
 export const FEAST = {
   name: 'Feast of Souls', mana: 75, souls: 5, cooldown: 16, duration: 8,
   attackSpeed: [40, 50, 60, 70], castSpeed: .20, bonusSouls: 1,
@@ -19,7 +19,7 @@ export const SANDBOX_RESPAWN_TIME = 3;
 export function isWtfMode(state, hero) {
   return state.mode === 'sandbox' && state.sandbox.wtfMode && hero.team === 'radiant';
 }
-export const WORLD = { width: 2400, height: 2400 };
+export const WORLD = { width: 5000, height: 5000 };
 export const MS_TO_PX = 0.55;
 export const MIN_MOVE_SPEED = 100;
 export const MAX_MOVE_SPEED = 550;
@@ -61,13 +61,22 @@ export const HERO = {
 export const TOWER = {
   radius: 27,
   maxHp: 1800,
-  armor: 10,
+  armor: 12,
   attackDamage: 90,
   attackRange: 400,
   attackCooldown: 1,
   attackPoint: 0.2,
   projectileSpeed: 620,
 };
+
+export const WIN_CONDITIONS = {
+  classic: { label: 'Классика 1v1', kills: 2, objective: 'T1' },
+  ancient: { label: 'До падения Трона', kills: 0, objective: 'Ancient' },
+  tower: { label: 'Снос башни T1', kills: 0, objective: 'T1' },
+  blitz: { label: 'Блиц 1v1', kills: 1, objective: 'T1' },
+};
+
+export const normalizeWinCondition = (id) => Object.hasOwn(WIN_CONDITIONS, id) ? id : 'classic';
 
 export const HERO_RESPAWN_TIME = 4;
 export const STARTING_GOLD = 600;

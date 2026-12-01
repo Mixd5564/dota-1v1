@@ -7,7 +7,7 @@ import { isHoverTarget } from '../engine/targeting.js';
 import { PLANTED_RADIUS } from '../engine/trees.js';
 import { terrainHeight } from './coords.js';
 import { makeTerrain } from './terrain3d.js';
-import { model, part, heights, tintModel, animateTower, disposeModel, TOWER_CRYSTAL_Y } from './models3d.js';
+import { model, heights, tintModel, animateTower, disposeModel, TOWER_CRYSTAL_Y } from './models3d.js';
 import { animateActor } from './animations3d.js';
 import { HERO_MODEL_SCALE } from './actorModels.js';
 import { loadModel } from './modelLoader.js';
@@ -25,7 +25,7 @@ export function createRenderer(canvas, fog, camera) {
   scene.add(hemi);
   const sun = new T.DirectionalLight(0xffe3b2, 2.4);
   sun.position.set(700, 1850, 1700);
-  sun.target.position.set(1200, 0, 1200);
+  sun.target.position.set(map.bases[0].x, 0, map.bases[0].y);
   Object.assign(sun.shadow.camera, { left: -900, right: 900, top: 900, bottom: -900, near: 650, far: 3000 });
   sun.shadow.mapSize.set(1024, 1024);
   sun.shadow.camera.updateProjectionMatrix();
@@ -57,20 +57,14 @@ export function createRenderer(canvas, fog, camera) {
   const terrain = makeTerrain(scene, fog.mask);
   camera.terrain = terrain.ground;
   const environment = createEnvironment(scene, terrain.visibility);
-  const fountainLights = map.bases.map(({ x, y, faction }) => {
-    const side = faction === 'dire' ? 1 : -1;
-    const crystal = { x: x + side * 48, y: y - side * 15, faction, height: 78, power: 7800 };
-    part(scene, 'pillar', 0x867b73, x, 46, y, 67, 5);
-    part(scene, 'gem', side > 0 ? 0xe67dac : 0xbbe68c, crystal.x, 77, crystal.y, 21, 29);
-    return crystal;
-  });
+  const fountainLights = map.bases.map((point) => ({ ...point, height: 78, power: 7800 }));
   const accents = ['radiant', 'dire'].map((team) => {
     const color = team === 'dire' ? 0xff7559 : 0xc5f7a6;
     const light = new T.PointLight(color, 0, 180, 2);
     const anchors = [
       ...fountainLights.filter(({ faction }) => faction === team),
       ...map.towers.filter(({ faction }) => faction === team).map((p) => ({
-        ...p, height: TOWER_CRYSTAL_Y + 25, power: 5000, unitId: team + 'T1',
+        ...p, height: TOWER_CRYSTAL_Y + 25, power: 5000, unitId: p.id,
       })),
       ...environment.anchors.filter((p) => p.team === team).map((p) => ({ ...p, power: 3300 })),
     ];
@@ -129,7 +123,8 @@ export function createRenderer(canvas, fog, camera) {
   async function precompile(state) {
     const point = state.hero;
     const examples = Object.entries(heights).filter(([key]) => key !== 'hero' && key !== 'courier');
-    const assets = await Promise.all(examples.map(([key, height]) => loadModel(key, height)));
+    const assets = await Promise.all(examples.map(([key, height]) =>
+      key === 'building' || key === 'fountain' ? null : loadModel(key, height)));
     const preview = new T.Group();
     examples.forEach(([key], index) => {
       const mesh = model({ team: 'radiant', type: key }, key, false);
@@ -237,9 +232,9 @@ export function createRenderer(canvas, fog, camera) {
         if (!live.has(u)) {
           if (a.mesh.userData.tint) tintModel(a.mesh, null);
           if (u.alive === false &&
-              (u.team === state.hero.team || isPointVisible(state, state.hero.team, u.x, u.y))) {
-            a.deathTime ??= state.matchTime;
-            const fade = (state.matchTime - a.deathTime) / .45;
+              (u.structure || u.team === state.hero.team || isPointVisible(state, state.hero.team, u.x, u.y))) {
+            a.deathTime ??= performance.now();
+            const fade = (performance.now() - a.deathTime) / (u.structure === 'Ancient' ? 780 : 450);
             if (fade < 1) {
               a.mesh.scale.setScalar((u.type === 'hero' ? HERO_MODEL_SCALE : 1) * (1 - fade));
               a.mesh.rotation.z = fade * 1.4;
@@ -271,7 +266,7 @@ export function createRenderer(canvas, fog, camera) {
         const t = state.matchTime,
           offset =
             u.type === 'courier'
-              ? 80 - terrainHeight(u.x, u.y) + 4 * Math.sin(t * 3)
+              ? 80 - Math.min(42, terrainHeight(u.x, u.y)) + 4 * Math.sin(t * 3)
               : u.type === 'hero'
                 ? 2 + 2 * Math.sin(t * 3)
                 : 0;
@@ -293,7 +288,7 @@ export function createRenderer(canvas, fog, camera) {
         const tint = u === hovered ? (u.team === state.hero.team ? 'ally' : 'enemy') : hit ? 'hit' : null;
         if (tint !== (a.mesh.userData.tint ?? null)) tintModel(a.mesh, tint);
         animateActor(a, u, t);
-        if (a.key === 'tower') animateTower(a.mesh, t, night);
+        if (u.structure) animateTower(a.mesh, t, night);
         a.hit.position.copy(a.mesh.position);
         a.hit.position.y += a.height / 2;
         a.hit.scale.set(u.radius || 12, a.height / 2, u.radius || 12);

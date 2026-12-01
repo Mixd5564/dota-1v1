@@ -31,10 +31,11 @@ test('water spawns at 2 and 4 minutes on both river spots, then each power spawn
   const game = setup();
   const { state } = game;
   const [upper, lower] = state.map.runeSpots;
-  assert.ok(upper.x < 1200 && upper.y < 1200 && lower.x > 1200 && lower.y > 1200);
+  const mid = laneToWorld(0);
+  assert.ok(upper.x < mid.x && upper.y < mid.y && lower.x > mid.x && lower.y > mid.y);
   for (const spot of [upper, lower]) {
     assert.equal(getZone(spot.x, spot.y), 'river');
-    near(Math.hypot(spot.x - 1200, spot.y - 1200), 360);
+    near(Math.hypot(spot.x - mid.x, spot.y - mid.y), 360);
   }
   game.update(119.99);
   assert.deepEqual(state.runes, [null, null]);

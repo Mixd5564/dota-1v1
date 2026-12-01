@@ -1,6 +1,7 @@
 import { isEntityVisible, isPointVisible } from '../src/engine/vision.js';
 import { getArmorReduction } from '../src/engine/modifiers.js';
 import { getMatchStats } from '../src/engine/matchStats.js';
+import { hasBackdoor, isStructure, isStructureInvulnerable } from '../src/engine/structures.js';
 
 export function fogFilter(state, side) {
   const visible = (u) => isEntityVisible(state, side, u);
@@ -27,6 +28,10 @@ export function fogFilter(state, side) {
       ...view
     } = unit;
     if (unit.type === 'courier') view.carryingCargo = unit.cargo?.length > 0;
+    if (isStructure(unit)) {
+      view.backdoorActive = hasBackdoor(state, unit);
+      view.invulnerable = isStructureInvulnerable(state, unit);
+    }
     if (unit.team !== side) {
       delete view.stash;
       delete view.cargo;
@@ -58,6 +63,7 @@ export function fogFilter(state, side) {
     entities,
     localSide: side,
     mode: state.mode,
+    winCondition: state.winCondition,
     matchTime: state.matchTime,
     dayNight: state.dayNight,
     score: state.score,
@@ -85,7 +91,7 @@ export function fogFilter(state, side) {
     wards: state.wards.filter((ward) => ward.alive !== false && ward.expiresAt > state.matchTime && visible(ward)),
     trees: state.trees.filter((tree) => (tree.isPlanted ? point(tree) : !tree.alive)),
     projectiles: state.projectiles.filter(point),
-    itemEffects: state.itemEffects.filter(point),
+    itemEffects: state.itemEffects.filter((effect) => effect.id === 'ancient_collapse' || point(effect)),
     razeBursts: state.razeBursts.filter(point),
     soulWaves: state.soulWaves
       .filter(point)

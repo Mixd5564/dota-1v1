@@ -4,6 +4,7 @@ import {
   engineToWorld, worldToEngine, terrainHeight, clampCamera,
   DEFAULT_ZOOM_DISTANCE, MIN_ZOOM_DISTANCE, MAX_ZOOM_DISTANCE, clampZoomDistance,
 } from '../src/render3d/coords.js';
+import { WORLD } from '../src/engine/config.js';
 import { laneToWorld, map } from '../src/engine/map.js';
 test('coordinates preserve map orientation and elevation', () => {
   const world = engineToWorld(100, 1900, 0.5);
@@ -19,7 +20,7 @@ test('coordinates preserve map orientation and elevation', () => {
       const p = laneToWorld(sign * along, across);
       assert.ok(Math.abs(terrainHeight(p.x, p.y) - h) < 1e-8);
     }
-  assert.deepEqual(clampCamera(-2, 3000), { x: 0, y: 2400 });
+  assert.deepEqual(clampCamera(-2, WORLD.height + 600), { x: 0, y: WORLD.height });
   for (const { x, y } of map.bases) assert.deepEqual(clampCamera(x, y), { x, y });
 });
 

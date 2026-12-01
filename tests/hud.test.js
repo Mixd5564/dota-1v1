@@ -554,7 +554,7 @@ test('version belongs to Debug, matches the package, and respects its visibility
   const root = new MockElement();
   const hud = createHUD(root, engine);
   const version = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')).version;
-  assert.equal(GAME_VERSION, '3.3.0');
+  assert.equal(GAME_VERSION, '3.4.0');
   assert.equal(GAME_VERSION, version);
   assert.doesNotMatch(root.innerHTML, /class="game-version"/);
   assert.ok(root.innerHTML.match(/<dl class="debug-panel"[\s\S]*?<\/dl>/)[0].includes(`<dt>VER</dt><dd data-field="debug-version">v${GAME_VERSION}</dd>`));
@@ -602,7 +602,7 @@ test('the economy dock exposes empty stash in the shop and highlights courier de
   assert.equal(stash.hidden, true);
   assert.equal(status.textContent, 'Летит');
   assert.equal(courier.classes.get('active'), true);
-  engine.update(5);
+  engine.update(15);
   hud.draw(hero);
   assert.equal(status.textContent, 'Возврат');
   assert.equal(hero.tpSlot.charges, 2);

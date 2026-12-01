@@ -5,7 +5,7 @@ import { applyCommand } from './commands.js';
 export class MatchSession {
   constructor(room) {
     this.room = room;
-    this.engine = createEngine({ mode: 'multiplayer', skipPrematch: room.skipPrematch });
+    this.engine = createEngine({ mode: 'multiplayer', skipPrematch: room.skipPrematch, winCondition: room.winCondition });
     this.serverTick = 0;
     this.pauseBy = '';
     this.timer = setInterval(() => this.tick(), 1000 / 30);

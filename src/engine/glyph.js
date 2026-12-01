@@ -1,5 +1,6 @@
 import { GLYPH, isWtfMode } from './config.js';
 import { GLYPH_SOUND, queueSound } from './soundEvents.js';
+import { isStructure } from './structures.js';
 
 export const GLYPH_DURATION = GLYPH.buildingDuration;
 export const GLYPH_COOLDOWN = GLYPH.rechargeTime;
@@ -40,7 +41,7 @@ function rechargeGlyph(glyph, time) {
 export function updateFortification(state) {
   for (const glyph of Object.values(state.glyph)) rechargeGlyph(glyph, state.matchTime);
   for (const unit of state.units) {
-    if (unit.type === 'tower' || unit.type === 'creep') {
+    if (isStructure(unit) || unit.type === 'creep') {
       const glyph = state.glyph[unit.team];
       const expiry = unit.type === 'creep' ? glyph.creepActiveUntil : glyph.activeUntil;
       unit.fortified = unit.alive && expiry - state.matchTime > EPSILON;

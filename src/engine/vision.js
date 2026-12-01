@@ -1,6 +1,7 @@
 import { TOWER, UNIT_VISION, WARD_VISION, WORLD } from './config.js';
 import { getElevation } from './map.js';
 import { SENTRY_TRUE_SIGHT } from './wards.js';
+import { isStructure } from './structures.js';
 
 const REVEAL_DURATION = 1.8;
 const REVEAL_RADIUS = 140;
@@ -72,7 +73,7 @@ export function hasLineOfSight(observer, target, state) {
   const flying = observer.flyingVision ?? type === 'courier';
   const radius = observer.visionRadius ?? (type === 'ward' ? wardVision(observer, state.matchTime)
     : getVisionRadius(type, state.dayNight?.phase));
-  const height = observer.visionElevation ?? (flying || type === 'tower' ? 1 : getElevation(x, y));
+  const height = observer.visionElevation ?? (flying ? 2 : getElevation(x, y));
   return radius > 0 && sourceCanSee(state, x, y, radius, height, flying, target.x, target.y, getElevation(target.x, target.y));
 }
 
@@ -89,21 +90,18 @@ function isRevealed(state, entity, team) {
 }
 
 function visitSources(state, team, visit) {
-  for (const base of state.map.bases) {
-    if (base.faction === team && visit(base.x, base.y, 500, 1)) return true;
-  }
   for (const unit of state.units) {
     if (!unit.alive) continue;
-    const radius = unit.team === team ? getVisionRadius(unit.type, state.dayNight?.phase)
+    const radius = unit.team === team ? unit.visionRadius ?? getVisionRadius(unit.type, state.dayNight?.phase)
       : isRevealed(state, unit, team) && state.units.some((ally) => ally.team === team && ally.alive
         && (ally.x - unit.x) ** 2 + (ally.y - unit.y) ** 2 <= (unit.attackRange ?? 0) ** 2
         && !treesBlock(state.trees, ally.x, ally.y, unit.x, unit.y)) ? REVEAL_RADIUS : 0;
-    if (radius && visit(unit.x, unit.y, radius,
-      unit.type === 'tower' || unit.type === 'courier' ? 1 : getElevation(unit.x, unit.y), unit.type === 'courier')) return true;
+    const flying = unit.flyingVision ?? unit.type === 'courier';
+    if (radius && visit(unit.x, unit.y, radius, flying ? 2 : getElevation(unit.x, unit.y), flying, isStructure(unit))) return true;
   }
   for (const ward of state.wards) {
     const radius = ward.team === team && wardVision(ward, state.matchTime);
-    if (radius && visit(ward.x, ward.y, radius, getElevation(ward.x, ward.y))) return true;
+    if (radius && visit(ward.x, ward.y, radius, getElevation(ward.x, ward.y), false, true)) return true;
   }
   return false;
 }
@@ -117,13 +115,17 @@ export function isPointVisible(state, team, x, y) {
 export function hasTrueSight(state, team, x, y) {
   const inRange = (source, radius) => source?.alive !== false && source?.team === team
     && (source.x - x) ** 2 + (source.y - y) ** 2 <= radius ** 2 + EPSILON;
-  return inRange(state.entities?.[team + 'T1'], 700) || state.wards.some((ward) => ward.sentry
+  for (const id of state.trueSightIds[team]) {
+    const source = state.entities[id];
+    if (source && inRange(source, source.trueSight)) return true;
+  }
+  return state.wards.some((ward) => ward.sentry
     && ward.expiresAt > state.matchTime + EPSILON && inRange(ward, SENTRY_TRUE_SIGHT));
 }
 
 export function isEntityVisible(state, team, entity) {
   if (!entity) return false;
-  if (entity.team === team || entity.type === 'tower') return true;
+  if (entity.team === team || isStructure(entity)) return true;
   if (entity.type === 'ward' && (entity.alive === false || entity.expiresAt <= state.matchTime + EPSILON
     || !hasTrueSight(state, team, entity.x, entity.y))) return false;
   return isPointVisible(state, team, entity.x, entity.y);
@@ -131,7 +133,7 @@ export function isEntityVisible(state, team, entity) {
 
 export function getInspectableUnit(state, id) {
   const unit = id && state.entities[id];
-  return unit?.alive && unit !== state.hero && Object.hasOwn(UNIT_VISION, unit.type)
+  return unit?.alive && unit !== state.hero && (isStructure(unit) || Object.hasOwn(UNIT_VISION, unit.type))
     && isEntityVisible(state, state.hero.team, unit) ? unit : null;
 }
 
@@ -142,7 +144,7 @@ export function revealAttacker(state, attacker, target) {
   attacker.revealUntil[target.team] = state.matchTime + REVEAL_DURATION;
 }
 
-export function createVisionGrid(size = 96) {
+export function createVisionGrid(size = 192) {
   const elevation = new Uint8Array(size * size);
   const dx = WORLD.width / size;
   const dy = WORLD.height / size;
@@ -151,14 +153,15 @@ export function createVisionGrid(size = 96) {
       elevation[row * size + col] = getElevation((col + 0.5) * dx, (row + 0.5) * dy);
     }
   }
-  return { size, dx, dy, elevation, visible: new Uint8Array(size * size), sources: [], nextSources: [], liveTrees: [] };
+  return { size, dx, dy, elevation, visible: new Uint8Array(size * size), structureMask: new Uint8Array(size * size),
+    sources: [], nextSources: [], structures: [], nextStructures: [], liveTrees: [] };
 }
 
 export function updateVisionGrid(state, team, grid) {
-  const { size, dx, dy, elevation, visible, sources, nextSources, liveTrees } = grid;
-  nextSources.length = 0;
-  visitSources(state, team, (x, y, radius, height, flying) => {
-    nextSources.push(x, y, radius, height, Boolean(flying));
+  const { visible, structureMask, sources, nextSources, structures, nextStructures, liveTrees } = grid;
+  nextSources.length = nextStructures.length = 0;
+  visitSources(state, team, (x, y, radius, height, flying, stationary) => {
+    (stationary ? nextStructures : nextSources).push(x, y, radius, height, Boolean(flying));
     return false;
   });
   const trees = state.trees ?? [];
@@ -171,14 +174,26 @@ export function updateVisionGrid(state, team, grid) {
   }
   grid.trees = trees;
   grid.treeRevision = state.treeRevision;
-  if (!treesChanged && sources.length === nextSources.length
-    && sources.every((value, index) => value === nextSources[index])) return false;
+  const unchanged = (a, b) => a.length === b.length && a.every((value, index) => value === b[index]);
+  const fixedChanged = treesChanged || !unchanged(structures, nextStructures);
+  if (!fixedChanged && unchanged(sources, nextSources)) return false;
+  if (fixedChanged) {
+    structureMask.fill(0);
+    paintSources(state, grid, nextStructures, structureMask);
+  }
   grid.sources = nextSources;
   grid.nextSources = sources;
-  visible.fill(0);
-  for (let source = 0; source < nextSources.length; source += 5) {
-    const x = nextSources[source], y = nextSources[source + 1], radius = nextSources[source + 2];
-    const height = nextSources[source + 3], flying = nextSources[source + 4];
+  grid.structures = nextStructures;
+  grid.nextStructures = structures;
+  visible.set(structureMask);
+  paintSources(state, grid, nextSources, visible);
+  return true;
+}
+
+function paintSources(state, { size, dx, dy, elevation }, sources, visible) {
+  for (let source = 0; source < sources.length; source += 5) {
+    const x = sources[source], y = sources[source + 1], radius = sources[source + 2];
+    const height = sources[source + 3], flying = sources[source + 4];
     const lastRow = Math.min(size - 1, Math.floor((y + radius) / dy - 0.5));
     const firstRow = Math.max(0, Math.ceil((y - radius) / dy - 0.5));
     for (let row = firstRow; row <= lastRow; row++) {
@@ -186,12 +201,11 @@ export function updateVisionGrid(state, team, grid) {
       const start = row * size + Math.max(0, Math.ceil((x - reach) / dx - 0.5));
       const end = row * size + Math.min(size - 1, Math.floor((x + reach) / dx - 0.5));
       if (end < start) continue;
-      if (flying && height === 1) visible.fill(1, start, end + 1);
+      if (flying && height === 2) visible.fill(1, start, end + 1);
       else for (let i = start; i <= end; i++) {
         if (!visible[i] && height >= elevation[i] && (flying || !treesBlock(state.trees, x, y,
           (i % size + 0.5) * dx, (row + 0.5) * dy))) visible[i] = 1;
       }
     }
   }
-  return true;
 }

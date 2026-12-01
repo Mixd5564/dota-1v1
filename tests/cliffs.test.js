@@ -110,11 +110,11 @@ test('creep separation cannot push a creep across the river edge', () => {
 });
 
 test('a blocked click near the map boundary snaps to a reachable point', () => {
-  const engine = setup(laneToWorld(0, -1100));
+  const engine = setup({ x: 420, y: 420 });
   const end = { x: radius, y: 223 };
   engine.issueMoveCommand(end.x, end.y);
   const destination = engine.state.hero.waypoints.at(-1);
   assert.ok(destination.x >= radius - 1e-7);
-  engine.update(22);
+  engine.update(45);
   assert.ok(distance(engine.state.hero, destination) < 1e-7);
 });

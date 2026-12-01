@@ -6,9 +6,11 @@ function defendsHero(tower, victim) {
 
 export function chooseTowerTarget(state, tower) {
   const current = state.entities[tower.attackTargetId];
-  if (isEnemy(tower, current) && inRange(tower, current)) return current;
+  const combatant = (unit) => ['hero', 'creep', 'courier'].includes(unit.type);
+  if (isEnemy(tower, current) && (tower.type !== 'fountain' || combatant(current)) && inRange(tower, current)) return current;
 
-  const nearest = (predicate) => nearestEnemyIn(state.units, tower, tower.attackRange, predicate);
+  const nearest = (predicate) => nearestEnemyIn(state.units, tower, tower.attackRange + 1e-8, predicate);
+  if (tower.type === 'fountain') return nearest(combatant);
   return nearest((unit) => unit.type === 'hero' && defendsHero(tower, state.entities[unit.attackTargetId]))
     ?? nearest((unit) => unit.attackTargetId === tower.id)
     ?? nearest((unit) => unit.type === 'creep')

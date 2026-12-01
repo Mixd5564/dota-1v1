@@ -1,9 +1,12 @@
-import { GAME_VERSION } from '../engine/config.js';
+import { GAME_VERSION, WIN_CONDITIONS } from '../engine/config.js';
 import { createChangelog } from './changelog.js';
 import './mainMenu.css';
 
 const button = (id, label, primary = false) =>
   `<button type="button" data-action="${id}" class="${primary ? 'start-match' : ''}">${label}</button>`;
+const winSelect = (name) => `<label class="win-choice">Условие победы<select name="${name}">
+  ${Object.entries(WIN_CONDITIONS).map(([id, { label }]) => `<option value="${id}">${label}</option>`).join('')}
+  </select></label>`;
 export function createMainMenu(root, { onStart, onSettings, net }) {
   const invite = new URLSearchParams(location.search).get('room')?.toUpperCase() ?? '';
   const changelog = createChangelog(root);
@@ -23,12 +26,12 @@ export function createMainMenu(root, { onStart, onSettings, net }) {
           `<label><input type="radio" name="difficulty" value="${value}" ${value === 'medium' ? 'checked' : ''}><span>${label}</span></label>`,
       )
       .join('')}</div></fieldset>
-    <label><input name="skip" type="checkbox"> Пропустить прематч</label>${button('duel', 'Начать дуэль', true)}</section>
+    ${winSelect('botWin')}<label><input name="skip" type="checkbox"> Пропустить прематч</label>${button('duel', 'Начать дуэль', true)}</section>
     <section data-page="network"><label>Никнейм<input name="nick" maxlength="32" autocomplete="nickname" placeholder="Имя игрока"></label>
-    ${button('create', 'Создать комнату', true)}<label>Войти в комнату<input name="code" maxlength="6" placeholder="Код комнаты" autocapitalize="characters"></label>${button('join', 'Войти')}</section>
+    ${winSelect('roomWin')}${button('create', 'Создать комнату', true)}<label>Войти в комнату<input name="code" maxlength="6" placeholder="Код комнаты" autocapitalize="characters"></label>${button('join', 'Войти')}</section>
     <section data-page="lobby"><h2>Комната <b data-code></b></h2><div class="room-slots"><div>Свет<strong data-side="radiant"></strong></div><div>Тьма<strong data-side="dire"></strong></div></div>
     <div class="room-actions">${button('copyCode', 'Копировать код')}${button('copyLink', 'Копировать ссылку')}</div>
-    ${button('swap', 'Сменить стороны')}<label><input name="prematch" type="checkbox"> Пропустить прематч</label>
+    ${winSelect('lobbyWin')}${button('swap', 'Сменить стороны')}<label><input name="prematch" type="checkbox"> Пропустить прематч</label>
     ${button('ready', 'Готов')}${button('start', 'Начать матч', true)}</section>
     <p role="status" hidden></p>${button('back', '← Назад')}</form></div>`,
   );
@@ -59,6 +62,7 @@ export function createMainMenu(root, { onStart, onSettings, net }) {
   inputs.code.value = invite;
   inputs.nick.oninput = () => localStorage.setItem('mid-nickname', inputs.nick.value);
   inputs.prematch.onchange = () => net.send({ type: 'prematch', skip: inputs.prematch.checked });
+  inputs.lobbyWin.onchange = () => net.send({ type: 'winCondition', value: inputs.lobbyWin.value });
   function network() {
     show('network');
     net.connect({ type: 'ping', time: performance.now() });
@@ -71,8 +75,8 @@ export function createMainMenu(root, { onStart, onSettings, net }) {
     settings: onSettings,
     sandbox: () => onStart({ mode: 'sandbox' }),
     duel: () =>
-      onStart({ mode: 'duel', botDifficulty: inputs.difficulty.value, skipPrematch: inputs.skip.checked }),
-    create: () => net.connect({ type: 'create', name: inputs.nick.value }),
+      onStart({ mode: 'duel', botDifficulty: inputs.difficulty.value, skipPrematch: inputs.skip.checked, winCondition: inputs.botWin.value }),
+    create: () => net.connect({ type: 'create', name: inputs.nick.value, winCondition: inputs.roomWin.value }),
     join: () =>
       net.connect({ type: 'join', code: inputs.code.value.trim().toUpperCase(), name: inputs.nick.value }),
     ready: () => net.send({ type: 'ready' }),
@@ -113,6 +117,8 @@ export function createMainMenu(root, { onStart, onSettings, net }) {
     }
     inputs.prematch.checked = room.skipPrematch;
     inputs.prematch.disabled = !room.host;
+    inputs.lobbyWin.value = room.winCondition ?? 'classic';
+    inputs.lobbyWin.disabled = !room.host;
     action('swap').disabled = !room.host && room.players.length === 2;
     action('ready').textContent = room.players.find((p) => p.side === room.side)?.ready
       ? 'Снять готовность'

@@ -17,7 +17,8 @@ test('environment layout is seeded and both biomes have primary and secondary sc
     assert.ok(layout.secondary.some((entry) => entry.team === team && entry.kind === (team === 'dire' ? 'brazier' : 'lantern')));
   }
   assert.ok(layout.secondary.some(({ kind }) => kind === 'fissure'));
-  assert.ok(layout.secondary.every(({ height }) => height <= 29));
+  assert.ok(layout.secondary.every(({ x, y, height }) =>
+    height <= (Math.abs(worldToLane(x, y).along) >= 1345 - 1e-8 ? 33 : 29)));
   assert.ok(Object.values(layout).flat().every(({ kind }) =>
     ['mossRock', 'basalt', 'brush', 'fissure', 'tuft', 'lantern', 'brazier'].includes(kind)));
 });

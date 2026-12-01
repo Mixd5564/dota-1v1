@@ -72,7 +72,7 @@ test('sandbox skip starts the wave once and preserves the remaining times of act
   assert.ok(game.triggerGlyph('radiant'));
   assert.ok(game.buyItem(hero.id, 'observer_ward'));
   const slot = hero.inventory.findIndex((item) => item?.id === 'observer_ward');
-  const ward = laneToWorld(-1140, 70);
+  const ward = laneToWorld(worldToLane(hero.x, hero.y).along + 70, 60);
   assert.ok(game.issueWardCommand(slot, ward.x, ward.y));
   assert.equal(state.wards.length, 1);
   game.update(1);
@@ -95,7 +95,8 @@ function assertAtFountains(state) {
   for (const { faction, x, y } of state.map.bases) {
     const hero = state.entities[faction + 'Hero'];
     assert.deepEqual([hero.x, hero.y], [x, y]);
-    const pointsTowardMid = Math.cos(hero.angle) * (1200 - x) + Math.sin(hero.angle) * (1200 - y);
+    const mid = laneToWorld(0);
+    const pointsTowardMid = Math.cos(hero.angle) * (mid.x - x) + Math.sin(hero.angle) * (mid.y - y);
     assert.ok(pointsTowardMid > 0);
   }
 }
@@ -107,8 +108,8 @@ test('the bot buys at the fountain and gets to its high ground before the first 
     assertAtFountains(state);
     game.update(1);
     assert.equal(direHero.inventory[0]?.id, 'tango');
-    assert.ok(worldToLane(direHero.x, direHero.y).along < 1200);
-    game.update(10);
+    assert.ok(worldToLane(direHero.x, direHero.y).along < 3200);
+    game.update(19);
     const along = worldToLane(direHero.x, direHero.y).along;
     assert.ok(along >= state.map.direStairs.highAlong - 25 && along < 350, `${botDifficulty}: ${along}`);
     assert.equal(state.creeps.length, 0);
@@ -116,7 +117,7 @@ test('the bot buys at the fountain and gets to its high ground before the first 
   const skipped = createEngine({ skipPrematch: true });
   assertAtFountains(skipped.state);
   skipped.update(1);
-  assert.ok(worldToLane(skipped.state.entities.direHero.x, skipped.state.entities.direHero.y).along < 1200);
+  assert.ok(worldToLane(skipped.state.entities.direHero.x, skipped.state.entities.direHero.y).along < 3200);
 });
 
 test('a prematch kill keeps its negative timeline stamp and zero rate in match results', () => {

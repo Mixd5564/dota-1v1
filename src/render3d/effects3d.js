@@ -12,10 +12,12 @@ import { getBlinkDestination, isWardPointWalkable } from '../engine/map.js';
 import { getTpTargets } from '../engine/tp.js';
 import { ITEMS } from '../engine/items.js';
 import { getWardPlacementRange, SENTRY_ITEM, SENTRY_TRUE_SIGHT } from '../engine/wards.js';
+import { isStructure, isStructureInvulnerable } from '../engine/structures.js';
 const ring = new T.TorusGeometry(1, 0.026, 5, 64).rotateX(Math.PI / 2);
 const shieldGeometry = new T.IcosahedronGeometry(1, 1);
 const orb = new T.IcosahedronGeometry(1),
   beam = new T.CylinderGeometry(1, 1, 1, 8);
+const baseRampDepth = Math.abs(map.baseRamps[0].highAlong - map.baseRamps[0].riverAlong);
 export function effects(scene) {
   const scorchPool = [];
   const groundPatch = new T.PlaneGeometry(2, 2, 32, 32).rotateX(-Math.PI / 2);
@@ -30,7 +32,10 @@ export function effects(scene) {
         float bank = abs(delta.x - delta.y) * .70710678 - ${map.riverHalfWidth}.;
         bool stairs = abs(delta.x + delta.y) * .70710678 <= ${map.radiantStairs.halfWidth}.;
         float tread = ceil(bank * ${STAIR_STEPS}. / ${map.rampDepth}. - .00001) / ${STAIR_STEPS}.;
-        world.y = 2. + ${elevationToWorldY(1)}. * (stairs ? clamp(tread, 0., 1.) : step(0., bank));
+        float base = abs(delta.x - delta.y) * .70710678 - ${map.baseApproach}.;
+        bool baseStairs = abs(delta.x + delta.y) * .70710678 <= ${map.baseRamps[0].halfWidth}.;
+        float upper = baseStairs ? clamp(ceil(base * ${STAIR_STEPS}. / ${baseRampDepth}. - .00001) / ${STAIR_STEPS}., 0., 1.) : step(0., base);
+        world.y = 2. + ${elevationToWorldY(1)}. * (upper + (stairs ? clamp(tread, 0., 1.) : step(0., bank)));
         gl_Position = projectionMatrix * viewMatrix * world;
       }`,
     fragmentShader: `
@@ -56,6 +61,7 @@ export function effects(scene) {
     m.material = material;
     return m;
   }
+  let collapseStart;
   function draw(state, mouse, hover, pulse, ward, blink, tp, inspected, itemAim, hoveredSentry) {
     let count = 0, scars = 0;
     sparks.begin();
@@ -87,6 +93,11 @@ export function effects(scene) {
       m.position.z -= Math.sin(p.angle) * length * 0.6;
     }
     for (const p of state.projectiles) if (visible(p)) {
+      if (p.kind === 'fountain') {
+        trail(p, 9, 42, p.team === 'radiant' ? 0x72f4ff : 0xff753d, 38);
+        mark(p, 8, 0xfff0b3, orb, 38);
+        continue;
+      }
       if (p.kind === 'blood_grenade') {
         const progress = 1 - p.remainingDistance / Math.max(1, p.flightDistance);
         const height = 17 + Math.sin(Math.PI * progress) * 67;
@@ -126,7 +137,20 @@ export function effects(scene) {
       trail(p, 9, Math.min(45, 1 + p.distance / 2), 0xc82546, 16);
       mark(p, 8, 0x55112b, orb, 17);
     }
-    for (const p of state.itemEffects) if (isEntityVisible(state, state.hero.team, p)) {
+    if (!state.itemEffects.some(({ id }) => id === 'ancient_collapse')) collapseStart = undefined;
+    for (const p of state.itemEffects) if (p.id === 'ancient_collapse' || isEntityVisible(state, state.hero.team, p)) {
+      if (p.id === 'ancient_collapse') {
+        collapseStart ??= performance.now();
+        const progress = (performance.now() - collapseStart) / 1400;
+        if (progress < 1) {
+          const color = p.team === 'radiant' ? 0x9debd9 : 0xff6941;
+          fade(mark(p, 36 + 205 * progress, color), 1 - progress);
+          fade(mark(p, 42 * (1 - progress), color, orb, 60), .6 * (1 - progress));
+          sparks.spray(p, progress, color, 48, 177, 154);
+          sparks.spray(p, progress, 0x66544e, 22, 111, 77);
+        }
+        continue;
+      }
       const t = 1 - (p.expiresAt - state.matchTime) / ITEM_EFFECT_DURATION;
       if (p.id === 'feast') {
         const owner = state.entities[p.unitId];
@@ -232,12 +256,19 @@ export function effects(scene) {
         mark(u, 22, 0xffcca3, arc, 14).rotation.y = -u.angle + 12 * (u.attackCooldown - u.cooldownRemaining);
       }
       if (u.fortified) {
-        const tower = u.type === 'tower';
+        const tower = isStructure(u);
         const wave = Math.sin(state.matchTime * 7);
         const shield = fade(mark(u, u.radius + 7 + 1.5 * wave, 0xffcf60, shieldGeometry, tower ? 57 : 16),
           .18 + .06 * wave);
         shield.scale.y = tower ? 67 : 25;
         mark(u, u.radius + 8 + 1.5 * wave, 0xffd881);
+      }
+      if (isStructure(u) && (u.id === hover || state.matchTime - (u.backdoorHitAt ?? -Infinity) < .55)) {
+        if (isStructureInvulnerable(state, u)) fade(mark(u, u.radius + 9, 0xf6da8a, shieldGeometry, 40), .23).scale.y *= 1.7;
+        if (state.matchTime - (u.backdoorHitAt ?? -Infinity) < .55) {
+          fade(mark(u, u.radius + 10, 0x6ab8ff, shieldGeometry, 39), .31).scale.y *= 1.55;
+          mark(u, u.radius + 11, 0x9de8ff);
+        }
       }
       if (u.modifiers?.invulnerable) mark(u, u.radius + 4, 0xffe59c, orb, 25).material.wireframe = true;
       if (u.tpChannel)

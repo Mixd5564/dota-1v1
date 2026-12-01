@@ -12,6 +12,7 @@ const SECONDARY = {
 const LANDMARKS = [
   ...map.runeSpots.map((point) => [point, 90]),
   ...map.towers.map((point) => [point, 190]),
+  ...map.structures.filter(({ type }) => type === 'building').map((point) => [point, 125]),
   ...map.bases.map((point) => [point, map.fountainRadius + 50]),
 ];
 
@@ -56,6 +57,10 @@ export function createEnvironmentLayout(seed = 2200) {
         const across = depth < 300 ? 164 : 184;
         place('secondary', team, side * depth, flank * across,
           team === 'radiant' ? ['lantern', 11, 29] : ['brazier', 12, 27]);
+      }
+      for (const depth of [1345, 1475, 1615, 2100, 2420, 2790, 3070]) {
+        place('secondary', team, side * depth, flank * 262,
+          team === 'radiant' ? ['lantern', 12, 31] : ['brazier', 14, 33]);
       }
       for (let depth = 295; depth < 1200; depth += 106) {
         const accent = SECONDARY[team][Math.floor(random() * SECONDARY[team].length)];

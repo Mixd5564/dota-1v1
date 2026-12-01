@@ -26,16 +26,15 @@ for (const side of ['radiant', 'dire'])
     for (const u of [foe, courier, creep]) assert.ok(!hidden.entities.some((v) => v.id === u.id));
     assert.equal(hidden.wards.length, 0);
     for (const u of [foe, courier, creep, ward]) Object.assign(u, { x: self.x + 12, y: self.y });
-    const tower = e.state.entities[side + 'T1'];
-    const towerX = tower.x;
-    tower.x += 1200;
+    const hiddenDetectors = e.state.trueSightIds[side].map((id) => e.state.entities[id]);
+    for (const detector of hiddenDetectors) detector.trueSight = 0;
     const shown = fogFilter(e.state, side);
     for (const u of [foe, courier, creep]) assert.ok(shown.entities.some((v) => v.id === u.id));
     assert.equal(shown.wards.length, 0);
     const sentry = { ...ward, team: side, sentry: true, visionUntil: 12 };
     e.state.wards.push(sentry);
     assert.deepEqual(fogFilter(e.state, side).wards, [ward, sentry]);
-    tower.x = towerX;
+    for (const detector of hiddenDetectors) detector.trueSight = detector.type === 'fountain' ? 1200 : 700;
     applyCommand(e, side, 'issueHoldCommand', []);
     assert.ok(self.holdPosition);
     assert.ok(!foe.holdPosition);
@@ -85,6 +84,82 @@ async function client(url) {
   return { socket, until, send, cmd: (name, ...args) => send('cmd', { name, args }) };
 }
 
+test('both clients get the host’s win condition, synchronized objectives and the same result after rematch', async (t) => {
+  const server = createGameServer();
+  server.http.listen(0, '127.0.0.1');
+  await once(server.http, 'listening');
+  t.after(() => server.close());
+  const url = 'ws://127.0.0.1:' + server.http.address().port + '/ws';
+  const find = (snapshot, id) => snapshot.state.entities.find((unit) => unit.id === id);
+  for (const [winCondition, kills, wrongTarget, target, reason] of [
+    ['classic', 1, 'Ancient', 'T1', 'tower'],
+    ['ancient', 7, 'T1', 'Ancient', 'ancient'],
+    ['tower', 7, 'Ancient', 'T1', 'tower'],
+    ['blitz', 0, 'Ancient', null, 'kills'],
+  ]) {
+    const [host, guest] = await Promise.all([client(url), client(url)]);
+    try {
+      host.send('create', { winCondition: winCondition === 'classic' ? 'blitz' : 'classic' });
+      const { code } = await host.until('room');
+      guest.send('join', { code });
+      await guest.until('room');
+      host.send('prematch', { skip: true });
+      host.send('winCondition', { value: winCondition });
+      for (const player of [host, guest]) await player.until('room', (msg) => msg.winCondition === winCondition);
+      guest.send('winCondition', { value: 'blitz' });
+      for (const player of [host, guest]) player.send('ready');
+      const lobby = await host.until('room', (msg) => msg.players.every((player) => player.ready));
+      assert.equal(lobby.winCondition, winCondition);
+      host.send('start');
+      for (const player of [host, guest]) {
+        const opening = await player.until('snapshot');
+        assert.equal(opening.state.winCondition, winCondition);
+        assert.equal(opening.state.entities.filter(({ structure }) => structure).length, 18);
+        assert.ok(find(opening, 'direT2').invulnerable && find(opening, 'direT2').backdoorActive);
+      }
+
+      const { state, issueStopCommand } = server.manager.rooms.get(code).match.engine;
+      state.score.radiant = kills;
+      state.entities['dire' + wrongTarget].hp = 0;
+      for (const player of [host, guest]) {
+        const rejected = await player.until('snapshot', (msg) => !find(msg, 'dire' + wrongTarget)?.alive);
+        assert.equal(rejected.state.matchResult, null);
+      }
+      if (winCondition === 'ancient') {
+        const creep = state.creeps.find((unit) => unit.team === 'radiant');
+        Object.assign(creep, laneToWorld(1100), { moveSpeed: 0 });
+        for (const [along, side] of [[2880, 'radiant'], [-2880, 'dire']]) {
+          const hero = state.entities[side + 'Hero'];
+          Object.assign(hero, laneToWorld(along), { hp: 3000, maxHp: 3000 });
+          issueStopCommand(hero.id);
+        }
+        for (const [player, hostileSource] of [[host, 'direFountain'], [guest, 'radiantFountain']]) {
+          const breach = await player.until('snapshot', (msg) => msg.state.projectiles.some((shot) =>
+            shot.kind === 'fountain' && shot.attackerId === hostileSource));
+          assert.equal(find(breach, 'direT2').invulnerable, false);
+          assert.equal(find(breach, 'direT2').backdoorActive, false);
+        }
+      }
+      if (target) state.entities['dire' + target].hp = 0;
+      else state.score.radiant++;
+      for (const player of [host, guest]) {
+        const result = await player.until('snapshot', (msg) => msg.state.matchResult);
+        assert.equal(result.state.matchResult.winner, 'radiant');
+        assert.equal(result.state.matchResult.reason, reason);
+        assert.equal(result.state.winCondition, winCondition);
+      }
+      for (const player of [host, guest]) player.send('rematch', { swap: true });
+      await Promise.all([host, guest].map((player) => player.until('snapshot', (msg) => !msg.state.matchResult)));
+      const rematch = server.manager.rooms.get(code).match.engine.state;
+      assert.equal(rematch.winCondition, winCondition);
+      assert.ok(rematch.map.structures.every(({ id }) => rematch.entities[id].alive));
+    } finally {
+      host.socket.terminate();
+      guest.socket.terminate();
+    }
+  }
+});
+
 test('both clients learn all eight talents and receive Feast, visible VFX and building armor', async (t) => {
   const server = createGameServer();
   server.http.listen(0, '127.0.0.1');
@@ -123,7 +198,7 @@ test('both clients learn all eight talents and receive Feast, visible VFX and bu
     assert.equal(own(snapshot).abilities.feast, 1);
     assert.equal(own(snapshot).souls, 15);
     assert.ok(own(snapshot).modifiers.feast.remaining > 7.5);
-    assert.ok(snapshot.state.entities.filter(({ type }) => type === 'tower')
+    assert.ok(snapshot.state.entities.filter(({ structure }) => structure === 'T1')
       .every(({ visibleArmorReduction }) => visibleArmorReduction === 4));
   }
 });
@@ -186,7 +261,7 @@ test('two sockets play, reconnect, rematch with swapped sides, and time out', as
     url = 'ws://' + host + '/ws';
   assert.deepEqual(await (await fetch('http://' + host + '/health')).json(), {
     ok: true,
-    version: '3.3.0',
+    version: '3.4.0',
   });
   assert.equal(CHANGELOG[0].version, GAME_VERSION);
   const a = await client(url),

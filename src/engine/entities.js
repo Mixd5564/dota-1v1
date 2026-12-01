@@ -1,4 +1,5 @@
-import { BACKPACK_SIZE, BASE_HERO_MR, HERO, INVENTORY_SIZE, LEVEL_THRESHOLDS, STARTING_GOLD, TOWER } from './config.js';
+import { BACKPACK_SIZE, BASE_HERO_MR, HERO, INVENTORY_SIZE, LEVEL_THRESHOLDS, STARTING_GOLD } from './config.js';
+import { STRUCTURE_STATS } from './structures.js';
 import { syncAttackCooldown } from './attributes.js';
 import { createAbilityState } from './abilities.js';
 import { createTpSlot } from './tp.js';
@@ -59,11 +60,11 @@ function createHero(id, team, spawn, angle) {
 }
 
 export function createEntities(map) {
-  const [radiant, dire] = map.towers;
   const [radiantFountain, direFountain] = map.bases;
   return {
-    radiantT1: createUnit('radiantT1', 'tower', 'radiant', radiant, TOWER),
-    direT1: createUnit('direT1', 'tower', 'dire', dire, TOWER),
+    ...Object.fromEntries(map.structures.map((entry) => [entry.id, {
+      ...createUnit(entry.id, entry.type, entry.faction, entry, STRUCTURE_STATS[entry.kind]), structure: entry.kind,
+    }])),
     radiantHero: createHero('radiantHero', 'radiant', radiantFountain, -Math.PI / 4),
     direHero: createHero('direHero', 'dire', direFountain, 3 * Math.PI / 4),
   };

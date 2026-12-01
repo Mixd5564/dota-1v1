@@ -6,6 +6,7 @@ import { addItemEffect, chargeEnergyItem } from './items.js';
 import { clearPath } from './movement.js';
 import { getFeastAttackSpeed, getFeastCastSpeed, getSoulLimit, getTalentBonus } from './talents.js';
 import { cancelTpOrder } from './tp.js';
+import { isStructure } from './structures.js';
 
 export const ABILITY_SLOTS = ['Q', 'W', 'E', 'D', 'P', 'R'];
 export const ABILITY_KEYS = { Q: 'raze', W: 'raze', E: 'raze', D: 'feast', P: 'presence', R: 'requiem' };
@@ -122,7 +123,7 @@ export function activateFeast(state, hero, cast) {
 }
 
 function canHit(hero, target) {
-  return target.type !== 'tower' && isEnemy(hero, target);
+  return !isStructure(target) && isEnemy(hero, target);
 }
 
 function releaseRaze(state, hero, cast, dealMagicDamage, dealAttackDamage) {

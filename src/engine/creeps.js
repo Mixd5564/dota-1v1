@@ -1,9 +1,11 @@
 import { LANE_CREEP_MOVE_SPEED } from './config.js';
 import { createUnit } from './entities.js';
-import { laneToWorld } from './map.js';
+import { getElevation, laneToWorld } from './map.js';
 import { distanceBetween, moveUnit, resolveAlliedHeroCollision } from './movement.js';
 import { getMoveSpeed, toWorldSpeed } from './modifiers.js';
 import { isEnemy, nearestEnemyIn, setAttackTarget } from './targeting.js';
+import { isStructureInvulnerable } from './structures.js';
+import { hasLineOfSight } from './vision.js';
 
 const WAVE_INTERVAL = 30;
 const DETECTION_RANGE = 300;
@@ -70,7 +72,9 @@ export function chooseCreepTarget(state, creep) {
   const forced = state.entities[creep.aggroTargetId];
   if (state.matchTime < creep.aggroUntil - 1e-8 && isEnemy(creep, forced)) return forced;
   creep.aggroTargetId = null;
-  return nearestEnemyIn(state.units, creep, DETECTION_RANGE, (unit) => unit.type !== 'courier');
+  return nearestEnemyIn(state.units, creep, DETECTION_RANGE, (unit) => unit.type !== 'courier'
+    && !isStructureInvulnerable(state, unit)
+    && (getElevation(unit.x, unit.y) !== 2 || hasLineOfSight(creep, unit, state)));
 }
 
 export function separateCreeps(creeps, dt, entities) {

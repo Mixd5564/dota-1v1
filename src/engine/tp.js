@@ -17,9 +17,9 @@ export function createTpSlot() {
 }
 
 export function getTpTargets(state, hero) {
-  const fountain = state.map.bases.find(({ faction }) => faction === hero.team);
-  const tower = state.entities[`${hero.team}T1`];
-  return tower.alive ? [fountain, tower] : [fountain];
+  const fountain = state.entities[hero.team + 'Fountain'];
+  return [fountain, ...state.map.structures.filter(({ faction, type }) => faction === hero.team && type !== 'fountain')
+    .map(({ id }) => state.entities[id]).filter((unit) => unit?.alive)];
 }
 
 export function canCastTp(state, hero) {
@@ -29,14 +29,17 @@ export function canCastTp(state, hero) {
 
 export function startTp(state, hero, x, y) {
   if (!canCastTp(state, hero) || !Number.isFinite(x) || !Number.isFinite(y)) return false;
-  const [fountain, tower] = getTpTargets(state, hero);
+  const [fountain, ...structures] = getTpTargets(state, hero);
   const click = { x, y };
   let destination = { x: fountain.x, y: fountain.y };
-  if (tower && distanceBetween(tower, click) < distanceBetween(fountain, click)) {
-    const direction = distanceBetween(tower, click) ? click : fountain;
-    const angle = Math.atan2(direction.y - tower.y, direction.x - tower.x);
-    destination = resolveCliffCollision(tower.x, tower.y,
-      tower.x + Math.cos(angle) * LANDING_RADIUS, tower.y + Math.sin(angle) * LANDING_RADIUS, hero.radius);
+  let target = fountain;
+  for (const unit of structures) if (distanceBetween(unit, click) < distanceBetween(target, click)) target = unit;
+  if (target !== fountain) {
+    const direction = distanceBetween(target, click) > EPSILON ? click : fountain;
+    const angle = Math.atan2(direction.y - target.y, direction.x - target.x);
+    const landing = target.structure === 'T1' ? LANDING_RADIUS : 76;
+    destination = resolveCliffCollision(target.x, target.y,
+      target.x + Math.cos(angle) * landing, target.y + Math.sin(angle) * landing, hero.radius);
   }
   if (!isWtfMode(state, hero)) {
     hero.mana -= TP_MANA;

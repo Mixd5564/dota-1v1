@@ -2,6 +2,7 @@ import { WORLD } from '../engine/config.js';
 import { getTpTargets } from '../engine/tp.js';
 import { laneToWorld } from '../engine/map.js';
 import { isEntityVisible, isPointVisible } from '../engine/vision.js';
+import { isStructure, STRUCTURE_LABELS } from '../engine/structures.js';
 
 const SIZE = 196;
 const EXTENT = Math.hypot(WORLD.width, WORLD.height);
@@ -44,8 +45,38 @@ function drawTerrain(context, map) {
     const edge = (highAlong + riverAlong) / 2;
     band(edge - 8, edge + 8, halfWidth, '#4c504a');
   }
-  for (const { x, y, faction } of map.bases) {
-    dot(context, x, y, 103, faction === 'radiant' ? '#354d39' : '#633c43', COLORS[faction]);
+  for (const { riverAlong, highAlong, halfWidth } of map.baseRamps) {
+    const side = Math.sign(highAlong);
+    band(highAlong, side * EXTENT, 210, side < 0 ? '#637551' : '#4e435b');
+    band(riverAlong, highAlong, halfWidth, '#aba184');
+  }
+}
+
+function drawStructure(context, unit, color) {
+  const { x, y, type, structure } = unit;
+  context.fillStyle = color;
+  if (type === 'tower') {
+    if (structure.startsWith('T4')) {
+      dot(context, x, y, 49, color);
+      dot(context, x, y, 19, '#252733');
+    } else {
+      context.fillRect(x - 41, y - 36, 82, 77);
+      if (structure === 'T2') context.fillRect(x - 15, y - 57, 30, 26);
+      if (structure === 'T3') {
+        for (const offset of [-31, 10]) context.fillRect(x + offset, y - 59, 21, 28);
+      }
+    }
+  } else if (type === 'fountain') {
+    dot(context, x, y, 93, '#252733', color);
+    dot(context, x, y, 35, color);
+  } else if (structure === 'Ancient') {
+    context.beginPath();
+    context.moveTo(x, y - 72); context.lineTo(x + 62, y); context.lineTo(x, y + 72); context.lineTo(x - 62, y);
+    context.closePath(); context.fill();
+  } else if (structure === 'MeleeBarracks') {
+    context.fillRect(x - 49, y - 29, 98, 58);
+  } else {
+    context.fillRect(x - 30, y - 45, 60, 90);
   }
 }
 
@@ -56,6 +87,7 @@ export function createMinimap(surface, camera, input, fog, blocked) {
   let dragId = null;
   let terrainMap;
   let scale;
+  let latestState;
 
   function resize(pixelRatio) {
     surface.width = surface.height = Math.round(SIZE * pixelRatio);
@@ -94,6 +126,16 @@ export function createMinimap(surface, camera, input, fog, blocked) {
   });
   surface.addEventListener('pointermove', (event) => {
     if (dragId === event.pointerId && !blocked()) moveCamera(event);
+    if (!latestState) return;
+    const { x, y } = pointerWorld(event);
+    let nearest, limit = 145 ** 2;
+    for (const point of latestState.map.structures) {
+      const unit = latestState.entities[point.id];
+      if (!unit?.alive) continue;
+      const distance = (x - unit.x) ** 2 + (y - unit.y) ** 2;
+      if (distance < limit) { limit = distance; nearest = unit; }
+    }
+    surface.title = nearest ? `${STRUCTURE_LABELS[nearest.structure]} · ${nearest.team === 'radiant' ? 'Свет' : 'Тьма'}` : '';
   });
   for (const type of ['pointerup', 'pointercancel', 'lostpointercapture']) {
     surface.addEventListener(type, (event) => {
@@ -104,6 +146,7 @@ export function createMinimap(surface, camera, input, fog, blocked) {
   return {
     resize,
     draw(state) {
+      latestState = state;
       if (terrainMap !== state.map) {
         terrainContext.setTransform(scale, 0, 0, scale, 0, 0);
         drawTerrain(terrainContext, state.map);
@@ -115,10 +158,9 @@ export function createMinimap(surface, camera, input, fog, blocked) {
       fog.draw(context, state);
       for (const unit of state.units) {
         if (!unit.alive || !isEntityVisible(state, state.hero.team, unit)) continue;
-        if (unit.type === 'tower') {
+        if (isStructure(unit)) {
           context.globalAlpha = isPointVisible(state, state.hero.team, unit.x, unit.y) ? 1 : 0.65;
-          context.fillStyle = COLORS[unit.team === state.hero.team ? 'radiant' : 'dire'];
-          context.fillRect(unit.x - 34, unit.y - 34, 68, 68);
+          drawStructure(context, unit, COLORS[unit.team]);
           context.globalAlpha = 1;
         } else if (unit.type === 'creep') {
           dot(context, unit.x, unit.y, 16, COLORS[unit.team === state.hero.team ? 'radiant' : 'dire']);

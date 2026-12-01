@@ -50,17 +50,17 @@ test('an away purchase is delivered at flying speed, assembles Treads and stacks
   assert.ok(engine.consumeSoundEvents().some(({ id }) => id === 'courier_deliver'));
   engine.update(1);
   assert.ok(Math.abs(distanceBetween(courier.base, courier) - 209) < 1e-7);
-  engine.update(3.5);
+  engine.update(14);
   assert.equal(hero.inventory[0].id, 'power_treads');
   assert.equal(hero.tpSlot.charges, 4);
   assert.equal(courier.status, 'returning');
   assert.deepEqual(courier.cargo, []);
   assert.ok(engine.buyItem(hero.id, 'tango'));
   assert.equal(engine.commandCourierDeliver('radiant'), true);
-  engine.update(4.5);
+  engine.update(14.5);
   assert.equal(courier.status, 'delivering');
   assert.equal(courier.cargo[0].id, 'tango');
-  engine.update(10);
+  engine.update(31);
   assert.equal(courier.status, 'idle_base');
   assert.deepEqual(courier.cargo, []);
   assert.equal(hero.backpack[0].id, 'tango');
@@ -79,7 +79,7 @@ test('mixed Wand recipe keeps charges from a live Stick and stash supports full 
   assert.ok(engine.buyItem(hero.id, 'recipe_magic_wand'));
   hero.inventory[0].charges = 8;
   engine.commandCourierDeliver('radiant');
-  engine.update(5);
+  engine.update(15);
   assert.equal(hero.inventory[0].id, 'magic_wand');
   assert.equal(hero.inventory[0].charges, 8);
   engine.buyItem(hero.id, 'boots');
@@ -148,11 +148,11 @@ test('TP consumes 75 mana and a scroll, ignores move orders and lands 140 px on 
 
 test('Stop and death consume TP, and a destroyed T1 is excluded from targeting', () => {
   const engine = setup({ mode: 'sandbox' });
-  const { state: { hero, couriers, entities } } = engine;
+  const { state: { hero, entities } } = engine;
   const tower = entities.radiantT1;
   tower.alive = false;
   assert.ok(engine.issueTpCommand(tower.x, tower.y));
-  assert.deepEqual(hero.tpChannel.destination, { x: couriers.radiant.base.x, y: couriers.radiant.base.y });
+  assert.ok(distanceBetween(hero.tpChannel.destination, entities.radiantT2) < 80);
   engine.issueStopCommand();
   assert.equal(hero.tpChannel, null);
   assert.equal(hero.tpSlot.cooldown, 80);
@@ -315,7 +315,7 @@ test('Dire thinks at each selected interval, auto-delivers and only hard plants 
     assert.equal(bot.abilities.raze, 1);
     engine.update(0.02);
     assert.equal(bot.abilities.raze, 2);
-    engine.update(7);
+    engine.update(17);
     assert.equal(bot.inventory[0].id, 'tango');
     const ward = state.wards.find(({ team }) => team === 'dire');
     assert.equal(Boolean(ward), botDifficulty === 'hard');
@@ -332,6 +332,7 @@ test('hard anticipates an incoming last hit and easy stays in lane when runes sp
     engine.update(0.005);
     const creep = state.creeps[1];
     const point = laneToWorld(100);
+    state.entities.direT1.attackRange = 0;
     state.creeps = [creep];
     state.units = state.units.filter((unit) => unit.type !== 'creep' || unit === creep);
     Object.assign(creep, point, { hp: 100, destination: point });

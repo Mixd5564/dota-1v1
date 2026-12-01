@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { laneToWorld } from '../src/engine/map.js';
 import { createEngine } from '../src/engine/engine.js';
 import { UI_LABELS } from '../src/ui/labels.js';
 import { hoverRanges, mapRanges } from '../src/render3d/rangeGeometry.js';
@@ -36,13 +37,14 @@ test('inventory ranges reflect placement, charge and blink mechanics', () => {
 
 test('Alt highlights living towers and active allied wards', () => {
   const { state } = createEngine();
+  Object.assign(state.hero, laneToWorld(0));
   state.wards.push(
     { x: 10, y: 20, team: 'radiant', expiresAt: 3 },
     { x: 30, y: 40, team: 'radiant', expiresAt: state.matchTime },
     { x: 50, y: 60, team: 'dire', expiresAt: 3 },
   );
-  assert.deepEqual(mapRanges(state, true, false).map(({radius}) => radius), [400, 400, 680]);
+  assert.deepEqual(mapRanges(state, true, false).map(({radius}) => radius), [400, 400, 400, 400, 680]);
   assert.deepEqual(mapRanges(state, false, false), []);
   state.entities.direT1.alive = false;
-  assert.deepEqual(mapRanges(state, true, false).map(({radius}) => radius), [400, 680]);
+  assert.deepEqual(mapRanges(state, true, false).map(({radius}) => radius), [400, 400, 400, 680]);
 });

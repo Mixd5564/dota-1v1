@@ -1,4 +1,5 @@
 import { getItemValue } from './items.js';
+import { isStructure } from './structures.js';
 
 export function createMatchStats() {
   const side = () => ({ deaths: 0, goldEarned: 0, heroDamage: 0, towerDamage: 0, razeCasts: 0, razeHits: 0, runesPicked: 0 });
@@ -18,7 +19,7 @@ export function recordDamage(state, attacker, target, damage) {
   if (attacker?.type !== 'hero' || attacker.team === target.team || damage <= 0) return;
   const stats = state.matchStats[attacker.team];
   if (target.type === 'hero') stats.heroDamage += Math.min(damage, target.hp);
-  if (target.type === 'tower') stats.towerDamage += Math.min(damage, target.hp);
+  if (isStructure(target)) stats.towerDamage += Math.min(damage, target.hp);
 }
 
 export function getNetWorth(hero, courier) {

@@ -10,6 +10,7 @@ import { TANGO_RANGE } from './trees.js';
 import { TALENT_TIERS } from './talents.js';
 import { isEntityVisible, isPointVisible } from './vision.js';
 import { getQuickbuyComponents } from './quickbuy.js';
+import { hasBackdoor, isStructureInvulnerable } from './structures.js';
 
 const RAZE_BANDS = [['Q', 30, 175], ['W', 155, 300], ['E', 280, 425]];
 const FACING_TOLERANCE = 0.22;
@@ -53,8 +54,12 @@ function lanePosition(state, allies, enemies) {
 
 export function createBot(engine) {
   const { state } = engine;
-  const { direHero: hero, radiantHero: rival, radiantT1: tower } = state.entities;
+  const { direHero: hero, radiantHero: rival, radiantT1: enemyT1, radiantFountain: enemyFountain } = state.entities;
   const fountain = state.map.bases.find(({ faction }) => faction === hero.team);
+  const enemyLimit = worldToLane(enemyFountain.x, enemyFountain.y).along + enemyFountain.attackRange + 42;
+  const safe = (unit) => worldToLane(unit.x, unit.y).along >= enemyLimit;
+  const front = (team) => ['T1', 'T2', 'T3', 'T4Left', 'T4Right', 'Ancient']
+    .map((kind) => state.entities[team + kind]).find((building) => building.alive);
   const { botDifficulty } = state;
   const easy = botDifficulty === 'easy';
   const hard = botDifficulty === 'hard';
@@ -132,6 +137,7 @@ export function createBot(engine) {
   }
 
   function moveTo(point, tolerance = POSITION_TOLERANCE) {
+    if (!safe(point)) point = laneToWorld(enemyLimit);
     if (distanceBetween(hero, point) <= tolerance) {
       if (hero.waypoints.length || hero.attackTargetId || hero.faceTarget || hero.casting) {
         engine.issueStopCommand(hero.id);
@@ -260,7 +266,7 @@ export function createBot(engine) {
     },
     update(dt) {
       if (state.sandbox.botFrozen) return;
-      const ownTower = state.entities.direT1;
+      const ownTower = state.winCondition === 'ancient' ? front('dire') ?? state.entities.direT1 : state.entities.direT1;
       if (hard && !usedGlyph && ownTower.alive && ownTower.hp < ownTower.maxHp * 0.35
         && state.matchTime - ownTower.lastDamageAt <= 1) {
         usedGlyph = engine.triggerGlyph(ownTower.team);
@@ -271,12 +277,18 @@ export function createBot(engine) {
       levelAbilities();
       shop();
       if (hero.modifiers.fear) return;
+      if (!safe(hero)) {
+        moveTo(laneToWorld(enemyLimit + 64));
+        return;
+      }
 
       const health = hero.hp / hero.maxHp;
       if (hero.casting && health >= 0.12) return;
       if (health < 0.26) retreatingToFountain = true;
+      const tower = state.map.towers.map(({ id }) => state.entities[id])
+        .find((unit) => unit.team === 'radiant' && unit.alive && inRange(unit, hero)) ?? enemyT1;
       const underTower = tower.alive && inRange(tower, hero);
-      const rivalVisible = rival.alive && !rival.modifiers.cyclone && isEntityVisible(state, hero.team, rival);
+      const rivalVisible = rival.alive && safe(rival) && !rival.modifiers.cyclone && isEntityVisible(state, hero.team, rival);
       const rivalNearby = rivalVisible && distanceBetween(hero, rival) <= 430;
       useItems(health, underTower || rivalNearby);
       if (hero.treeOrder && !underTower && !retreatingToFountain) return;
@@ -313,7 +325,8 @@ export function createBot(engine) {
         return;
       }
 
-      const enemies = state.creeps.filter((creep) => creep.alive && creep.team !== hero.team && isEntityVisible(state, hero.team, creep));
+      const enemies = state.creeps.filter((creep) => creep.alive && creep.team !== hero.team && safe(creep)
+        && isEntityVisible(state, hero.team, creep));
       if (hard && !underTower && health > 0.45 && contestRune()) return;
       if (useAbilities(enemies, rivalVisible)) return;
       const lastHit = findLastHit(enemies);
@@ -331,6 +344,24 @@ export function createBot(engine) {
         && enemies.filter((creep) => distanceBetween(hero, creep) <= 200).length < 3) {
         attack(rival, false);
         return;
+      }
+      if (state.winCondition === 'ancient') {
+        if (enemies.some((creep) => distanceBetween(creep, ownTower) < 420) && distanceBetween(hero, ownTower) > 250) {
+          moveTo(ownTower, 170);
+          return;
+        }
+        const objective = front('radiant');
+        if (objective && safe(objective) && !isStructureInvulnerable(state, objective)
+          && allies.some((creep) => distanceBetween(creep, objective) < 430)) {
+          if (!hasBackdoor(state, objective)) attack(objective, false);
+          else moveTo(objective, hero.attackRange);
+          return;
+        }
+        if (!enemyT1.alive && objective && allies.length && !underTower) {
+          const lead = Math.min(...allies.map((creep) => worldToLane(creep.x, creep.y).along));
+          moveTo(laneToWorld(Math.max(worldToLane(objective.x, objective.y).along + 315, lead + 160)));
+          return;
+        }
       }
       if (hard && !underTower) {
         if (hero.wardOrder) return;

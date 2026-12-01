@@ -51,7 +51,8 @@ test('the buff grants exactly three seconds of regeneration after leaving the al
 });
 
 test('the enemy fountain grants only base regeneration', () => {
-  const { hero, enemy, issueStopCommand, update } = setup();
+  const { hero, enemy, issueStopCommand, state, update } = setup();
+  state.entities.direFountain.alive = false;
   Object.assign(hero, enemy);
   issueStopCommand();
   update(1);

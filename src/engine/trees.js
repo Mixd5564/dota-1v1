@@ -9,7 +9,7 @@ export const PLANTED_RADIUS = 12;
 
 const distance = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
 const landmarks = [
-  ...map.towers.map((point) => [point, 165]),
+  ...map.structures.map((point) => [point, 165]),
   ...map.bases.map((point) => [point, map.fountainRadius + 45]),
   ...map.runeSpots.map((point) => [point, 90]),
 ];
@@ -77,7 +77,7 @@ export function canPlantTree(state, x, y) {
   if (!isGroundPointWalkable(x, y, PLANTED_RADIUS)) return false;
   const point = { x, y };
   return !map.bases.some((base) => distance(point, base) < map.fountainRadius + PLANTED_RADIUS)
-    && !map.towers.some((tower) => distance(point, tower) < 60 + PLANTED_RADIUS)
+    && !map.structures.some((building) => distance(point, building) < 60 + PLANTED_RADIUS)
     && !map.runeSpots.some((rune) => distance(point, rune) < 28 + PLANTED_RADIUS)
     && !state.units.some((unit) => unit.type === 'hero' && unit.alive && distance(point, unit) < unit.radius + PLANTED_RADIUS)
     && !state.trees.some((tree) => distance(point, tree) < tree.radius + PLANTED_RADIUS);

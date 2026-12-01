@@ -1,12 +1,13 @@
 import * as T from 'three';
 import { PanControls } from './panControls.js';
 import { terrainHeight, clampCamera, worldToEngine, DEFAULT_ZOOM_DISTANCE, clampZoomDistance } from './coords.js';
+import { WORLD } from '../engine/config.js';
 export class Camera extends PanControls {
   view = new T.PerspectiveCamera(44, 1, 1, 6500);
   ray = new T.Raycaster();
   distance = DEFAULT_ZOOM_DISTANCE;
   desiredDistance = DEFAULT_ZOOM_DISTANCE;
-  focus = { x: 1200, y: 1200 };
+  focus = { x: WORLD.width / 2, y: WORLD.height / 2 };
   terrain = [];
   colliders = [];
   resize(width, height) {

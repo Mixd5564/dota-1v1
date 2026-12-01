@@ -111,7 +111,7 @@ test('Dire retreats below 26% health, heals at the fountain and then returns to 
   update(0.2);
   assert.equal(bot.targetX, fountain.x);
   assert.equal(bot.targetY, fountain.y);
-  for (let i = 0; i < 80 && distanceBetween(bot, fountain) > state.map.fountainRadius; i++) update(0.1);
+  for (let i = 0; i < 240 && distanceBetween(bot, fountain) > state.map.fountainRadius; i++) update(0.1);
   assert.ok(distanceBetween(bot, fountain) <= state.map.fountainRadius);
   assert.ok(bot.hp < bot.maxHp * 0.82);
   update(0.4);
@@ -130,7 +130,7 @@ test('Dire retreats below 26% health, heals at the fountain and then returns to 
   update(0.5);
   assert.ok(distanceBetween(bot, fountain) > state.map.fountainRadius);
   assert.ok(bot.modifiers.fountainRejuvenation);
-  update(7);
+  update(20);
   assert.ok(Math.abs(worldToLane(bot.x, bot.y).along - state.map.direStairs.highAlong) <= 20);
   assert.equal(bot.modifiers.fountainRejuvenation, undefined);
 });

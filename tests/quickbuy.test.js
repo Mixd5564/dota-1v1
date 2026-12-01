@@ -37,9 +37,9 @@ test('Quickbuy assembles using inventory, stash and courier without double-payin
   assert.ok(engine.buyQuickbuy());
   assert.equal(hero.gold, 500);
   assert.equal(courier.cargo.length, 1);
-  engine.update(5);
+  engine.update(15);
   assert.ok(engine.commandCourierDeliver(hero.team));
-  engine.update(20);
+  engine.update(40);
   assert.equal(courier.cargo.length, 0);
   const wand = hero.inventory.find((item) => item?.id === 'magic_wand');
   assert.equal(wand.charges, 7);

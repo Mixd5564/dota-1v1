@@ -14,7 +14,7 @@ import { FULL_SELL_TIME } from './sellback.js';
 
 export const ITEMS = {
   [TP_SCROLL]: { name: 'Town Portal Scroll', cost: 100, charges: 1,
-    description: `Фонтан или союзная Т1. Подготовка ${TP_DURATION} с, ${TP_MANA} маны, КД ${TP_COOLDOWN} с.` },
+    description: `Фонтан или живая союзная постройка. Подготовка ${TP_DURATION} с, ${TP_MANA} маны, КД ${TP_COOLDOWN} с.` },
   iron_branch: { name: 'Iron Branch', short: 'BR', cost: 50, attributes: { all: 1 }, treeRange: BRANCH_RANGE,
     description: `Сажает Счастливое деревце на ${PLANTED_LIFETIME} с. Дальность ${BRANCH_RANGE}. Двойное нажатие сажает перед героем.` },
   tango: { name: 'Tango', short: 'TG', cost: 90, charges: TANGO.charges, stackable: true,

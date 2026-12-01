@@ -31,7 +31,7 @@ test('waves spawn together at 0s and every 30s with three melee and one ranged p
 
 test('opposing waves exchange damage on the river; overlapping creeps separate', () => {
   const game = setup();
-  game.update(8);
+  game.update(9.5);
   for (const team of ['radiant', 'dire']) {
     assert.ok(game.state.creeps.some((creep) => creep.team === team
       && getElevation(creep.x, creep.y) === 0 && creep.hp < creep.maxHp
@@ -118,7 +118,7 @@ test('hero attack orders pull nearby enemy creeps for 2.3s with a 3s cooldown', 
   const closer = game['radiant-1-0'];
   placeHero(game, -230);
   Object.assign(creep, laneToWorld(-30), { moveSpeed: 0 });
-  Object.assign(closer, laneToWorld(-10), { moveSpeed: 0 });
+  Object.assign(closer, laneToWorld(-10), { moveSpeed: 0, attackRange: 0 });
   const attackHero = () => {
     game.issueAttackCommand(game.direHero.id);
     game.issueStopCommand();

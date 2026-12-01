@@ -83,8 +83,8 @@ export function makeTerrain(scene, mask) {
   fog.generateMipmaps = false;
   const clock = { value: 0 };
   const lightPhase = { value: 0 };
-  const ground = [], extent = 1730, bank = map.riverHalfWidth;
-  const top = elevationToWorldY(1);
+  const ground = [], extent = Math.hypot(WORLD.width, WORLD.height) / 2 + 40, bank = map.riverHalfWidth;
+  const top = elevationToWorldY(1), upper = elevationToWorldY(2);
   function surface(color, kind, texture, { vertexColors = false } = {}) {
     const water = kind === 'water';
     const land = kind === 'radiant' || kind === 'dire';
@@ -184,7 +184,7 @@ export function makeTerrain(scene, mask) {
     for (const geo of blocks) geo.dispose();
   }
 
-  function cliff(side, left, right, mat) {
+  function cliff(side, left, right, mat, boundary = bank, low = -10, high = top, name = 'River cliff') {
     const positions = [], uv = [], colors = [], indices = [];
     const segments = Math.ceil((right - left) / 31);
     const palette = side < 0 ? [0x514d3b, 0x827b62, 0x6b674f, 0x9b9472]
@@ -194,9 +194,9 @@ export function makeTerrain(scene, mask) {
         + (col === 0 || col === segments ? 0 : Math.sin(col * 8.59) * 7);
       for (let row = 0; row <= 4; row++) {
         const detail = Math.sin(col * 4.23 + row * 7.7);
-        const y = row === 0 ? -10 : row === 4 ? top : row * 12 - 9 + detail * 3.5;
+        const y = low + (high - low) * row / 4 + (row === 0 || row === 4 ? 0 : detail * 3.5);
         const inset = row === 0 || row === 4 || col === 0 || col === segments ? 0 : 2 + detail * 3.25;
-        const point = laneToWorld(side * (bank - inset), across);
+        const point = laneToWorld(side * (boundary - inset), across);
         positions.push(point.x, y, point.y);
         uv.push(across / 62, y / 45);
         const tint = new T.Color(palette[Math.floor((detail + 1) * 1.99)]);
@@ -213,7 +213,7 @@ export function makeTerrain(scene, mask) {
     geo.setAttribute('uv', new T.Float32BufferAttribute(uv, 2));
     geo.setAttribute('color', new T.Float32BufferAttribute(colors, 3));
     geo.computeVertexNormals();
-    mount(geo, mat, 'River cliff', { castShadow: true });
+    mount(geo, mat, name, { castShadow: true });
   }
 
   floor(-bank, bank, -extent, extent, -10, surface(0x557268, 'riverbed', textures.stone), 'Riverbed');
@@ -225,10 +225,17 @@ export function makeTerrain(scene, mask) {
     const biome = s < 0 ? 'radiant' : 'dire';
     const land = surface(0xffffff, biome, s < 0 ? textures.turf : textures.ash);
     for (const [l, r] of [[-extent, -w], [w, extent]]) {
-      floor(riverAlong, s * extent, l, r, top, land, biome + ' bank');
+      floor(riverAlong, s * map.baseApproach, l, r, top, land, biome + ' bank');
       cliff(s, l, r, rockFace);
     }
-    floor(highAlong, s * extent, -w, w, top, land, biome + ' mid');
+    floor(highAlong, s * map.baseApproach, -w, w, top, land, biome + ' mid');
+    const base = map.baseRamps[s < 0 ? 0 : 1];
+    for (const [l, r] of [[-extent, -base.halfWidth], [base.halfWidth, extent]]) {
+      floor(base.riverAlong, s * extent, l, r, upper, land, biome + ' base flank');
+      cliff(s, l, r, rockFace, map.baseApproach, top, upper, biome + ' base cliff');
+    }
+    const court = surface(s < 0 ? 0xa39c7c : 0x645266, biome + 'court', textures.stone);
+    floor(base.highAlong, s * extent, -base.halfWidth, base.halfWidth, upper, court, biome + ' base court');
     const depth = Math.abs(highAlong - riverAlong) / STAIR_STEPS;
     const treadColors = s < 0 ? [0xb9a68c, 0xa89b80, 0xa4a681, 0xc2ad93]
       : [0x696068, 0x7d6a70, 0x665d65, 0x715b60];
@@ -248,6 +255,19 @@ export function makeTerrain(scene, mask) {
     }
     masonryBatch(treads, masonry, biome + ' stairs', true);
     masonryBatch(parapets, masonry, biome + ' stair parapets', false);
+    const baseDepth = Math.abs(base.highAlong - base.riverAlong) / STAIR_STEPS;
+    const baseTreads = Array.from({ length: STAIR_STEPS }, (_, i) => block({
+      along: base.riverAlong + s * (i + .5) * baseDepth, across: 0, length: baseDepth,
+      width: base.halfWidth * 2, base: top - 1, height: elevationToWorldY((i + 1) / STAIR_STEPS) + 1,
+      tint: treadColors[i % treadColors.length],
+    }));
+    masonryBatch(baseTreads, masonry, biome + ' base stairs', true);
+    const rails = [-1, 1].flatMap((side) => Array.from({ length: 4 }, (_, i) => block({
+      along: base.riverAlong + s * (i + .5) * baseDepth * 2, across: side * (base.halfWidth + 7),
+      length: baseDepth * 2 - .35, width: 14, base: top - 1, height: 50 + i * 2,
+      tint: treadColors[i % treadColors.length],
+    })));
+    masonryBatch(rails, masonry, biome + ' base parapets', false);
   }
   return {
     ground, visibility: fog,

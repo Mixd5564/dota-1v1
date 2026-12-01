@@ -87,3 +87,15 @@
 .fullscreen-prompt button { padding: 8px 11px; border: 1px solid #756650; border-radius: 4px; background: #232734; color: #f0e2c7; cursor: pointer; }
 .fullscreen-prompt .fullscreen-enter { background: linear-gradient(#ac8349, #6e4b26); color: #fff3d4; font-weight: 700; }
 .fullscreen-prompt :focus-visible { outline: 2px solid #f4c578; outline-offset: 3px; }
+.start-menu .win-choice select {
+  display: block;
+  width: 100%;
+  margin-top: 5px;
+  padding: 6px 8px;
+  border: 1px solid #7d6749;
+  border-radius: 3px;
+  background: #222630;
+  color: #fae3b2;
+  font: inherit;
+}
+.start-menu .win-choice select:disabled { opacity: 1; }

@@ -103,6 +103,7 @@
   display: grid;
   gap: 3px;
 }
+.match-condition { padding: 3px 6px; border: 1px solid #6c5a40; border-radius: 3px; background: #171d25; color: #e7c994; white-space: nowrap; text-align: center; }
 .day-emblem {
   position: absolute;
   top: -10px;
@@ -616,9 +617,16 @@
 .hero-actions { display: grid; min-width: 0; gap: var(--hud-cell-gap); }
 .ability-grid {
   display: grid;
-  grid-template-columns: var(--hud-talent-size) var(--hud-innate-size) repeat(5, minmax(0, 1fr));
+  container-type: inline-size;
+  --talent-width: calc(var(--hud-talent-size) - 8px);
+  --innate-width: calc(var(--hud-innate-size) - 9px);
+  --action-width: round(down, calc((100cqw - var(--talent-width) - var(--innate-width) - 7 * var(--hud-cell-gap)) / 6), 1px);
+  grid-template-columns: var(--talent-width) var(--innate-width) repeat(6, minmax(0, 1fr));
   gap: var(--hud-cell-gap);
 }
+.ability-grid > .ability[data-slot] { width: var(--action-width); max-width: 100%; justify-self: center; }
+.ability-grid > :is(.talent-slot, .innate) { translate: -2px 0; }
+.ability.innate .innate-medallion { padding: 3px; }
 .talent-slot, .ability {
   position: relative;
   display: grid;
@@ -707,18 +715,6 @@
 .ability {
   text-align: center;
 }
-.ability-pair {
-  display: grid;
-  grid-template-columns: minmax(0, 1.12fr) minmax(0, .88fr);
-  gap: 2px;
-  min-width: 0;
-  min-height: 0;
-}
-.ability-pair .ability { grid-template-rows: minmax(0, 1fr) var(--hud-rank-height); }
-.ability-pair .ability-icon { height: 100%; aspect-ratio: auto; }
-.ability-pair .ability-icon img { object-fit: contain; }
-.ability-pair .ability-rank { gap: 1px; }
-.ability-pair .ability-hotkey, .ability-pair .mana-cost { max-width: calc(100% - 4px); padding-inline: 1px; }
 .ability-hotkey {
   position: absolute;
   z-index: 2;
@@ -1210,6 +1206,8 @@
 .sandbox-panel [data-sandbox="sandboxSkipPrematch"] { grid-column: 1 / -1; }
 .sandbox-panel button[aria-pressed="true"] { border-color: #98c28a; background: #334c38; }
 .sandbox-reset { grid-column: 1 / -1; }
+.sandbox-travel { display: grid; gap: 2px; min-width: 0; color: var(--hud-gold); font-size: 10px; }
+.sandbox-travel select { min-width: 0; width: 100%; background: #1d242f; color: var(--hud-text); border: 1px solid var(--hud-trim); }
 
 .economy-dock {
   position: fixed;

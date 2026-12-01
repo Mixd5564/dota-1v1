@@ -3,7 +3,8 @@ import {
   getAbilityStats, nextAbilityLevelRequirement, soulDamage, soulDamagePerSoul,
 } from '../engine/abilities.js';
 import { BACKPACK_ACTIVATION_DELAY, BACKPACK_SIZE, FEAST, FOUNTAIN_REJUVENATION, GLYPH, GAME_VERSION,
-  HASTE_MOVE_SPEED, INVENTORY_SIZE, isWtfMode, NECROMASTERY } from '../engine/config.js';
+  HASTE_MOVE_SPEED, INVENTORY_SIZE, isWtfMode, NECROMASTERY, WIN_CONDITIONS } from '../engine/config.js';
+import { hasBackdoor, isStructure, isStructureInvulnerable, STRUCTURE_LABELS } from '../engine/structures.js';
 import { GLYPH_DURATION, GLYPH_COOLDOWN, canActivateGlyph, glyphCooldown } from '../engine/glyph.js';
 import { getAttackSpeed, getAttribute, getMagicResistanceBreakdown } from '../engine/attributes.js';
 import { ITEMS, getAttributeBonuses, getSellPrice, isInBaseShop, isItemReserved } from '../engine/items.js';
@@ -60,6 +61,8 @@ const percent = (fraction) => `${Number((fraction * 100).toFixed(2))}%`;
 const EFFECTS = {
   glyph: ['Укрепление', null, GLYPH_DURATION, 'Постройки и линейные крипы временно защищены.'],
   invulnerable: ['Неуязвимость', null, null, 'Защита от урона.'],
+  backdoor: ['Защита от бэкдора', null, null, 'Урон снижен на 50%. Постройка восстанавливает до 90 HP/с, пока рядом нет вражеских линейных крипов.'],
+  fountainSwipes: ['Нарастающий урон Фонтана', 'fountain', 5, 'Следующий выстрел наносит +3 урона за каждый стак.', true],
   fountainRejuvenation: ['Восстановление фонтана', 'fountain', FOUNTAIN_REJUVENATION.duration, '+5% макс. HP и +6% макс. маны в секунду.'],
   dd: [RUNE_LABELS.dd, 'bottle_dd', RUNES.dd.duration, '+80% к базовому урону.'],
   haste: [RUNE_LABELS.haste, 'bottle_haste', RUNES.haste.duration, `Скорость передвижения ${HASTE_MOVE_SPEED}. Замедления не действуют.`],
@@ -162,6 +165,7 @@ export function createHUD(root, engine, onRematch = () => {}, {
       <time data-field="match-clock">00:00</time>
       <strong class="dire-score" data-field="dire-score">0</strong>
       <div class="match-countdowns">
+        <small class="match-condition" data-field="match-condition" hidden></small>
         <span class="rune-countdown" data-field="rune-countdown" hidden></span>
         <span class="rune-countdown" data-field="day-countdown" hidden></span>
       </div>
@@ -287,7 +291,7 @@ export function createHUD(root, engine, onRematch = () => {}, {
           </div>
           ${ABILITY_SLOTS.map((slot) => {
             const name = escapeLabel(abilityName(slot));
-            return `${slot === 'D' ? '<div class="ability-pair">' : ''}
+            return `
               <div class="ability" data-slot="${slot}">
                 <button type="button" class="ability-upgrade" aria-label="Прокачать: ${name}" hidden>+</button>
                 <button type="button" class="ability-icon" aria-label="${name}, ${slot}" aria-describedby="ability-tip-${slot}">
@@ -301,7 +305,7 @@ export function createHUD(root, engine, onRematch = () => {}, {
                   <div class="tooltip-costs" ${slot === 'P' ? 'hidden' : ''}><b data-field="mana-tip-${slot}"></b><b data-field="cooldown-tip-${slot}"></b></div>
                   <span></span>
                 </div>
-              </div>${slot === 'P' ? '</div>' : ''}`;
+              </div>`;
           }).join('')}
         </div>
         <div class="resource health" role="meter" aria-label="Здоровье"><i></i><span></span><small data-field="hp-regen"></small></div>
@@ -713,10 +717,10 @@ export function createHUD(root, engine, onRematch = () => {}, {
       heroConsole.dataset.unitKind = unit.type;
       heroConsole.dataset.hasMana = String(Boolean(unit.maxMana));
       fields['inspection-label'].hidden = !readOnly;
-      const name = isHero ? UI_LABELS.heroName : UNIT_LABELS[unit.kind ?? unit.type];
+      const name = isHero ? UI_LABELS.heroName : STRUCTURE_LABELS[unit.structure] ?? UNIT_LABELS[unit.kind ?? unit.type];
       fields['unit-name'].textContent = name;
       fields['unit-name'].title = name;
-      setIcon(fields['unit-portrait'], isHero ? 'portrait' : unit.type);
+      setIcon(fields['unit-portrait'], isHero ? 'portrait' : unit.type === 'building' ? 'tower' : unit.type);
       talentPanel.draw(isHero ? hero : null, readOnly);
       for (const team of ['radiant','dire']) {
         const timer = Math.ceil(engine.state.respawns?.[team] ?? engine.state.entities[team+'Hero']?.respawnTimer ?? 0);
@@ -725,6 +729,8 @@ export function createHUD(root, engine, onRematch = () => {}, {
       fields['radiant-score'].textContent = engine.state.score.radiant;
       fields['dire-score'].textContent = engine.state.score.dire;
       const { matchTime, glyph, dayNight } = engine.state;
+      fields['match-condition'].hidden = matchTime >= 0 || engine.state.mode === 'sandbox';
+      fields['match-condition'].textContent = WIN_CONDITIONS[engine.state.winCondition]?.label ?? '';
       const emblem = fields['day-emblem'];
       emblem.dataset.phase = dayNight.phase;
       emblem.setAttribute('aria-label', dayNight.phase === 'night' ? 'Ночь' : 'День');
@@ -793,7 +799,8 @@ export function createHUD(root, engine, onRematch = () => {}, {
       for (const { id, badge, duration } of effects) {
         const unitGlyph = glyph[unit.team];
         const remainingGlyph = (unit.type === 'creep' ? unitGlyph.creepActiveUntil : unitGlyph.activeUntil) - matchTime;
-        const effect = id === 'glyph'
+        const effect = id === 'invulnerable' && isStructure(unit) ? isStructureInvulnerable(engine.state, unit)
+          : id === 'backdoor' ? hasBackdoor(engine.state, unit) : id === 'glyph'
           ? (!readOnly || unit.fortified) && remainingGlyph > 1e-8 && { remaining: remainingGlyph }
           : unit.modifiers[id];
         badge.hidden = id === 'presence' ? reduction <= 0 : !effect;

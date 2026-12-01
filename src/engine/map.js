@@ -30,7 +30,12 @@ function createStairs(side) {
 
 export const radiantStairs = createStairs(-1);
 export const direStairs = createStairs(1);
-const stairs = [radiantStairs, direStairs];
+const baseApproach = 1360;
+const baseHighGround = 1460;
+const baseRamps = [-1, 1].map((side) => ({
+  riverAlong: side * baseApproach, highAlong: side * baseHighGround, halfWidth: 134, lower: 1,
+}));
+const stairs = [radiantStairs, direStairs, ...baseRamps];
 
 // The same wall segments define collision and the visual cliff edges.
 export const cliffWalls = stairs.flatMap(({ riverAlong, highAlong, halfWidth }) => [
@@ -40,25 +45,34 @@ export const cliffWalls = stairs.flatMap(({ riverAlong, highAlong, halfWidth }) 
   { from: riverAlong, to: highAlong, left: halfWidth, right: halfWidth },
 ]);
 
+const positions = [
+  ['T1', 600, 0, 'tower'], ['T2', 1100, 0, 'tower'], ['T3', 1540, 0, 'tower'],
+  ['MeleeBarracks', 1700, -117, 'building'], ['RangedBarracks', 1700, 117, 'building'],
+  ['T4Left', 1840, -91, 'tower'], ['T4Right', 1840, 91, 'tower'],
+  ['Ancient', 1970, 0, 'building'], ['Fountain', 3270, 0, 'fountain'],
+];
+const structures = positions.flatMap(([kind, along, across, type]) =>
+  ['radiant', 'dire'].map((faction, index) => {
+    const side = index ? 1 : -1;
+    return { id: faction + kind, kind, type, faction, ...laneToWorld(side * along, side * across) };
+  }));
+
 export const map = {
   laneHalfWidth: 100,
   riverHalfWidth,
   rampDepth,
   radiantStairs,
   direStairs,
+  baseRamps,
+  baseApproach,
   cliffWalls,
   fountainRadius: 105,
   runeSpots: [laneToWorld(0, -360), laneToWorld(0, 360)],
-  bases: [
-    { faction: 'radiant', ...laneToWorld(-1300) },
-    { faction: 'dire', ...laneToWorld(1300) },
-  ],
-  towers: [
-    { faction: 'radiant', ...laneToWorld(-600) },
-    { faction: 'dire', ...laneToWorld(600) },
-  ],
-  creepSpawnDistance: 1120,
-  creepDestinationDistance: 1300,
+  structures,
+  bases: structures.filter(({ type }) => type === 'fountain').map(({ faction, x, y }) => ({ faction, x, y })),
+  towers: structures.filter(({ type }) => type === 'tower'),
+  creepSpawnDistance: 1630,
+  creepDestinationDistance: 1970,
 };
 
 export function getZone(x, y) {
@@ -69,22 +83,32 @@ export function getZone(x, y) {
 }
 
 export function getElevation(x, y) {
-  return getZone(x, y) === 'river' ? 0 : 1;
+  const { along, across } = worldToLane(x, y);
+  const distance = Math.abs(along);
+  if (distance <= riverHalfWidth + EPSILON) return 0;
+  if (distance > baseApproach + EPSILON
+    && (distance >= baseHighGround - EPSILON || Math.abs(across) > baseRamps[0].halfWidth)) return 2;
+  return 1;
 }
 
-export function isInStairsCorridor(x, y) {
+export function getStairAt(x, y) {
   const { along, across } = worldToLane(x, y);
-  return stairs.some(({ riverAlong, highAlong, halfWidth }) => Math.abs(across) <= halfWidth + EPSILON
+  return stairs.find(({ riverAlong, highAlong, halfWidth }) => Math.abs(across) <= halfWidth + EPSILON
     && along >= Math.min(riverAlong, highAlong) - EPSILON
     && along <= Math.max(riverAlong, highAlong) + EPSILON);
 }
 
+export const isInStairsCorridor = (x, y) => Boolean(getStairAt(x, y));
+const boundsByRadius = new Map();
 function collisionBounds(radius) {
+  if (boundsByRadius.has(radius)) return boundsByRadius.get(radius);
   const padding = Math.max(radius, EPSILON * 10);
-  return cliffWalls.map(({ from, to, left, right }) => ({
+  const bounds = cliffWalls.map(({ from, to, left, right }) => ({
     minAlong: Math.min(from, to) - padding, maxAlong: Math.max(from, to) + padding,
     minAcross: left - padding, maxAcross: right + padding,
   }));
+  boundsByRadius.set(radius, bounds);
+  return bounds;
 }
 
 function isInside(point, box) {

@@ -68,6 +68,8 @@ export const TOWER_CRYSTAL_Y = 96;
 export const heights = {
   hero: 80 * HERO_MODEL_SCALE,
   tower: 116,
+  building: 110,
+  fountain: 110,
   creep_melee: 27,
   creep_ranged: 32,
   courier: 42,
@@ -78,7 +80,7 @@ export function animateTower(root, time, night = 0) {
   const crystal = root.userData.towerCrystal;
   if (crystal) {
     crystal.rotation.y = time * 1.1;
-    crystal.position.y = TOWER_CRYSTAL_Y + 3 * Math.sin(time * 2.2);
+    crystal.position.y = (root.userData.hoverY ?? TOWER_CRYSTAL_Y) + 3 * Math.sin(time * 2.2);
     crystal.material.emissiveIntensity = .48 + night * .5;
   }
 }
@@ -119,6 +121,53 @@ export function model(unit, key, useAsset = true, localSide = 'radiant') {
     const halo = add('halo', trim, 0, TOWER_CRYSTAL_Y - 6, 0, 16, 11);
     halo.castShadow = false;
     root.userData.towerCrystal = crystal;
+    if (unit.structure && unit.structure !== 'T1') {
+      const tier = Number(unit.structure[1]);
+      add('plinth', trim, 0, 3, 0, 40 + tier, 3);
+      add('rib', trim, 0, 68, 0, 20, 2, 20).rotation.y = .79;
+      if (tier === 3) add('halo', crystalColor, 0, 26, 0, 32, 11).castShadow = false;
+      if (tier === 4) {
+        add('spike', base, -22, 38, 0, 9, 27);
+        add('spike', base, 22, 38, 0, 9, 27);
+        add('halo', crystalColor, 0, 56, 0, 26, 11).castShadow = false;
+      }
+    }
+  } else if (key === 'building' || key === 'fountain') {
+    const dark = unit.team === 'dire';
+    const stone = dark ? 0x342b43 : 0xc3b89e, trim = dark ? 0x9f4d57 : 0xc7a05f;
+    const color = dark ? 0xfc5b46 : 0x6eeddf;
+    const ancient = unit.structure === 'Ancient';
+    add('plinth', stone, 0, 5, 0, ancient || key === 'fountain' ? 63 : 40, 5);
+    add('plinth', trim, 0, 13, 0, ancient || key === 'fountain' ? 54 : 31, 4);
+    let crystal;
+    if (key === 'fountain') {
+      add('plinth', stone, 0, 28, 0, 44, 13);
+      add('halo', trim, 0, 40, 0, 39, 18);
+      add('halo', color, 0, 37, 0, 28, 11).castShadow = false;
+      crystal = add('gem', color, 0, 62, 0, 16, 29);
+      root.userData.hoverY = 62;
+    } else if (ancient) {
+      for (let i = 0; i < 5; i++) {
+        const angle = i * Math.PI * .4;
+        add('spike', stone, Math.cos(angle) * 32, 45, Math.sin(angle) * 32, 10, 29);
+      }
+      add('halo', trim, 0, 28, 0, 39, 14).castShadow = false;
+      crystal = add(dark ? 'pillar' : 'gem', color, 0, 63, 0, 28, 43);
+      root.userData.hoverY = 63;
+    } else {
+      const ranged = unit.structure === 'RangedBarracks';
+      add('rib', stone, 0, 27, 0, 29, 15, 20);
+      add('rib', trim, 0, 42, 0, 33, 5, 23).rotation.y = ranged ? .36 : -.2;
+      for (const sign of [-1, 1]) add(ranged ? 'spike' : 'pillar', stone, sign * 24, 43, 0, 8, 24);
+      crystal = add('gem', color, 0, 58, 0, ranged ? 8 : 13, ranged ? 17 : 10);
+      root.userData.hoverY = 58;
+    }
+    const glowKey = 'base-glow-' + color;
+    if (!materials.has(glowKey)) materials.set(glowKey, new T.MeshStandardMaterial({
+      color, emissive: color, emissiveIntensity: .65, roughness: .48,
+    }));
+    crystal.material = materials.get(glowKey);
+    root.userData.towerCrystal = crystal;
   } else if (key.startsWith('creep')) {
     add('pillar', accent, 0, 10, 0, 9, 9);
     add('orb', 0xb7a591, 2, 21, 0, 7, 7);
@@ -139,7 +188,7 @@ export function model(unit, key, useAsset = true, localSide = 'radiant') {
     }));
     crystal.material = materials.get(key);
   }
-  if (useAsset) loadModel(key, heights[key]).then((asset) => {
+  if (useAsset && (!unit.structure || unit.structure === 'T1')) loadModel(key, heights[key]).then((asset) => {
     if (asset) {
       if (root.userData.disposed) {
         disposeModel(asset);

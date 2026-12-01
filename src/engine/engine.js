@@ -17,6 +17,7 @@ import { getNextAffordableQuickbuyItem, getQuickbuyComponents, isQuickbuyStepRea
 import { findRuneAt, pickupRune, spawnPowerRune, updateRunes } from './runes.js';
 import { queueSound } from './soundEvents.js';
 import { updateSellTimers } from './sellback.js';
+import { isStructureInvulnerable, updateBackdoor } from './structures.js';
 import { getSoulLimit, learnTalent, nextTalentTier } from './talents.js';
 import { canDeny, isEnemy, setAttackTarget } from './targeting.js';
 import { dropTowerAggro } from './towers.js';
@@ -32,8 +33,8 @@ function clamp(value, min, max) {
   return Math.max(min, Math.min(max, value));
 }
 
-export function createEngine({ random = Math.random, botEnabled = true, mode, botDifficulty, skipPrematch } = {}) {
-  const state = createGameState({ mode, botDifficulty, skipPrematch });
+export function createEngine({ random = Math.random, botEnabled = true, mode, botDifficulty, skipPrematch, winCondition } = {}) {
+  const state = createGameState({ mode, botDifficulty, skipPrematch, winCondition });
   let bot;
   let paused = false;
 
@@ -157,7 +158,7 @@ export function createEngine({ random = Math.random, botEnabled = true, mode, bo
   function issueAttackCommand(targetId, allowAlly = false, heroId = state.hero.id, { showMarker = true } = {}) {
     const unit = getControlledHero(heroId);
     const target = state.entities[targetId];
-    if (!unit?.alive || unit.tpChannel || !target?.alive || target.modifiers?.cyclone
+    if (!unit?.alive || unit.tpChannel || !target?.alive || target.modifiers?.cyclone || isStructureInvulnerable(state, target)
       || !isEntityVisible(state, unit.team, target)) return;
     if (target.team === unit.team) {
       if (!allowAlly || target.type !== 'creep') return;
@@ -358,8 +359,9 @@ export function createEngine({ random = Math.random, botEnabled = true, mode, bo
     return issueTpCommand(fountain.x, fountain.y, heroId);
   }
 
-  function resetMatch({ mode = state.mode, botDifficulty = state.botDifficulty, skipPrematch = state.skipPrematch } = {}) {
-    Object.assign(state, createGameState({ mode, botDifficulty, skipPrematch }));
+  function resetMatch({ mode = state.mode, botDifficulty = state.botDifficulty, skipPrematch = state.skipPrematch,
+    winCondition = state.winCondition } = {}) {
+    Object.assign(state, createGameState({ mode, botDifficulty, skipPrematch, winCondition }));
     paused = false;
     bot = botEnabled && state.mode !== 'multiplayer' ? createBot(commands) : null;
   }
@@ -385,6 +387,8 @@ export function createEngine({ random = Math.random, botEnabled = true, mode, bo
     for (const team of ['radiant', 'dire']) {
       for (const field of ['readyAt', 'activeUntil', 'creepActiveUntil']) shift(state.glyph[team], field);
       shift(state.wardShop[team], 'nextAt');
+      shift(state.backdoor[team], 'outer');
+      shift(state.backdoor[team], 'base');
     }
     bot?.shiftClock(delta);
     state.matchTime = 0;
@@ -417,6 +421,7 @@ export function createEngine({ random = Math.random, botEnabled = true, mode, bo
       updateWaves(state, step);
       updateDayNight(state.dayNight, state.matchTime);
       updateFortification(state);
+      updateBackdoor(state);
       while (state.itemEffects[0]?.expiresAt <= state.matchTime + 1e-8) state.itemEffects.shift();
       updateRunes(state, random);
       updateWards(state);
@@ -494,6 +499,16 @@ export function createEngine({ random = Math.random, botEnabled = true, mode, bo
       return state.sandbox.wtfMode;
     }),
     sandboxSpawnRune: sandboxAction(() => state.matchTime >= 0 && spawnPowerRune(state, random)),
+    sandboxJumpTo: (id) => {
+      if (state.mode !== 'sandbox' || paused) return false;
+      const point = state.map.structures.find((entry) => entry.id === id);
+      if (!point) return false;
+      finishTp(state, state.hero);
+      halt(state.hero);
+      respawnHero(state.hero, point, state.matchTime);
+      state.hero.teleportSequence = (state.hero.teleportSequence ?? 0) + 1;
+      return true;
+    },
     sandboxRespawnBot: sandboxAction(() => {
       const hero = state.entities.direHero;
       finishTp(state, hero);

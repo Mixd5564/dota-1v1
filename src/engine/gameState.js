@@ -1,5 +1,5 @@
 import { createEntities } from './entities.js';
-import { BOT_THINK_INTERVALS, PREMATCH_DURATION } from './config.js';
+import { BOT_THINK_INTERVALS, normalizeWinCondition, PREMATCH_DURATION, WIN_CONDITIONS } from './config.js';
 import { createCourier } from './courier.js';
 import { updateWaves } from './creeps.js';
 import { createDayNight } from './dayNight.js';
@@ -11,7 +11,7 @@ import { createMatchStats } from './matchStats.js';
 import { createTrees } from './trees.js';
 import { createWardShop } from './wards.js';
 
-export function createGameState({ mode = 'duel', botDifficulty = 'medium', skipPrematch = false } = {}) {
+export function createGameState({ mode = 'duel', botDifficulty = 'medium', skipPrematch = false, winCondition } = {}) {
   const matchMode = ['sandbox', 'multiplayer'].includes(mode) ? mode : 'duel';
   const startsAtZero = matchMode !== 'sandbox' && skipPrematch === true;
   const matchTime = startsAtZero ? 0 : -PREMATCH_DURATION;
@@ -24,6 +24,10 @@ export function createGameState({ mode = 'duel', botDifficulty = 'medium', skipP
     units: Object.values(entities),
     hero: entities.radiantHero,
     mode: matchMode, skipPrematch: startsAtZero,
+    winCondition: normalizeWinCondition(winCondition),
+    trueSightIds: Object.fromEntries(['radiant', 'dire'].map((team) =>
+      [team, map.structures.filter(({ id, faction }) => faction === team && entities[id].trueSight).map(({ id }) => id)])),
+    backdoor: { radiant: { outer: -Infinity, base: -Infinity }, dire: { outer: -Infinity, base: -Infinity } },
     botDifficulty: Object.hasOwn(BOT_THINK_INTERVALS, botDifficulty) ? botDifficulty : 'medium',
     sandbox: { wtfMode: false, botFrozen: false },
     couriers,
@@ -60,11 +64,12 @@ export function checkMatchResult(state) {
   if (state.mode === 'sandbox') return false;
   if (state.matchResult) return true;
   const { score, entities } = state;
-  const killsWinner = score.radiant >= 2 ? 'radiant' : score.dire >= 2 ? 'dire' : null;
-  const towerWinner = !entities.direT1.alive ? 'radiant' : !entities.radiantT1.alive ? 'dire' : null;
+  const { kills, objective } = WIN_CONDITIONS[normalizeWinCondition(state.winCondition)];
+  const killsWinner = kills ? (score.radiant >= kills ? 'radiant' : score.dire >= kills ? 'dire' : null) : null;
+  const towerWinner = !entities['dire' + objective].alive ? 'radiant' : !entities['radiant' + objective].alive ? 'dire' : null;
   const winner = killsWinner ?? towerWinner;
   if (!winner) return false;
-  state.matchResult = { winner, reason: killsWinner ? 'kills' : 'tower', matchTime: state.matchTime };
+  state.matchResult = { winner, reason: killsWinner ? 'kills' : objective === 'Ancient' ? 'ancient' : 'tower', matchTime: state.matchTime };
   queueSound(state, winner === 'radiant' ? 'victory' : 'defeat', entities[`${winner}Hero`], true);
   return true;
 }
