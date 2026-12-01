@@ -1,0 +1,21 @@
+{
+  "name": "dota-1v1",
+  "version": "3.0.0",
+  "description": "",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "start": "node server/index.js"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "type": "module",
+  "devDependencies": {
+    "vite": "^8.4.0"
+  },
+  "dependencies": {
+    "three": "^0.181.2",
+    "ws": "^8.23.1"
+  }
+}

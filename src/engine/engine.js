@@ -1,0 +1,507 @@
+import { BLINK_COOLDOWN, isItemEnabled, isWtfMode, LEVEL_THRESHOLDS, MOVE_MARKER_DURATION, PASSIVE_GOLD_PER_SECOND, WORLD } from './config.js';
+import { learnAbility, prepareCast } from './abilities.js';
+import { createBot } from './bot.js';
+import { checkMatchResult, createGameState } from './gameState.js';
+import { respawnHero, updateCombat } from './combat.js';
+import { commandCourierDeliver, updateCouriers } from './courier.js';
+import { toggleDayNight, updateDayNight } from './dayNight.js';
+import { drawCreepAggro, limitCreepDisplacement, removeDeadCreeps, separateCreeps, updateWaves } from './creeps.js';
+import { activateGlyph, refillGlyph, updateFortification } from './glyph.js';
+import { addItemEffect, buyItem, canBuyItem, castTreeItem, getAvailableItems, getTreeItem, ITEMS, moveItem, sellItem, useItem } from './items.js';
+import { getBlinkDestination, isWardPointWalkable, laneToWorld } from './map.js';
+import { clearPath, setPath } from './movement.js';
+import { grantXp } from './progression.js';
+import { awardGold } from './matchStats.js';
+import { getNextAffordableQuickbuyItem, getQuickbuyComponents, isQuickbuyStepReady } from './quickbuy.js';
+import { findRuneAt, pickupRune, spawnPowerRune, updateRunes } from './runes.js';
+import { queueSound } from './soundEvents.js';
+import { getSoulLimit, learnTalent } from './talents.js';
+import { canDeny, isEnemy, setAttackTarget } from './targeting.js';
+import { dropTowerAggro } from './towers.js';
+import { canPlantTree, findTreeApproachPath, updateTrees } from './trees.js';
+import { cancelTpOrder, finishTp, getTpTargets, startTp } from './tp.js';
+import { isEntityVisible } from './vision.js';
+import { getWardItem, placeWard, updateWards, WARD_PLACEMENT_RANGE } from './wards.js';
+
+const MAX_STEP = 1 / 120;
+const TREE_PATH_CHECK_INTERVAL = .8;
+
+function clamp(value, min, max) {
+  return Math.max(min, Math.min(max, value));
+}
+
+export function createEngine({ random = Math.random, botEnabled = true, mode, botDifficulty, skipPrematch } = {}) {
+  const state = createGameState({ mode, botDifficulty, skipPrematch });
+  let bot;
+  let paused = false;
+
+  function getHero(id) {
+    const unit = state.entities[id];
+    return !paused && !state.matchResult && unit?.type === 'hero'
+      && (unit.team === 'radiant' || !state.sandbox.botFrozen) ? unit : undefined;
+  }
+
+  function getControlledHero(id) {
+    const hero = getHero(id);
+    return hero?.alive && !hero.modifiers.fear ? hero : undefined;
+  }
+
+  function setDestination(unit, x, y, attackMove, showMarker = true, directional = false) {
+    if (!unit?.alive || unit.tpChannel || !Number.isFinite(x) || !Number.isFinite(y)) return;
+    halt(unit);
+    unit.targetX = directional ? x : clamp(x, unit.radius, WORLD.width - unit.radius);
+    unit.targetY = directional ? y : clamp(y, unit.radius, WORLD.height - unit.radius);
+    unit.holdPosition = false;
+    unit.directionalMove = directional;
+    if (!directional) setPath(unit, unit.targetX, unit.targetY);
+    unit.attackMove = attackMove;
+    if (unit === state.hero) state.attackMove = attackMove;
+    if (showMarker && (unit === state.hero || state.mode === 'multiplayer')) {
+      state.moveMarkers.push({ team: unit.team, x: unit.targetX, y: unit.targetY, age: 0, attack: attackMove, directional });
+    }
+  }
+
+  function halt(unit) {
+    unit.casting = null;
+    unit.directionalMove = false;
+    unit.windupRemaining = null;
+    unit.faceTarget = null;
+    unit.runeTargetId = null;
+    unit.wardOrder = null;
+    unit.treeOrder = null;
+    unit.lastSeenAttackPoint = null;
+    setAttackTarget(unit);
+    clearPath(unit);
+    unit.attackMove = false;
+    if (unit === state.hero) state.attackMove = false;
+    unit.targetX = unit.x;
+    unit.targetY = unit.y;
+  }
+
+  function issueStopCommand(heroId = state.hero.id) {
+    const unit = getControlledHero(heroId);
+    if (!unit) return;
+    cancelTpOrder(unit);
+    halt(unit);
+    unit.holdPosition = false;
+  }
+
+  function issueHoldCommand(heroId = state.hero.id) {
+    const hero = getControlledHero(heroId);
+    if (!hero?.alive) return;
+    issueStopCommand(heroId);
+    hero.holdPosition = true;
+  }
+
+  function issueFaceCommand(heroId, x, y) {
+    const unit = getControlledHero(heroId);
+    if (!unit?.alive || unit.tpChannel || !Number.isFinite(x) || !Number.isFinite(y)) return;
+    halt(unit);
+    unit.faceTarget = { x, y };
+  }
+
+  function castAbility(heroId, slot) {
+    const unit = getHero(heroId);
+    const cast = prepareCast(unit, slot, unit && isWtfMode(state, unit));
+    if (!cast) {
+      if (unit?.alive && (state.mode === 'multiplayer' || unit.team === 'radiant') && !unit.casting && ['Q', 'W', 'E', 'R'].includes(slot)) {
+        queueSound(state, 'error', unit);
+      }
+      return false;
+    }
+    halt(unit);
+    unit.casting = cast;
+    queueSound(state, slot === 'R' ? 'requiem_cast' : 'raze_cast', unit);
+    return true;
+  }
+
+  function buy(heroId, itemId) {
+    const unit = getHero(heroId);
+    const bought = buyItem(unit, itemId, state);
+    if (bought && unit.quickbuyTarget === itemId) unit.quickbuyTarget = null;
+    if (unit && (state.mode === 'multiplayer' || unit.team === 'radiant') && Object.hasOwn(ITEMS, itemId)) queueSound(state, bought ? 'buy' : 'error', unit);
+    return bought;
+  }
+
+  function pinQuickbuy(itemId, heroId = state.hero.id) {
+    const hero = getHero(heroId);
+    if (!hero || !getQuickbuyComponents(itemId, getAvailableItems(hero, state)).length) return false;
+    hero.quickbuyTarget = itemId;
+    return true;
+  }
+
+  function buyQuickbuy(itemId, heroId = state.hero.id) {
+    const hero = getHero(heroId);
+    if (!hero?.quickbuyTarget) return false;
+    const target = hero.quickbuyTarget;
+    const owned = getAvailableItems(hero, state);
+    const next = itemId ?? getNextAffordableQuickbuyItem(target, owned, hero.gold,
+      (id) => canBuyItem(hero, id, state));
+    if (!next || !isQuickbuyStepReady(target, next, getQuickbuyComponents(target, owned))) return false;
+    return buy(hero.id, next);
+  }
+
+  function sell(heroId, slotIndex, location) {
+    const unit = getHero(heroId);
+    const sold = sellItem(unit, slotIndex, state, location);
+    if (sold && (state.mode === 'multiplayer' || unit.team === 'radiant')) queueSound(state, 'sell', unit);
+    return sold;
+  }
+
+  function issueAttackCommand(targetId, allowAlly = false, heroId = state.hero.id, { showMarker = true } = {}) {
+    const unit = getControlledHero(heroId);
+    const target = state.entities[targetId];
+    if (!unit?.alive || unit.tpChannel || !target?.alive || !isEntityVisible(state, unit.team, target)) return;
+    if (target.team === unit.team) {
+      if (!allowAlly || target.type !== 'creep') return;
+      const dropped = dropTowerAggro(state, unit);
+      if (!canDeny(unit, target)) {
+        if (dropped) halt(unit);
+        return;
+      }
+    } else if (target.type === 'hero') {
+      drawCreepAggro(state, unit);
+    }
+    unit.attackMove = false;
+    unit.casting = null;
+    unit.faceTarget = null;
+    unit.runeTargetId = null;
+    unit.wardOrder = null;
+    unit.treeOrder = null;
+    unit.targetX = unit.x;
+    unit.targetY = unit.y;
+    unit.holdPosition = false;
+    unit.directionalMove = false;
+    setAttackTarget(unit, targetId);
+    unit.lastSeenAttackPoint = { x: target.x, y: target.y };
+    clearPath(unit);
+    if (unit === state.hero) state.attackMove = false;
+    if (showMarker && (unit === state.hero || state.mode === 'multiplayer')) {
+      state.moveMarkers.push({ team: unit.team, x: target.x, y: target.y, age: 0, attack: true, radius: target.radius });
+    }
+  }
+
+  function getTargetAt(x, y, alliedCreeps = false, denyableOnly = false) {
+    return state.units.findLast((unit) =>
+      unit.alive && (isEnemy(state.hero, unit)
+        || (alliedCreeps && unit.type === 'creep' && (!denyableOnly || canDeny(state.hero, unit))))
+      && Math.hypot(unit.x - x, unit.y - y) <= unit.radius && isEntityVisible(state, state.hero.team, unit));
+  }
+
+  function tryPickupRune(unit, rune) {
+    if (pickupRune(state, unit, rune) && unit.runeTargetId === rune.id) halt(unit);
+  }
+
+  function issueRuneCommand(runeId, heroId = state.hero.id, { showMarker = true } = {}) {
+    const unit = getControlledHero(heroId);
+    const rune = state.runes.find((rune) => rune?.id === runeId);
+    if (!unit?.alive || unit.tpChannel || !rune || unit.runeTargetId === runeId || !isEntityVisible(state, unit.team, rune)) return;
+    setDestination(unit, rune.x, rune.y, false, showMarker);
+    unit.runeTargetId = runeId;
+    tryPickupRune(unit, rune);
+  }
+
+  function issueWardCommand(slot, x, y, heroId = state.hero.id) {
+    const hero = getControlledHero(heroId);
+    const item = getWardItem(hero, slot);
+    if (!hero?.alive || hero.tpChannel || !item || !isWardPointWalkable(x, y)) return false;
+    const order = { slot, item, x, y };
+    if (Math.hypot(hero.x - x, hero.y - y) <= WARD_PLACEMENT_RANGE) {
+      halt(hero);
+      return placeWard(state, hero, order);
+    }
+    setDestination(hero, x, y, false);
+    hero.wardOrder = order;
+    return true;
+  }
+
+  function issueBlinkCommand(slot, x, y, heroId = state.hero.id) {
+    const hero = getControlledHero(heroId);
+    const item = hero?.inventory[slot];
+    if (!hero?.alive || hero.tpChannel || item?.id !== 'blink_dagger' || !isItemEnabled(item) || item.cooldown > 0) return false;
+    const destination = getBlinkDestination(hero, x, y);
+    if (!destination) return false;
+    const origin = { x: hero.x, y: hero.y, team: hero.team };
+    halt(hero);
+    const dx = destination.x - hero.x;
+    const dy = destination.y - hero.y;
+    if (dx || dy) hero.angle = Math.atan2(dy, dx);
+    hero.holdPosition = false;
+    hero.teleportSequence = (hero.teleportSequence ?? 0) + 1;
+    hero.x = hero.targetX = destination.x;
+    hero.y = hero.targetY = destination.y;
+    item.cooldown = isWtfMode(state, hero) ? 0 : BLINK_COOLDOWN;
+    addItemEffect(state, 'blink', origin, false, true);
+    addItemEffect(state, 'blink', hero, false);
+    queueSound(state, 'blink', isEntityVisible(state, 'radiant', origin) ? origin : hero);
+    return true;
+  }
+
+  function issueTreeCommand(heroId, slot, itemId, treeId, point) {
+    const hero = getControlledHero(heroId);
+    const item = getTreeItem(state, hero, slot);
+    if (!hero?.alive || hero.tpChannel || item?.id !== itemId) return false;
+    const target = item.id === 'tango' ? state.trees.find((tree) => tree.id === treeId && tree.alive) : point;
+    if (!target || (item.id === 'iron_branch' && !canPlantTree(state, target.x, target.y))) return false;
+    const range = ITEMS[item.id].treeRange;
+    const order = { slot, item, target, range };
+    if (Math.hypot(hero.x - target.x, hero.y - target.y) <= range) {
+      halt(hero);
+      hero.holdPosition = false;
+      return castTreeItem(state, hero, order);
+    }
+    const path = findTreeApproachPath(hero, target, range, state.trees);
+    if (!path.length) return false;
+    halt(hero);
+    hero.holdPosition = false;
+    hero.treeOrder = { ...order, checkedAt: state.matchTime, checkX: hero.x, checkY: hero.y, detours: 0 };
+    setTreeApproachPath(hero, path);
+    return true;
+  }
+
+  function isTreeOrderValid(hero, { slot, item, target }) {
+    return getTreeItem(state, hero, slot) === item && target.alive !== false
+      && (item.id !== 'iron_branch' || canPlantTree(state, target.x, target.y));
+  }
+
+  function setTreeApproachPath(hero, path) {
+    const approach = path.at(-1);
+    hero.treeOrder.approach = approach;
+    hero.pathDestination = { ...approach, stoppingDistance: 0 };
+    hero.waypoints = path;
+  }
+
+  function advanceTreeOrder(hero) {
+    const order = hero.treeOrder;
+    if (castTreeItem(state, hero, order) || !isTreeOrderValid(hero, order) || !hero.waypoints.length) {
+      halt(hero);
+      return;
+    }
+    if (state.matchTime - order.checkedAt < TREE_PATH_CHECK_INTERVAL) return;
+    const moved = Math.hypot(hero.x - order.checkX, hero.y - order.checkY);
+    Object.assign(order, { checkedAt: state.matchTime, checkX: hero.x, checkY: hero.y });
+    if (moved >= 12) return;
+    const path = order.detours < 2 ? findTreeApproachPath(hero, order.target, order.range, state.trees) : [];
+    if (!path.length) {
+      halt(hero);
+      return;
+    }
+    order.detours++;
+    setTreeApproachPath(hero, path);
+  }
+
+  function issueTpCommand(x, y, heroId = state.hero.id) {
+    const hero = getHero(heroId);
+    if (!startTp(state, hero, x, y)) return false;
+    halt(hero);
+    hero.holdPosition = false;
+    return true;
+  }
+
+  function issueTpToFountain(heroId = state.hero.id) {
+    const hero = getHero(heroId);
+    if (!hero) return false;
+    const [fountain] = getTpTargets(state, hero);
+    return issueTpCommand(fountain.x, fountain.y, heroId);
+  }
+
+  function resetMatch({ mode = state.mode, botDifficulty = state.botDifficulty, skipPrematch = state.skipPrematch } = {}) {
+    Object.assign(state, createGameState({ mode, botDifficulty, skipPrematch }));
+    paused = false;
+    bot = botEnabled && state.mode !== 'multiplayer' ? createBot(commands) : null;
+  }
+
+  function sandboxAction(action) {
+    return (...args) => state.mode === 'sandbox' && !paused && action(...args);
+  }
+
+  function skipSandboxPrematch() {
+    if (state.matchTime >= 0) return false;
+    const delta = -state.matchTime;
+    // Keep active effects and refunds on their remaining time when the match clock jumps.
+    const shift = (entry, field) => {
+      if (Number.isFinite(entry?.[field])) entry[field] += delta;
+    };
+    for (const effect of [...state.wards, ...state.itemEffects]) shift(effect, 'expiresAt');
+    for (const unit of state.units) {
+      for (const field of ['hitAt', 'lastDamageAt', 'respawnedAt', 'creepAggroReadyAt']) shift(unit, field);
+      shift(unit.treeOrder, 'checkedAt');
+      for (const team of Object.keys(unit.revealUntil ?? {})) shift(unit.revealUntil, team);
+    }
+    for (const team of ['radiant', 'dire']) {
+      for (const field of ['readyAt', 'activeUntil', 'creepActiveUntil']) shift(state.glyph[team], field);
+      shift(state.wardShop[team], 'nextAt');
+      const { stash, inventory, backpack } = state.entities[team + 'Hero'];
+      for (const item of [...stash, ...inventory, ...backpack, ...state.couriers[team].cargo]) {
+        shift(item, 'refundUntil');
+        for (const lot of item?.refunds ?? []) shift(lot, 'refundUntil');
+      }
+    }
+    bot?.shiftClock(delta);
+    state.matchTime = 0;
+    updateDayNight(state.dayNight, 0);
+    updateWaves(state, 0);
+    return true;
+  }
+
+  function refresh(hero) {
+    if (hero.alive) {
+      hero.hp = hero.maxHp;
+      hero.mana = hero.maxMana;
+    }
+    for (const slot of Object.keys(hero.abilityCooldowns)) hero.abilityCooldowns[slot] = 0;
+    for (const item of [...hero.inventory, ...hero.backpack]) if (item) item.cooldown = 0;
+    hero.tpSlot.cooldown = 0;
+  }
+
+  function update(dt) {
+    if (paused || !Number.isFinite(dt) || dt <= 0 || checkMatchResult(state)) return;
+
+    const steps = Math.ceil(dt / MAX_STEP);
+    if (!Number.isSafeInteger(steps)) return;
+    const step = dt / steps;
+    const heroes = [state.hero, state.entities.direHero];
+    for (let i = 0; i < steps; i++) {
+      for (const marker of state.moveMarkers) marker.age += step;
+      while (state.moveMarkers[0]?.age >= MOVE_MARKER_DURATION) state.moveMarkers.shift();
+      updateWaves(state, step);
+      updateDayNight(state.dayNight, state.matchTime);
+      updateFortification(state);
+      while (state.itemEffects[0]?.expiresAt <= state.matchTime + 1e-8) state.itemEffects.shift();
+      updateRunes(state, random);
+      updateWards(state);
+      updateTrees(state, step);
+      const earningTime = Math.min(step, Math.max(0, state.matchTime));
+      if (earningTime > 0) {
+        for (const hero of heroes) awardGold(state, hero, PASSIVE_GOLD_PER_SECOND * earningTime);
+      }
+      bot?.update(step);
+      updateCouriers(state, step);
+      for (const hero of heroes) {
+        if (hero.treeOrder && !isTreeOrderValid(hero, hero.treeOrder)) halt(hero);
+      }
+      const creepStarts = state.creeps.map((creep) => ({ creep, x: creep.x, y: creep.y }));
+      updateCombat(state, step, random);
+      removeDeadCreeps(state);
+      if (!state.matchResult) separateCreeps(state.creeps, step, state.entities);
+      for (const { creep, x, y } of creepStarts) {
+        if (creep.alive) limitCreepDisplacement(creep, x, y, step);
+      }
+      if (state.matchResult) break;
+      for (const hero of heroes) {
+        if (hero.tpChannel || (hero.team === 'dire' && state.sandbox.botFrozen)) continue;
+        if (hero.treeOrder) advanceTreeOrder(hero);
+        if (hero.wardOrder) {
+          const order = hero.wardOrder;
+          if (placeWard(state, hero, order) || getWardItem(hero, order.slot) !== order.item
+            || !hero.waypoints.length) halt(hero);
+        }
+        for (const rune of state.runes) {
+          if (rune) tryPickupRune(hero, rune);
+        }
+      }
+    }
+  }
+
+  const commands = {
+    state, update, resetMatch, startNewMatch: resetMatch, getTargetAt, issueRuneCommand, issueStopCommand, issueHoldCommand, issueAttackCommand,
+    issueTpCommand, issueTpToFountain,
+    commandCourierReturn(team = 'radiant') {
+      const courier = state.couriers[team];
+      if (!paused && !state.matchResult && courier?.alive && courier.status !== 'idle_base') {
+        courier.status = 'returning';
+        courier.fetchAtBase = false;
+      }
+    },
+    triggerGlyph: (team) => !paused && !state.matchResult && activateGlyph(state, team),
+    commandCourierDeliver: (team = 'radiant') => !paused && !state.matchResult && commandCourierDeliver(state, team),
+    sandboxAddLevel: sandboxAction(() => {
+      const targetXp = LEVEL_THRESHOLDS[state.hero.level];
+      if (targetXp !== undefined) grantXp(state, state.hero, targetXp - state.hero.xp);
+    }),
+    sandboxMaxLevel: sandboxAction(() => {
+      const missing = LEVEL_THRESHOLDS.at(-1) - state.hero.xp;
+      if (missing > 0) grantXp(state, state.hero, missing);
+    }),
+    sandboxAddGold: sandboxAction((amount = 1000) => {
+      if (Number.isFinite(amount) && amount > 0) state.hero.gold += amount;
+    }),
+    sandboxMaxSouls: sandboxAction(() => { state.hero.souls = getSoulLimit(state.hero); }),
+    sandboxSkipPrematch: sandboxAction(skipSandboxPrematch),
+    sandboxToggleDayNight: sandboxAction(() => toggleDayNight(state.dayNight, state.matchTime)),
+    sandboxRefresh: sandboxAction(() => {
+      refresh(state.hero);
+      refillGlyph(state, state.hero.team);
+    }),
+    sandboxToggleWtf: sandboxAction(() => {
+      state.sandbox.wtfMode = !state.sandbox.wtfMode;
+      if (state.sandbox.wtfMode) {
+        for (const slot of Object.keys(state.hero.abilityCooldowns)) state.hero.abilityCooldowns[slot] = 0;
+        for (const item of [...state.hero.inventory, ...state.hero.backpack]) if (item) item.cooldown = 0;
+        state.hero.tpSlot.cooldown = 0;
+      }
+      return state.sandbox.wtfMode;
+    }),
+    sandboxSpawnRune: sandboxAction(() => state.matchTime >= 0 && spawnPowerRune(state, random)),
+    sandboxRespawnBot: sandboxAction(() => {
+      const hero = state.entities.direHero;
+      finishTp(state, hero);
+      halt(hero);
+      hero.modifiers = {};
+      hero.revealUntil = null;
+      respawnHero(hero, laneToWorld(0), state.matchTime);
+      refresh(hero);
+      state.projectiles = state.projectiles.filter((projectile) => projectile.targetId !== hero.id);
+      bot?.resetOrders();
+    }),
+    sandboxToggleFreezeBot: sandboxAction(() => {
+      state.sandbox.botFrozen = !state.sandbox.botFrozen;
+      if (state.sandbox.botFrozen) {
+        finishTp(state, state.entities.direHero);
+        halt(state.entities.direHero);
+      }
+      return state.sandbox.botFrozen;
+    }),
+    get paused() { return paused; },
+    setPaused: (active) => { paused = Boolean(active); },
+    getRuneAt: (x, y) => {
+      const rune = findRuneAt(state, x, y);
+      return isEntityVisible(state, state.hero.team, rune) ? rune : undefined;
+    },
+    issueWardCommand, issueBlinkCommand,
+    issueTangoCommand: (slot, treeId, heroId = state.hero.id) => issueTreeCommand(heroId, slot, 'tango', treeId),
+    issuePlantCommand: (slot, x, y, heroId = state.hero.id) => issueTreeCommand(heroId, slot, 'iron_branch', null, { x, y }),
+    issueQuickPlantCommand(slot, heroId = state.hero.id) {
+      const hero = getControlledHero(heroId);
+      if (!hero) return false;
+      const { x, y, angle, radius } = hero;
+      const offset = radius + 24;
+      return issueTreeCommand(heroId, slot, 'iron_branch', null,
+        { x: x + Math.cos(angle) * offset, y: y + Math.sin(angle) * offset });
+    },
+    castAbility, issueFaceCommand,
+    buyItem: buy, pinQuickbuy, buyQuickbuy,
+    clearQuickbuy(heroId = state.hero.id) { const hero = getHero(heroId); if (hero) hero.quickbuyTarget = null; },
+    sellItem: sell,
+    moveItem: (heroId, from, to) => moveItem(state, getHero(heroId), from, to),
+    useItem: (heroId, slotIndex) => useItem(state, getHero(heroId), slotIndex),
+    learnTalent: (heroId, level, side) => learnTalent(getHero(heroId), level, side),
+    consumeSoundEvents() {
+      const events = state.soundEvents;
+      state.soundEvents = [];
+      return events;
+    },
+    levelUpAbility(heroId, abilityKey) {
+      const hero = getHero(heroId);
+      const learned = learnAbility(hero, abilityKey);
+      if (!learned && hero && (state.mode === 'multiplayer' || hero.team === 'radiant') && Object.hasOwn(hero.abilities, abilityKey)) queueSound(state, 'error', hero);
+      return learned;
+    },
+    getEnemyAt: (x, y) => getTargetAt(x, y),
+    issueMoveCommand: (x, y, heroId = state.hero.id, { showMarker = true, directional = false } = {}) =>
+      setDestination(getControlledHero(heroId), x, y, false, showMarker, directional),
+    issueAttackMoveCommand: (x, y, heroId = state.hero.id) => setDestination(getControlledHero(heroId), x, y, true),
+  };
+  bot = botEnabled && state.mode !== 'multiplayer' ? createBot(commands) : null;
+  return commands;
+}

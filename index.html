@@ -1,0 +1,19 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%23101920'/%3E%3Cpath d='M7 25L25 7M17 7h8v8' stroke='%239bd482' stroke-width='3' fill='none'/%3E%3C/svg%3E">
+  <title>1v1 Mid</title>
+  <style>
+    html, body { margin: 0; overflow: hidden; background: #101318; }
+    canvas { display: block; width: 100vw; height: 100vh; }
+  </style>
+</head>
+<body>
+  <canvas id="game" tabindex="-1" aria-label="Игровая карта 1v1 Mid"></canvas>
+  <canvas id="world-overlay" style="position:absolute;inset:0;pointer-events:none" aria-hidden="true"></canvas>
+  <aside id="hero-hud" aria-label="Панель героя"></aside>
+  <script type="module" src="/src/main.js"></script>
+</body>
+</html>

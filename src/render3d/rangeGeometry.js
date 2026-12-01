@@ -1,0 +1,54 @@
+import { BLINK_OVERSHOOT_RANGE, BLINK_RANGE, isItemEnabled, PRESENCE, RAZE, WARD_VISION } from '../engine/config.js';
+import { WAVE_RADIUS, WAVE_RANGE } from '../engine/abilities.js';
+import { ENERGY_CHARGE_RANGE, ITEMS } from '../engine/items.js';
+import { WARD_ITEM, WARD_PLACEMENT_RANGE } from '../engine/wards.js';
+import { isEntityVisible } from '../engine/vision.js';
+
+export function hoverRanges(hero, hover) {
+  if (!hero.alive || !hover) return [];
+  const { ability, itemIndex } = hover;
+  if (Object.hasOwn(RAZE.distances, ability)) {
+    const distance = RAZE.distances[ability];
+    const facing = hero.angle; // The engine stores facing as a heading in radians.
+    return [{
+      x: hero.x + Math.cos(facing) * distance,
+      y: hero.y + Math.sin(facing) * distance,
+      radius: RAZE.radius, color: 0xfaaa78, guideFrom: hero,
+    }];
+  }
+
+  const equipped = hero.inventory[itemIndex];
+  const item = isItemEnabled(equipped) ? equipped.id : undefined;
+  if (ITEMS[item]?.treeRange) return [{ ...point(hero), radius: ITEMS[item].treeRange, color: 0x7be6a2 }];
+  if (item === 'blink_dagger') return [
+    { ...point(hero), radius: BLINK_RANGE, color: 0x92caff },
+    { ...point(hero), radius: BLINK_OVERSHOOT_RANGE, color: 0x92caff, dashed: true },
+  ];
+
+  let radius;
+  if (ability === 'D') radius = PRESENCE.radius;
+  if (ability === 'R') radius = WAVE_RANGE + WAVE_RADIUS;
+  if (item === WARD_ITEM) radius = WARD_PLACEMENT_RANGE;
+  if (item === 'magic_stick' || item === 'magic_wand') radius = ENERGY_CHARGE_RANGE;
+  return radius ? [{ ...point(hero), radius, color: 0x92caff }] : [];
+}
+
+function point({ x, y }) { return { x, y }; }
+
+export function mapRanges(state, alt, showEnemyTowerRange) {
+  const ranges = [];
+  for (const tower of [state.entities.radiantT1, state.entities.direT1]) {
+    const allied = tower.team === state.hero.team;
+    if (!tower.alive || !(allied ? alt : alt || showEnemyTowerRange)
+      || !isEntityVisible(state, state.hero.team, tower)) continue;
+    ranges.push({ ...point(tower), radius: tower.attackRange, color: allied ? 0x76e8bd : 0xff7885 });
+  }
+  if (alt) {
+    for (const ward of state.wards) {
+      if (ward.team === state.hero.team && ward.expiresAt > state.matchTime) {
+        ranges.push({ ...point(ward), radius: WARD_VISION, color: 0xf1ce79 });
+      }
+    }
+  }
+  return ranges;
+}

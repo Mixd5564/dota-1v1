@@ -1,0 +1,236 @@
+import { createEngine } from '../engine/engine.js';
+import { createInterpolator } from './interpolator.js';
+
+const sessionKey = 'mid-duel-session';
+function replica(send) {
+  const local = createEngine({ mode: 'multiplayer' });
+  const { state } = local,
+    forest = state.trees,
+    interpolation = createInterpolator();
+  let index = new Map(),
+    sounds = [],
+    treeSignature = '';
+  function objects(group, rows) {
+    return rows.map((row, i) => {
+      if (!row) return null;
+      const key = group + ':' + (row.id ?? [row.team, row.x, row.y, row.expiresAt ?? i].join('/'));
+      const prev = index.get(key) ?? {};
+      if (row.inventory && prev.inventory)
+        row.inventory = row.inventory.map((item, slot) => {
+          const old = prev.inventory[slot];
+          return item && old && old.id === item.id ? Object.assign(old, item) : item;
+        });
+      Object.assign(prev, row);
+      next.set(key, prev);
+      return prev;
+    });
+  }
+  let next;
+  const api = {
+    state,
+    paused: false,
+    ping: null,
+    pauseBy: '',
+    room: null,
+    getTargetAt: local.getTargetAt,
+    getRuneAt: local.getRuneAt,
+    setPaused() {},
+    togglePause() {
+      send({ type: 'cmd', name: 'pause' });
+    },
+    rematch(swap) {
+      send({ type: 'rematch', swap });
+    },
+    update() {
+      interpolation.draw(performance.now());
+    },
+    consumeSoundEvents() {
+      const out = sounds;
+      sounds = [];
+      return out;
+    },
+    accept({ state: data, serverTime, pauseBy }) {
+      next = new Map();
+      const { entities, trees, wards, runes, projectiles, soundEvents, ...rest } = data;
+      Object.assign(state, rest);
+      state.units = objects('unit', entities);
+      state.entities = Object.fromEntries(state.units.map((u) => [u.id, u]));
+      state.hero = state.entities[data.localSide + 'Hero'];
+      state.creeps = state.units.filter((u) => u.type === 'creep');
+      state.couriers = Object.fromEntries(
+        state.units.filter((u) => u.type === 'courier').map((u) => [u.team, u]),
+      );
+      const carried = [...state.hero.inventory, ...state.hero.backpack];
+      for (const order of [...state.hero.stash, ...state.couriers[data.localSide].cargo]) {
+        if (order?.componentSlots)
+          order.components = order.componentSlots.map((slot) => carried[slot]).filter(Boolean);
+      }
+      state.wards = objects('ward', wards);
+      state.runes = objects('rune', runes);
+      state.projectiles = objects('shot', projectiles);
+      index = next;
+      const signature = trees.map((t) => t.id).join(',');
+      if (signature !== treeSignature) {
+        const changes = new Map(trees.map((t) => [t.id, t]));
+        state.trees = forest.map((t) => changes.get(t.id) ?? t).concat(trees.filter((t) => t.isPlanted));
+        treeSignature = signature;
+      }
+      sounds.push(...soundEvents);
+      api.paused = Boolean(pauseBy);
+      api.pauseBy = pauseBy;
+      interpolation.receive([state.units, state.projectiles], serverTime, performance.now());
+    },
+  };
+  function cmd(name, args) {
+    send({ type: 'cmd', name, args });
+    return true;
+  }
+  for (const name of [
+    'buyItem',
+    'castAbility',
+    'levelUpAbility',
+    'learnTalent',
+    'moveItem',
+    'sellItem',
+    'issueFaceCommand',
+  ])
+    api[name] = (_hero, ...args) => cmd(name, args);
+  for (const name of [
+    'issueStopCommand',
+    'issueHoldCommand',
+    'issueTpToFountain',
+    'commandCourierDeliver',
+    'commandCourierReturn',
+    'triggerGlyph',
+    'clearQuickbuy',
+  ])
+    api[name] = () => cmd(name, []);
+  for (const name of [
+    'issueWardCommand',
+    'issueBlinkCommand',
+    'issuePlantCommand',
+    'issueTangoCommand',
+    'issueQuickPlantCommand',
+    'issueAttackMoveCommand',
+    'issueTpCommand',
+    'pinQuickbuy',
+  ])
+    api[name] = (...args) => cmd(name, args);
+  api.buyQuickbuy = (item = null) => cmd('buyQuickbuy', [item]);
+  api.issueRuneCommand = (id) => cmd('issueRuneCommand', [id]);
+  api.issueAttackCommand = (id, ally = false) => cmd('issueAttackCommand', [id, ally]);
+  api.issueMoveCommand = (x, y, _hero, options) =>
+    cmd('issueMoveCommand', [x, y, Boolean(options?.directional)]);
+  api.useItem = (_id, slot) => {
+    const item = state.hero.inventory[slot];
+    const aim = {
+      observer_ward: 'wardPlacement',
+      blink_dagger: 'blinkPlacement',
+      tango: 'treeTarget',
+      iron_branch: 'treePlacement',
+    };
+    return aim[item?.id] ?? cmd('useItem', [slot]);
+  };
+  return api;
+}
+
+export function createNetClient(events) {
+  let socket,
+    pending,
+    room,
+    game,
+    first,
+    retry,
+    pingTimer,
+    token = sessionStorage.getItem(sessionKey);
+  function send(message) {
+    if (socket?.readyState === WebSocket.OPEN) socket.send(JSON.stringify(message));
+  }
+  function connect(action) {
+    pending = action;
+    if (socket?.readyState === WebSocket.OPEN) {
+      send(action);
+      pending = null;
+      return;
+    }
+    if (socket?.readyState === WebSocket.CONNECTING) return;
+    clearTimeout(retry);
+    const ws = new WebSocket((location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host + '/ws');
+    socket = ws;
+    ws.onopen = () => {
+      if (ws !== socket) return;
+      if (pending) send(pending);
+      pending = null;
+      const ping = () => send({ type: 'ping', time: performance.now() });
+      ping();
+      pingTimer = setInterval(ping, 2000);
+    };
+    ws.onmessage = ({ data }) => {
+      if (ws !== socket) return;
+      const msg = JSON.parse(data);
+      if (msg.type === 'room') {
+        room = msg;
+        token = msg.token;
+        sessionStorage.setItem(sessionKey, token);
+        if (game) game.room = msg;
+        events.room(msg);
+      } else if (msg.type === 'start') {
+        game = replica(send);
+        game.room = room;
+        first = true;
+        send({ type: 'ping', time: performance.now() });
+      } else if (msg.type === 'snapshot' && game) {
+        game.accept(msg);
+        if (first) {
+          first = false;
+          events.start(game);
+        }
+      } else if (msg.type === 'pong' && game) game.ping = Math.round(performance.now() - msg.time);
+      else if (msg.type === 'error') {
+        if (token && msg.message.includes('истёк')) {
+          leave();
+          events.expired();
+        }
+        events.status(msg.message);
+      }
+    };
+    ws.onclose = (event) => {
+      if (ws !== socket) return;
+      clearInterval(pingTimer);
+      socket = null;
+      if (event.code === 4001) {
+        leave();
+        events.expired();
+        events.status('Матч открыт в другой вкладке.');
+        return;
+      }
+      if (game) {
+        game.paused = true;
+        game.pauseBy = 'Переподключение…';
+      }
+      events.status(
+        token ? 'Восстанавливаем соединение…' : 'Сервер недоступен. Одиночные режимы доступны.',
+      );
+      if (token) retry = setTimeout(() => connect({ type: 'resume', token }), 1000);
+    };
+  }
+  function leave() {
+    clearTimeout(retry);
+    clearInterval(pingTimer);
+    send({ type: 'leave' });
+    const ws = socket;
+    socket = null;
+    ws?.close();
+    game = room = token = pending = null;
+    sessionStorage.removeItem(sessionKey);
+  }
+  return {
+    connect,
+    send,
+    leave,
+    resume(code) {
+      if (token && (!code || code === sessionStorage.getItem('mid-room-code')))
+        connect({ type: 'resume', token });
+    },
+  };
+}

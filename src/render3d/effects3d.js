@@ -1,0 +1,247 @@
+import { hoverColors, TOWER_CRYSTAL_Y } from './models3d.js';
+import { particles } from './particles3d.js';
+import { RUNES } from '../engine/runes.js';
+import { ITEM_EFFECT_DURATION } from '../engine/config.js';
+import * as T from 'three';
+import { map } from '../engine/map.js';
+import { WORLD } from '../engine/config.js';
+import { elevationToWorldY, STAIR_STEPS, terrainHeight } from './coords.js';
+import { isPointVisible, isEntityVisible } from '../engine/vision.js';
+import { WARD_VISION, BLINK_RANGE } from '../engine/config.js';
+import { getBlinkDestination, isWardPointWalkable } from '../engine/map.js';
+import { getTpTargets } from '../engine/tp.js';
+const ring = new T.TorusGeometry(1, 0.026, 5, 64).rotateX(Math.PI / 2);
+const shieldGeometry = new T.IcosahedronGeometry(1, 1);
+const orb = new T.IcosahedronGeometry(1),
+  beam = new T.CylinderGeometry(1, 1, 1, 8);
+export function effects(scene) {
+  const scorchPool = [];
+  const groundPatch = new T.PlaneGeometry(2, 2, 32, 32).rotateX(-Math.PI / 2);
+  const scorchMaterial = new T.ShaderMaterial({
+    transparent: true, depthWrite: false, uniforms: { age: { value: 0 } },
+    vertexShader: `
+      varying vec2 point;
+      void main() {
+        point = position.xz;
+        vec4 world = modelMatrix * vec4(position, 1.);
+        vec2 delta = world.xz - vec2(${WORLD.width / 2}., ${WORLD.height / 2}.);
+        float bank = abs(delta.x - delta.y) * .70710678 - ${map.riverHalfWidth}.;
+        bool stairs = abs(delta.x + delta.y) * .70710678 <= ${map.radiantStairs.halfWidth}.;
+        float tread = ceil(bank * ${STAIR_STEPS}. / ${map.rampDepth}. - .00001) / ${STAIR_STEPS}.;
+        world.y = 2. + ${elevationToWorldY(1)}. * (stairs ? clamp(tread, 0., 1.) : step(0., bank));
+        gl_Position = projectionMatrix * viewMatrix * world;
+      }`,
+    fragmentShader: `
+      varying vec2 point;
+      uniform float age;
+      void main() {
+        float r = length(point);
+        if (r > 1.) discard;
+        float rim = smoothstep(.94, .975, r);
+        float spiral = pow(.5 + .5*cos(atan(point.y,point.x)*3. + r*10. - age*9.), 8.);
+        gl_FragColor = vec4(mix(vec3(.065,.022,.035),vec3(.93,.08,.15),max(rim, spiral*.6)), (1.-age)*.88);
+      }`,
+  });
+  const pool = [], sparks = particles(scene);
+  const flash = new T.PointLight(0xff352f, 0, 220);
+  scene.add(flash);
+  const disc = new T.CircleGeometry(1, 48).rotateX(-Math.PI / 2);
+  const arc = new T.TorusGeometry(1, .07, 4, 20, Math.PI * 0.8).rotateX(Math.PI / 2);
+  function fade(m, opacity) {
+    const material = m.userData.translucent ??= new T.MeshBasicMaterial({ transparent: true, depthWrite: false });
+    material.color.copy(m.material.color);
+    material.opacity = opacity;
+    m.material = material;
+    return m;
+  }
+  function draw(state, mouse, hover, pulse, ward, blink, tp, inspected) {
+    let count = 0, scars = 0;
+    sparks.begin();
+    flash.intensity = 0;
+    function mark(p, r, color, geometry = ring, h = 2) {
+      let m = pool[count++];
+      if (!m) {
+        m = new T.Mesh(ring, new T.MeshBasicMaterial());
+        m.userData.opaque = m.material;
+        scene.add(m);
+        pool.push(m);
+      }
+      m.visible = true;
+      m.geometry = geometry;
+      m.material = m.userData.opaque;
+      m.material.color.set(color);
+      m.material.wireframe = false;
+      m.scale.setScalar(r);
+      m.quaternion.identity();
+      m.position.set(p.x, terrainHeight(p.x, p.y) + h, p.y);
+      return m;
+    }
+    const visible = (p) => isPointVisible(state, state.hero.team, p.x, p.y);
+    function trail(p, size, length, color, height) {
+      const m = mark(p, size, color, orb, height);
+      m.scale.x = length;
+      m.rotation.y = -p.angle;
+      m.position.x -= Math.cos(p.angle) * length * 0.6;
+      m.position.z -= Math.sin(p.angle) * length * 0.6;
+    }
+    for (const p of state.projectiles) if (visible(p)) {
+      const tower = state.entities[p.attackerId]?.type === 'tower';
+      trail(p, tower ? 7 : 4, tower ? 23 : 13, p.team === 'dire' ? 0xff5947 : 0xffd070, 23);
+      mark(p, tower ? 6 : 3, 0xffefd0, orb, 23);
+    }
+    for (const p of state.razeBursts) if (visible(p)) {
+      const t = p.age / p.duration;
+      let scar = scorchPool[scars++];
+      if (!scar) {
+        scar = new T.Mesh(groundPatch, scorchMaterial.clone());
+        scorchPool.push(scar);
+        scene.add(scar);
+      }
+      scar.position.set(p.x, terrainHeight(p.x, p.y), p.y);
+      scar.visible = true;
+      scar.scale.setScalar(p.radius);
+      scar.material.uniforms.age.value = t;
+      if (t < .55) {
+        const h = 140 * Math.sin(Math.PI * t / .55);
+        const column = mark(p, 22 * (1 - t), 0x80132d, orb, h / 2);
+        column.scale.y = h / 2;
+        const intensity = 25000 * Math.max(0, 1 - t * 5);
+        if (intensity > flash.intensity) {
+          flash.position.copy(column.position);
+          flash.intensity = intensity;
+        }
+      }
+      sparks.spray(p, t, 0xe43148, 28, 72, 115);
+    }
+    for (const p of state.soulWaves) if (visible(p)) {
+      trail(p, 9, Math.min(45, 1 + p.distance / 2), 0xc82546, 16);
+      mark(p, 8, 0x55112b, orb, 17);
+    }
+    for (const p of state.itemEffects) if (isEntityVisible(state, state.hero.team, p)) {
+      const t = 1 - (p.expiresAt - state.matchTime) / ITEM_EFFECT_DURATION;
+      if (p.id === 'tree_cut') {
+        sparks.treeCut(p, t);
+        continue;
+      }
+      if (p.id === 'death' || p.id === 'souls') {
+        const hero = p.id === 'souls';
+        sparks.spray(p, t, hero ? 0xe1394d : 0x796963, hero ? 36 : 12, hero ? 68 : 30, hero ? 98 : 34);
+        continue;
+      }
+      if (p.id === 'requiem') {
+        fade(mark(p, 15 + t * 100, 0xff4864), 1 - t);
+        continue;
+      }
+      const color = RUNES[p.id]?.color || (p.id === 'blink' ? 0x46f4ee : p.id === 'raindrop_block' ? 0x79bcff : 0x82f79b);
+      fade(mark(p, 7 + 32 * (p.departure ? 1 - t : t), color), 1 - t);
+      sparks.spray(p, t, color, 14, 29, 46, p.departure);
+    }
+    for (const event of state.combatTexts) {
+      const p = { x: event.x, y: event.originY };
+      if (!visible(p) || event.age >= .45) continue;
+      const t = event.age / .45;
+      const color = { gold: 0xffcf50, deny: 0x87919d, level: 0xffdd65, damage: 0xff9570 }[event.kind];
+      if (!color) continue;
+      sparks.spray(p, t, color, event.kind === 'damage' ? 5 : 16, 32, 55);
+      if (event.kind === 'level') {
+        fade(mark(p, 11, color, beam, 66), .6 * (1 - t)).scale.y = 132;
+        fade(mark(p, 20 + 20 * t, color), 1 - t);
+      }
+    }
+    for (const p of state.moveMarkers)
+      mark(p, Math.max(5, (p.radius || 32) - p.age * 24), p.attack ? 0xff6670 : p.directional ? 0xf5ce75 : 0x7affaa);
+    if (inspected?.alive && isEntityVisible(state, state.hero.team, inspected)) {
+      mark(inspected, inspected.radius + 6, inspected.team === state.hero.team ? 0x71edbc : 0xff827c);
+    }
+    for (const u of state.units) {
+      if (!u.alive || !isEntityVisible(state, state.hero.team, u)) continue;
+      if (u.type === 'hero' || u.id === hover)
+        mark(
+          u,
+          u.radius + (u === state.hero ? pulse * 8 : 0),
+          u.id === hover ? hoverColors[u.team === state.hero.team ? 'ally' : 'enemy'] : u.team !== state.hero.team ? 0xfb7373 : 0x88ef9d,
+        );
+      if (u.type === 'hero')
+        for (let i = 0; i < u.souls; i++) {
+          const angle = state.matchTime * 1.8 + (i * 2 * Math.PI) / u.souls;
+          mark(
+            { x: u.x + Math.cos(angle) * 24, y: u.y + Math.sin(angle) * 24 },
+            1.7 + Math.min(1.8, u.souls / 15),
+            0xff9447,
+            orb,
+            24 + 5 * Math.sin(angle * 2),
+          );
+        }
+      if (u.casting?.slot === 'R') {
+        const t = 1 - u.casting.remaining / u.casting.castPoint;
+        fade(mark(u, 28 + 12 * t, 0xc81135, disc), .2 + .6 * t);
+        sparks.spray(u, t, 0xe7314d, 38, 105, 70, true);
+      }
+      if (u.kind === 'melee' && u.cooldownRemaining > u.attackCooldown - .16) {
+        mark(u, 22, 0xffcca3, arc, 14).rotation.y = -u.angle + 12 * (u.attackCooldown - u.cooldownRemaining);
+      }
+      if (u.fortified) {
+        const tower = u.type === 'tower';
+        const wave = Math.sin(state.matchTime * 7);
+        const shield = fade(mark(u, u.radius + 7 + 1.5 * wave, 0xffcf60, shieldGeometry, tower ? 57 : 16),
+          .18 + .06 * wave);
+        shield.scale.y = tower ? 67 : 25;
+        mark(u, u.radius + 8 + 1.5 * wave, 0xffd881);
+      }
+      if (u.modifiers?.cyclone) {
+        for (let i = 0; i < 4; i++)
+          fade(mark(u, 10 + i * 3, 0xc4deec, arc, 6 + i * 10 + 3 * Math.sin(state.matchTime * 10 + i)), .65).rotation.y = state.matchTime * 8 + i;
+      }
+      if (u.modifiers?.invulnerable) mark(u, u.radius + 4, 0xffe59c, orb, 25).material.wireframe = true;
+      if (u.tpChannel)
+        for (const p of [u, u.tpChannel.destination])
+          if (visible(p) || u.team === state.hero.team) {
+            const color = u.team !== state.hero.team ? 0xff677d : 0x76e8ab;
+            mark(p, 29, color);
+            mark(p, 23, color, arc, 4).rotation.y = state.matchTime * 5;
+            for (let i = 0; i < 6; i++) {
+              const angle = state.matchTime * 2 + i * Math.PI / 3;
+              const rune = mark(p, 2.4, color, orb, 5);
+              rune.position.x += 27 * Math.cos(angle);
+              rune.position.z += 27 * Math.sin(angle);
+              rune.scale.y = 4;
+            }
+            fade(mark(p, 7, color, beam, 70), .42).scale.y = 140;
+          }
+      if (u.type === 'tower') {
+        const target =
+          state.entities[u.attackTargetId] || state.units.find((v) => v.id === u.attackTargetId);
+        if (target && visible(u) && visible(target)) {
+          const charge = 1 - (u.windupRemaining ?? u.attackPoint) / u.attackPoint;
+          fade(mark(u, 16 + 8 * charge, 0xffb178, orb, TOWER_CRYSTAL_Y), .32 + .5 * charge);
+          const m = mark(u, 1.4, 0xffab75, beam, TOWER_CRYSTAL_Y);
+          const end = new T.Vector3(target.x, terrainHeight(target.x, target.y) + 20, target.y);
+          const dir = end.sub(m.position);
+          m.position.addScaledVector(dir, 0.5);
+          m.scale.y = dir.length();
+          m.quaternion.setFromUnitVectors(new T.Vector3(0, 1, 0), dir.normalize());
+        }
+      }
+    }
+    for (let i = scars; i < scorchPool.length; i++) scorchPool[i].visible = false;
+    sparks.flush();
+    if (mouse && ward)
+      mark(mouse, WARD_VISION, isWardPointWalkable(mouse.x, mouse.y) ? 0x87eebe : 0xeb777a);
+    if (blink) {
+      mark(state.hero, BLINK_RANGE, 0x92caff);
+      const destination = mouse && getBlinkDestination(state.hero, mouse.x, mouse.y);
+      if (destination) mark(destination, 9, 0x92caff);
+    }
+    if (tp) for (const p of getTpTargets(state, state.hero)) mark(p, p.radius || 50, 0x85bdff);
+    for (let i = count; i < pool.length; i++) pool[i].visible = false;
+  }
+  draw.setDensity = sparks.setDensity;
+  draw.clear = () => {
+    for (const mesh of pool) mesh.visible = false;
+    for (const scar of scorchPool) scar.visible = false;
+    flash.intensity = 0;
+    sparks.begin();
+    sparks.flush();
+  };
+  return draw;
+}

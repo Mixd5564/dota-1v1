@@ -1,0 +1,68 @@
+.start-menu form[role='dialog'] {
+  width: min(440px, 100%);
+  background: linear-gradient(145deg, #313636, #1e2529 40%, #10171d);
+}
+.start-menu form header {
+  border-bottom-color: #a88b5455;
+}
+.start-menu form header small {
+  padding: 5px 8px;
+  border: 1px solid #94774780;
+}
+.start-menu [data-page] {
+  display: grid;
+  gap: 12px;
+  margin: 22px 0 12px;
+}
+.start-menu form [hidden] {
+  display: none;
+}
+.start-menu form button {
+  text-align: left;
+  padding: 11px 15px;
+}
+.start-menu form .start-match {
+  background: linear-gradient(100deg, #e9bd73, #c38943);
+}
+.start-menu label:has(input:not([type])) {
+  display: grid;
+  gap: 5px;
+}
+.start-menu input:not([type]) {
+  font: inherit;
+  border: 1px solid #687174;
+  padding: 10px;
+  color: #fff;
+  background: #141a1e;
+}
+.start-menu input[name='code'] {
+  text-transform: uppercase;
+  letter-spacing: 0.18em;
+}
+.room-slots,
+.room-actions {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+.room-slots div {
+  padding: 12px;
+  background: #34524655;
+  border-top: 2px solid #699e83;
+}
+.room-slots div + div {
+  background: #623a3c55;
+  border-color: #bb7169;
+}
+.room-slots strong {
+  display: block;
+  margin-top: 5px;
+  overflow-wrap: anywhere;
+}
+.start-menu h2 {
+  margin: 0;
+  font-size: 17px;
+}
+.start-menu [role='status'] {
+  color: #e5c69c;
+}

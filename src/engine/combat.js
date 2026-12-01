@@ -1,0 +1,329 @@
+import {
+  COMBAT_TEXT_DURATION, HERO_KILL_GOLD, HERO_RESPAWN_TIME, HIGH_GROUND_MISS_CHANCE, NECROMASTERY, SANDBOX_RESPAWN_TIME,
+} from './config.js';
+import { gainSouls, soulDamage, updateAbilities } from './abilities.js';
+import { magicDamage } from './attributes.js';
+import { chooseCreepTarget } from './creeps.js';
+import { COURIER_BOUNTY, COURIER_RESPAWN_TIME } from './courier.js';
+import { checkMatchResult } from './gameState.js';
+import { addItemEffect, blockMagicDamage, delayBlinkOnDamage, updateItems } from './items.js';
+import { awardGold, recordDamage, recordMatchEvent } from './matchStats.js';
+import { getElevation } from './map.js';
+import { advanceDirectionalMove, clearPath, distanceBetween, followPath, moveUnit, resolveAlliedHeroCollision, setPath, turnToward } from './movement.js';
+import { getAttackDamage, getMoveSpeed, interruptRegeneration, physicalDamage, tickModifiers, toWorldSpeed, updateHeroRegeneration } from './modifiers.js';
+import { addCombatText, rewardCreepDeath } from './progression.js';
+import { queueSound } from './soundEvents.js';
+import { canDeny, inRange, isEnemy, nearestEnemyIn, setAttackTarget } from './targeting.js';
+import { chooseTowerTarget, defendAgainstHeroHit } from './towers.js';
+import { advanceTp, finishTp } from './tp.js';
+import { isEntityVisible, revealAttacker } from './vision.js';
+import { getHeroSoulGain } from './talents.js';
+
+const EPSILON = 1e-8;
+
+function aimAndAttack(state, unit, target, dt, random) {
+  const facingTime = unit.type === 'tower' ? dt : turnToward(unit, target.x, target.y, dt);
+  // The windup can occupy the end of the interval between launches.
+  const wait = Math.max(0, unit.cooldownRemaining - unit.attackPoint);
+  const available = Math.min(facingTime, dt - wait);
+  if (available <= 0) return;
+  unit.windupRemaining = (unit.windupRemaining ?? unit.attackPoint) - available;
+  if (unit.windupRemaining > EPSILON || unit.cooldownRemaining > dt + EPSILON) return;
+
+  unit.windupRemaining = null;
+  // The caller subtracts this step once after acting.
+  unit.cooldownRemaining = unit.attackCooldown + dt;
+  const damage = getAttackDamage(unit) + (unit.type === 'hero' ? soulDamage(unit) : 0);
+  revealAttacker(state, unit, target);
+  if (unit.type === 'hero') queueSound(state, 'attack_launch', unit);
+
+  if (!unit.projectileSpeed) {
+    impact(state, unit.id, target, damage, false);
+    return;
+  }
+  const isUphill = getElevation(unit.x, unit.y) < getElevation(target.x, target.y);
+  state.projectileSequence = (state.projectileSequence ?? 0) + 1;
+  state.projectiles.push({
+    id: state.projectileSequence,
+    x: unit.x, y: unit.y,
+    angle: Math.atan2(target.y - unit.y, target.x - unit.x),
+    attackerId: unit.id,
+    targetId: target.id,
+    team: unit.team,
+    speed: unit.projectileSpeed,
+    damage,
+    isMiss: isUphill && random() < HIGH_GROUND_MISS_CHANCE,
+  });
+}
+
+function updateHero(state, hero, dt, random) {
+  const fear = hero.modifiers.fear;
+  if (fear) {
+    const dx = hero.x - fear.x, dy = hero.y - fear.y;
+    hero.angle = dx || dy ? Math.atan2(dy, dx) : fear.angle;
+    const step = toWorldSpeed(getMoveSpeed(hero)) * dt;
+    moveUnit(hero, hero.x + Math.cos(hero.angle) * step, hero.y + Math.sin(hero.angle) * step, false, state.trees);
+    hero.targetX = hero.x;
+    hero.targetY = hero.y;
+    return;
+  }
+  if (hero.treeOrder) {
+    const { x, y } = hero.treeOrder.approach;
+    followPath(hero, x, y, dt, 0, 0, state.trees);
+    return;
+  }
+  if (hero.directionalMove) {
+    advanceDirectionalMove(hero, dt, state.trees);
+    return;
+  }
+  if (hero.holdPosition) {
+    const target = nearestEnemyIn(state.units, hero, hero.attackRange,
+      (enemy) => isEntityVisible(state, hero.team, enemy));
+    setAttackTarget(hero, target?.id);
+    if (target) aimAndAttack(state, hero, target, dt, random);
+    return;
+  }
+  if (hero.faceTarget) {
+    const { x, y } = hero.faceTarget;
+    if (turnToward(hero, x, y, dt) > 0) hero.faceTarget = null;
+    return;
+  }
+
+  let attackMove = hero === state.hero ? state.attackMove : hero.attackMove;
+  let target = state.entities[hero.attackTargetId];
+  if (target?.alive && !isEntityVisible(state, hero.team, target)) {
+    const last = hero.lastSeenAttackPoint;
+    if (last) {
+      hero.targetX = last.x;
+      hero.targetY = last.y;
+      setPath(hero, last.x, last.y);
+    }
+    if (hero === state.hero) state.attackMove = false;
+    hero.attackMove = false;
+    attackMove = false;
+    target = null;
+  }
+  if ((!isEnemy(hero, target) && !canDeny(hero, target)) || (attackMove && !inRange(hero, target))) {
+    target = attackMove ? nearestEnemyIn(state.units, hero, hero.attackRange,
+      (enemy) => isEntityVisible(state, hero.team, enemy)) : null;
+    setAttackTarget(hero, target?.id);
+  }
+
+  if (target) {
+    hero.lastSeenAttackPoint ??= {};
+    hero.lastSeenAttackPoint.x = target.x;
+    hero.lastSeenAttackPoint.y = target.y;
+  } else {
+    hero.lastSeenAttackPoint = null;
+  }
+  if (!target) {
+    if (state.mode === 'multiplayer' || hero === state.hero || hero.pathDestination?.stoppingDistance === 0) {
+      followPath(hero, hero.targetX, hero.targetY, dt, 0, 0, state.trees);
+    } else if (hero.pathDestination) {
+      clearPath(hero);
+    }
+    if (attackMove && !hero.waypoints.length) {
+      hero.attackMove = false;
+      if (hero === state.hero) state.attackMove = false;
+    }
+  } else if (inRange(hero, target)) {
+    aimAndAttack(state, hero, target, dt, random);
+  } else {
+    hero.windupRemaining = null;
+    followPath(hero, target.x, target.y, dt, hero.attackRange, state.mode === 'multiplayer' || hero === state.hero ? 0 : 24, state.trees);
+  }
+}
+
+function updateCreep(state, creep, dt, random) {
+  const { x, y } = creep;
+  const target = chooseCreepTarget(state, creep);
+  setAttackTarget(creep, target?.id);
+  if (!target) {
+    followPath(creep, creep.destination.x, creep.destination.y, dt);
+  } else if (inRange(creep, target)) {
+    aimAndAttack(state, creep, target, dt, random);
+  } else {
+    creep.windupRemaining = null;
+    followPath(creep, target.x, target.y, dt, creep.attackRange);
+  }
+  const ally = state.entities[`${creep.team}Hero`];
+  if (ally.alive && resolveAlliedHeroCollision(creep, ally, x, y)) {
+    creep.pathDestination = null;
+  }
+}
+
+export function respawnHero(hero, point, time) {
+  hero.respawnedAt = time;
+  hero.holdPosition = hero.directionalMove = false;
+  hero.respawnTimer = 0;
+  hero.alive = true;
+  hero.hp = hero.maxHp;
+  hero.mana = hero.maxMana;
+  hero.x = hero.targetX = point.x;
+  hero.y = hero.targetY = point.y;
+  hero.angle = hero.spawnAngle;
+}
+
+function kill(state, unit, killer) {
+  unit.hp = 0;
+  unit.alive = false;
+  addItemEffect(state, unit.type === 'hero' ? 'souls' : 'death', unit, false);
+  setAttackTarget(unit);
+  unit.windupRemaining = null;
+  unit.cooldownRemaining = 0;
+  unit.modifiers = {};
+  if (unit.type === 'courier') {
+    unit.status = 'dead';
+    unit.fetchAtBase = false;
+    unit.respawnTimer = COURIER_RESPAWN_TIME;
+    if (killer?.team !== unit.team && (killer?.type === 'hero' || killer?.type === 'tower')) {
+      const recipient = killer.type === 'hero' ? killer : state.entities[`${killer.team}Hero`];
+      awardGold(state, recipient, COURIER_BOUNTY);
+      addCombatText(state, unit, `+${COURIER_BOUNTY}`, 'gold', 42);
+    }
+    return;
+  }
+  if (unit.type === 'hero') {
+    state.matchStats[unit.team].deaths++;
+    unit.respawnTimer = state.mode === 'sandbox' ? SANDBOX_RESPAWN_TIME : HERO_RESPAWN_TIME;
+    finishTp(state, unit);
+    clearPath(unit);
+    unit.casting = null;
+    unit.faceTarget = null;
+    unit.runeTargetId = null;
+    unit.wardOrder = null;
+    unit.treeOrder = null;
+    unit.lastSeenAttackPoint = null;
+    unit.revealUntil = null;
+    unit.souls -= Math.floor(unit.souls * NECROMASTERY.deathLossFraction);
+    if (killer && killer.team !== unit.team) {
+      state.score[killer.team]++;
+      const type = state.score.radiant + state.score.dire === 1 ? 'first_blood' : 'hero_kill';
+      recordMatchEvent(state, type, killer.team, unit.id);
+      queueSound(state, 'kill', { team: killer.team, x: unit.x, y: unit.y }, true);
+      gainSouls(killer, getHeroSoulGain(killer));
+      if (killer.type === 'hero') {
+        awardGold(state, killer, HERO_KILL_GOLD);
+        addCombatText(state, unit, `+${HERO_KILL_GOLD}`, 'gold', 42);
+      }
+    }
+  }
+  if (unit.type === 'tower') {
+    const opponent = unit.team === 'radiant' ? 'dire' : 'radiant';
+    recordMatchEvent(state, 'tower_destroyed', opponent, unit.id);
+  }
+  unit.attackMove = false;
+  if (unit === state.hero) state.attackMove = false;
+  if (unit.type === 'creep') rewardCreepDeath(state, unit, killer);
+  else checkMatchResult(state);
+}
+
+function updateHealth(state, unit, dt) {
+  if (unit.alive && unit.hp <= 0) {
+    kill(state, unit);
+    return;
+  }
+  if (unit.type !== 'hero') return;
+  const base = state.map.bases.find(({ faction }) => faction === unit.team);
+  if (!unit.alive) {
+    unit.respawnTimer = Math.max(0, unit.respawnTimer - dt);
+    if (unit.respawnTimer > EPSILON) return;
+    respawnHero(unit, base, state.matchTime);
+  }
+  updateHeroRegeneration(unit, dt, distanceBetween(unit, base) <= state.map.fountainRadius);
+}
+
+function dealDamage(state, attacker, target, damage) {
+  if (target.fortified) {
+    addCombatText(state, target, '0', 'damage');
+    return;
+  }
+  if (target.type === 'tower' && damage > 0) target.lastDamageAt = state.matchTime;
+  recordDamage(state, attacker, target, damage);
+  target.hp -= damage;
+  if (damage > 0) target.hitAt = state.matchTime;
+  delayBlinkOnDamage(state, target, attacker, damage);
+  interruptRegeneration(target, attacker, damage);
+  addCombatText(state, target, `-${Math.round(damage)}`, 'damage');
+  defendAgainstHeroHit(state, attacker, target);
+  if (target.hp <= 0) kill(state, target, attacker);
+}
+
+function dealMagicDamage(state, attacker, target, damage) {
+  if (target.type === 'tower') return;
+  const remaining = blockMagicDamage(state, target, damage, magicDamage(target, damage));
+  if (remaining > 0) dealDamage(state, attacker, target, remaining);
+}
+
+function dealAttackDamage(state, attacker, target) {
+  const damage = getAttackDamage(attacker) + soulDamage(attacker);
+  dealDamage(state, attacker, target, physicalDamage(state, target, damage));
+}
+
+function impact(state, attackerId, target, attackDamage, isMiss) {
+  const attacker = state.entities[attackerId];
+  if (attacker?.type === 'hero') {
+    queueSound(state, isMiss ? 'miss' : 'attack_hit', { team: attacker.team, x: target.x, y: target.y });
+  }
+  if (isMiss) {
+    addCombatText(state, target, 'MISS', 'miss');
+    return;
+  }
+  dealDamage(state, attacker, target, physicalDamage(state, target, attackDamage));
+}
+
+function advanceProjectile(state, projectile, dt) {
+  const target = state.entities[projectile.targetId];
+  if (!target?.alive) return false;
+  const dx = target.x - projectile.x;
+  const dy = target.y - projectile.y;
+  const distance = Math.hypot(dx, dy);
+  const step = projectile.speed * dt;
+  if (distance <= step + target.radius) {
+    impact(state, projectile.attackerId, target, projectile.damage, projectile.isMiss);
+    return false;
+  }
+  projectile.angle = Math.atan2(dy, dx);
+  projectile.x += dx / distance * step;
+  projectile.y += dy / distance * step;
+  return true;
+}
+
+export function updateCombat(state, dt, random) {
+  for (const text of state.combatTexts) text.age += dt;
+  while (state.combatTexts[0]?.age >= COMBAT_TEXT_DURATION) state.combatTexts.shift();
+
+  for (const unit of state.units) {
+    if (unit.type === 'hero') {
+      const { tpSlot } = unit;
+      tpSlot.cooldown = tpSlot.cooldown > dt + EPSILON ? tpSlot.cooldown - dt : 0;
+    }
+    tickModifiers(unit, dt);
+    updateHealth(state, unit, dt);
+    if (state.matchResult) return;
+    if (unit.type === 'hero') updateItems(state, unit, dt);
+  }
+  for (let i = 0; i < state.projectiles.length;) {
+    if (advanceProjectile(state, state.projectiles[i], dt)) i++;
+    else state.projectiles.splice(i, 1);
+    if (state.matchResult) return;
+  }
+
+  updateAbilities(state, dt, dealMagicDamage, dealAttackDamage);
+  if (state.matchResult) return;
+  for (const unit of state.units) {
+    const wasChanneling = unit.tpChannel;
+    if (unit.type === 'hero') advanceTp(state, unit, dt);
+    if (!unit.alive) continue;
+    if (unit.type === 'hero' && !unit.casting && !wasChanneling
+      && (unit.modifiers.fear || unit.team === 'radiant' || !state.sandbox.botFrozen)) updateHero(state, unit, dt, random);
+    if (unit.type === 'creep') updateCreep(state, unit, dt, random);
+    if (unit.type === 'tower') {
+      const target = chooseTowerTarget(state, unit);
+      setAttackTarget(unit, target?.id);
+      if (target) aimAndAttack(state, unit, target, dt, random);
+    }
+    if (state.matchResult) return;
+    unit.cooldownRemaining = Math.max(0, unit.cooldownRemaining - dt);
+  }
+}

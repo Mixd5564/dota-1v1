@@ -1,0 +1,280 @@
+import * as T from 'three';
+import { renderPixelRatio } from '../settings/graphicsPresets.js';
+import { createEnvironment } from './environment3d.js';
+import { map } from '../engine/map.js';
+import { isEntityVisible, isPointVisible } from '../engine/vision.js';
+import { isHoverTarget } from '../engine/targeting.js';
+import { PLANTED_RADIUS } from '../engine/trees.js';
+import { terrainHeight } from './coords.js';
+import { makeTerrain } from './terrain3d.js';
+import { model, part, heights, tintModel, animateTower, disposeModel, TOWER_CRYSTAL_Y } from './models3d.js';
+import { animateActor } from './animations3d.js';
+import { loadModel } from './modelLoader.js';
+import { effects } from './effects3d.js';
+import { createRangeIndicators } from './rangeIndicators.js';
+import { overlay } from './overlay2d.js';
+
+export function createRenderer(canvas, fog, camera) {
+  const gl = new T.WebGLRenderer({ canvas, antialias: true });
+  gl.shadowMap.type = T.PCFSoftShadowMap;
+  const scene = new T.Scene();
+  scene.background = new T.Color(0x303c46);
+  scene.fog = new T.Fog(0x43525d, 850, 1630);
+  const hemi = new T.HemisphereLight(0xffefce, 0x59627b, 1.55);
+  scene.add(hemi);
+  const sun = new T.DirectionalLight(0xffe4bf, 2.15);
+  sun.position.set(700, 1850, 1700);
+  sun.target.position.set(1200, 0, 1200);
+  // Cover the full map in light space, including casters along the border.
+  Object.assign(sun.shadow.camera, { left: -1800, right: 1800, top: 1800, bottom: -1800, far: 4000 });
+  sun.shadow.mapSize.set(1024, 1024);
+  sun.shadow.camera.updateProjectionMatrix();
+  sun.shadow.normalBias = 1;
+  scene.add(sun, sun.target);
+  const lighting = [
+    [sun.color, 0xffe4bf, 0x88aaff], [hemi.color, 0xffefce, 0x9cbaff],
+    [hemi.groundColor, 0x59627b, 0x323d64], [scene.background, 0x303c46, 0x141d35],
+    [scene.fog.color, 0x43525d, 0x243452],
+  ].map(([color, day, night]) => [color, new T.Color(day), new T.Color(night)]);
+  let lastNight;
+  function updateLighting(night) {
+    if (lastNight === night) return;
+    lastNight = night;
+    for (const [color, day, dark] of lighting) color.lerpColors(day, dark, night);
+    sun.intensity = 2.15 - night * 1.05;
+    hemi.intensity = 1.55 - night * .39;
+  }
+  const terrain = makeTerrain(scene, fog.mask);
+  camera.terrain = terrain.ground;
+  const environment = createEnvironment(scene, terrain.visibility);
+  const fountainLights = map.bases.map(({ x, y, faction }) => {
+    const side = faction === 'dire' ? 1 : -1;
+    const crystal = { x: x + side * 48, y: y - side * 15, faction, height: 78, power: 7800 };
+    part(scene, 'pillar', 0x867b73, x, 46, y, 67, 5);
+    part(scene, 'gem', side > 0 ? 0xe67dac : 0xbbe68c, crystal.x, 77, crystal.y, 21, 29);
+    return crystal;
+  });
+  const accents = ['radiant', 'dire'].map((team) => {
+    const color = team === 'dire' ? 0xff7559 : 0xc5f7a6;
+    const light = new T.PointLight(color, 0, 165, 2);
+    const anchors = [
+      ...fountainLights.filter(({ faction }) => faction === team),
+      ...map.towers.filter(({ faction }) => faction === team).map((p) => ({
+        ...p, height: TOWER_CRYSTAL_Y + 25, power: 5000, unitId: team + 'T1',
+      })),
+      ...environment.anchors.filter((p) => p.team === team).map((p) => ({ ...p, power: 3300 })),
+    ];
+    return { light, anchors };
+  });
+
+  function setAccentLights(enabled) {
+    for (const { light } of accents) {
+      if (enabled) scene.add(light);
+      else light.removeFromParent();
+    }
+  }
+
+  function updateAccentLights(state) {
+    for (const { light, anchors } of accents) {
+      if (!light.parent) continue;
+      let nearest, distance = Infinity;
+      for (const anchor of anchors) {
+        if (anchor.unitId && !state.entities[anchor.unitId]?.alive) continue;
+        const delta = Math.hypot(anchor.x - camera.focus.x, anchor.y - camera.focus.y);
+        if (delta < distance) {
+          distance = delta;
+          nearest = anchor;
+        }
+      }
+      light.position.set(nearest.x, terrainHeight(nearest.x, nearest.y) + nearest.height, nearest.y);
+      light.intensity = nearest.power * (1 + (state.dayNight?.nightFactor ?? 0) * .45)
+        * (.93 + .07 * Math.sin(state.matchTime * 5 + nearest.x));
+    }
+  }
+
+  const actors = new Map(),
+    hitGeometry = new T.SphereGeometry(1, 10, 8),
+    invisible = new T.MeshBasicMaterial({ visible: false });
+  const ranges = createRangeIndicators(scene);
+  const cues = effects(scene),
+    hud = overlay(document.querySelector('#world-overlay'));
+  let warmup, dpr = 1, graphics, renderedHero;
+  function removeActor({ mesh, hit }) {
+    disposeModel(mesh);
+    scene.remove(mesh, hit);
+  }
+  function applyPixelRatio(mode) {
+    const ratio = renderPixelRatio(mode, dpr);
+    if (ratio !== gl.getPixelRatio()) gl.setPixelRatio(ratio);
+  }
+
+  function setShadows(enabled) {
+    gl.shadowMap.enabled = sun.castShadow = enabled;
+  }
+  async function precompile(state) {
+    const point = state.hero;
+    const examples = Object.entries(heights);
+    const assets = await Promise.all(examples.map(([key, height]) => loadModel(key, height)));
+    const preview = new T.Group();
+    examples.forEach(([key], index) => {
+      const mesh = model({ team: 'radiant', type: key }, key, false);
+      const asset = assets[index];
+      if (asset) mesh.add(asset);
+      mesh.position.set(point.x + index * 14 - 42, terrainHeight(point.x, point.y), point.y - 30);
+      preview.add(mesh);
+    });
+    const sample = {
+      ...state,
+      trees: [...state.trees, { x: point.x + 42, y: point.y, alive: true, isPlanted: true, radius: PLANTED_RADIUS, id: 'preview' }],
+      razeBursts: [{ x: point.x, y: point.y, radius: 80, age: .09, duration: .9 }],
+      soulWaves: [{ x: point.x, y: point.y, angle: 0, distance: 25 }],
+      itemEffects: [{ x: point.x, y: point.y, id: 'heal', team: point.team, expiresAt: .3 }],
+    };
+    scene.add(preview);
+    try {
+      terrain.update(state.matchTime, fog.update(state));
+      environment.update(sample, { target: sample.trees.at(-1), plant: { x: point.x - 42, y: point.y } });
+      cues(sample, null, null, 0, false, false, false);
+      ranges(sample, {}, { active: true, alt: true, hover: { ability: 'Q' } });
+      environment.setDetail(true);
+      // The presets can select different lighting and shadow shader variants.
+      setShadows(false);
+      setAccentLights(false);
+      gl.compile(scene, camera.view);
+      setShadows(true);
+      gl.compile(scene, camera.view);
+      setAccentLights(true);
+      updateAccentLights(state);
+      gl.compile(scene, camera.view);
+      setShadows(Boolean(graphics?.shadows));
+      setAccentLights(graphics?.shadows === 2048 && graphics.environmentDetail === 'full');
+      gl.render(scene, camera.view);
+    } finally {
+      // Clear the sample before the browser can present it.
+      gl.clear();
+      setShadows(Boolean(graphics?.shadows));
+      setAccentLights(graphics?.shadows === 2048 && graphics.environmentDetail === 'full');
+      environment.setDetail(graphics?.environmentDetail === 'full');
+      environment.update(state);
+      cues.clear();
+      ranges(state, {}, { active: false });
+      scene.remove(preview);
+      disposeModel(preview);
+    }
+  }
+  return {
+    warmup(state) {
+      return warmup ??= precompile(state);
+    },
+    setGraphics(next) {
+      if (graphics === next) return;
+      if (graphics?.shadows !== next.shadows) {
+        sun.shadow.map?.dispose();
+        sun.shadow.map = null;
+        sun.shadow.mapSize.setScalar(next.shadows || 1024);
+        sun.shadow.needsUpdate = true;
+        setShadows(next.shadows > 0);
+      }
+      if (graphics?.renderScale !== next.renderScale) applyPixelRatio(next.renderScale);
+      graphics = next;
+      cues.setDensity(next.particleDensity);
+      environment.setDetail(next.environmentDetail === 'full');
+      setAccentLights(next.shadows === 2048 && next.environmentDetail === 'full');
+    },
+    resize(w, h, ratio) {
+      dpr = ratio;
+      applyPixelRatio(graphics?.renderScale);
+      gl.setSize(w, h, false);
+      hud.resize(w, h, Math.min(dpr, 2));
+    },
+    draw(state, camera, mouse, hover, options, pulse, ward, blink, tp, rangeState) {
+      const night = state.dayNight?.nightFactor ?? 0;
+      updateLighting(night);
+      if (renderedHero !== state.hero) {
+        for (const actor of actors.values()) removeActor(actor);
+        actors.clear();
+        cues.clear();
+        renderedHero = state.hero;
+      }
+      terrain.update(state.matchTime, fog.update(state));
+      environment.update(state, {
+        target: rangeState.active && rangeState.treeTarget,
+        plant: rangeState.active && rangeState.treeAim?.mode === 'treePlacement' && mouse,
+      });
+      updateAccentLights(state);
+      const live = new Set(
+        [...state.units, ...state.wards, ...state.runes].filter(
+          (u) => u && u.alive !== false && isEntityVisible(state, state.hero.team, u),
+        ),
+      );
+      const target = state.entities[hover];
+      const hovered = isHoverTarget(state.hero, target) && live.has(target) ? target : null;
+      for (const [u, a] of actors)
+        if (!live.has(u)) {
+          if (a.mesh.userData.tint) tintModel(a.mesh, null);
+          if (u.alive === false &&
+              (u.team === state.hero.team || isPointVisible(state, state.hero.team, u.x, u.y))) {
+            a.deathTime ??= state.matchTime;
+            const fade = (state.matchTime - a.deathTime) / .45;
+            if (fade < 1) {
+              a.mesh.scale.setScalar(1 - fade);
+              a.mesh.rotation.z = fade * 1.4;
+              a.mesh.position.y = terrainHeight(u.x, u.y) - fade * 12;
+              continue;
+            }
+          }
+          removeActor(a);
+          actors.delete(u);
+        }
+      camera.colliders = [];
+      for (const u of live) {
+        let a = actors.get(u);
+        if (!a) {
+          const key = u.type === 'creep' ? 'creep_' + u.kind : heights[u.type] ? u.type : 'rune';
+          a = {
+            mesh: model(u, key, true, state.hero.team),
+            hit: new T.Mesh(hitGeometry, invisible),
+            height: heights[key],
+            key,
+          };
+          a.hit.userData.unit = u;
+          actors.set(u, a);
+          scene.add(a.mesh, a.hit);
+        }
+        const t = state.matchTime,
+          offset =
+            u.type === 'courier'
+              ? 80 - terrainHeight(u.x, u.y) + 4 * Math.sin(t * 3)
+              : u.type === 'hero'
+                ? 2 + 2 * Math.sin(t * 3)
+                : 0;
+        const lift = u.modifiers?.cyclone ? 44 + 5 * Math.sin(t * 7) : 0;
+        a.top = offset + lift + a.height;
+        a.mesh.position.set(u.x, terrainHeight(u.x, u.y) + offset + lift, u.y);
+        a.mesh.rotation.y = a.key === 'rune' ? t : -(u.angle || 0);
+        if (a.deathTime !== undefined) {
+          delete a.deathTime;
+          a.mesh.scale.setScalar(1);
+          a.mesh.rotation.x = a.mesh.rotation.z = 0;
+          a.lift = 0;
+          a.x = u.x;
+          a.z = u.y;
+        }
+        const hit = t - (u.hitAt ?? -Infinity) < .09;
+        const tint = u === hovered ? (u.team === state.hero.team ? 'ally' : 'enemy') : hit ? 'hit' : null;
+        if (tint !== (a.mesh.userData.tint ?? null)) tintModel(a.mesh, tint);
+        animateActor(a, u, t);
+        if (a.key === 'tower') animateTower(a.mesh, t, night);
+        a.hit.position.copy(a.mesh.position);
+        a.hit.position.y += a.height / 2;
+        a.hit.scale.set(u.radius || 12, a.height / 2, u.radius || 12);
+        a.hit.updateMatrixWorld();
+        if (u.alive) camera.colliders.push(a.hit);
+      }
+      cues(state, mouse, hovered?.id, pulse, ward, blink, tp, rangeState.inspectedUnit);
+      ranges(state, options, rangeState);
+      gl.render(scene, camera.view);
+      hud.draw(state, camera, actors);
+    },
+  };
+}

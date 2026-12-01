@@ -1,0 +1,117 @@
+.hero-console {
+  border-radius: 5px 5px 0 0;
+}
+.match-score > :is(.score-portrait, .day-emblem, strong, time) {
+  grid-row: 1;
+}
+.score-portrait {
+  position: relative;
+  height: 100%;
+  overflow: hidden;
+}
+.score-portrait img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.score-portrait:has(small:not(:empty)) img {
+  filter: brightness(0.45);
+}
+.score-portrait small {
+  position: absolute;
+  inset: 6px 0 0;
+  color: white;
+}
+.score-portrait.light {
+  grid-column: 1;
+}
+.score-portrait.dark {
+  grid-column: 6;
+}
+.match-score .radiant-score {
+  grid-column: 2;
+}
+.match-score .dire-score {
+  grid-column: 5;
+}
+.match-score .day-emblem {
+  position: static;
+  transform: none;
+  grid-column: 3;
+  width: 17px;
+  height: 17px;
+}
+.match-score time {
+  grid-column: 4;
+  font-size: 12px;
+}
+.economy-dock {
+  gap: 2px;
+}
+.economy-card {
+  position: relative;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 4px;
+  padding: 3px;
+  border-radius: 0;
+}
+.economy-card .shop-toggle {
+  display: flex;
+  gap: 3px;
+  justify-content: center;
+  min-height: 32px;
+  padding: 2px 4px;
+  background: linear-gradient(#9b733b, #5f4424);
+}
+.economy-card .gold-amount strong {
+  width: 4.5ch;
+}
+.economy-card [data-field='shop-label'] {
+  font-size: 10px;
+}
+.courier-row {
+  grid-template-columns: 23px 30px 24px;
+  gap: 3px;
+  position: relative;
+}
+.courier-portrait {
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+}
+.courier-readout {
+  position: absolute;
+  bottom: 100%;
+  right: 0;
+  white-space: nowrap;
+  background: #1b2229;
+  display: none;
+}
+.courier-row:hover .courier-readout {
+  display: grid;
+}
+.courier-button,
+.courier-return {
+  border: 1px solid var(--hud-trim);
+  border-radius: 50%;
+  height: 24px;
+  justify-content: center;
+  background: #30353a;
+  color: var(--hud-gold);
+  cursor: pointer;
+}
+.courier-button span {
+  display: none;
+}
+.courier-cargo {
+  position: absolute;
+  right: 0;
+  bottom: 100%;
+  margin: 0;
+  background: #181b1e;
+}
+.economy-dock .quickbuy {
+  padding: 2px 4px;
+  gap: 2px;
+}

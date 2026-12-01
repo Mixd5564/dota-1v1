@@ -1,0 +1,47 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { createEngine } from '../src/engine/engine.js';
+import { UI_LABELS } from '../src/ui/labels.js';
+import { hoverRanges, mapRanges } from '../src/render3d/rangeGeometry.js';
+
+test('directional ranges track the hero position and current heading', () => {
+  const { state: { hero } } = createEngine();
+  for (const [slot, distance, label] of [
+    ['Q', 105, UI_LABELS.razeQ], ['W', 230, UI_LABELS.razeW], ['E', 355, UI_LABELS.razeE],
+  ]) {
+    for (const angle of [0, Math.PI / 2, Math.PI]) {
+      Object.assign(hero, { x: 450, y: 550, angle });
+      const [range] = hoverRanges(hero, { ability: slot });
+      assert.ok(Math.abs(range.x - 450 - Math.cos(angle) * distance) < 1e-8, label);
+      assert.ok(Math.abs(range.y - 550 - Math.sin(angle) * distance) < 1e-8, label);
+      assert.equal(range.radius, 80, label);
+      assert.equal(range.guideFrom, hero);
+    }
+  }
+  assert.equal(hoverRanges(hero, { ability: 'D' })[0].radius, 480, UI_LABELS.auraD);
+  assert.equal(hoverRanges(hero, { ability: 'R' })[0].radius, 536, UI_LABELS.ultR);
+});
+
+test('inventory ranges reflect placement, charge and blink mechanics', () => {
+  const { state: { hero } } = createEngine();
+  for (const [id, expected] of [
+    ['blink_dagger', [660, 530]], ['observer_ward', [260]], ['magic_stick', [660]],
+    ['magic_wand', [660]], ['tango', [115]], ['iron_branch', [160]],
+  ]) {
+    hero.inventory[0] = { id };
+    assert.deepEqual(hoverRanges(hero, { itemIndex: 0 }).map(({ radius }) => radius), expected, id);
+  }
+});
+
+test('Alt highlights living towers and active allied wards', () => {
+  const { state } = createEngine();
+  state.wards.push(
+    { x: 10, y: 20, team: 'radiant', expiresAt: 3 },
+    { x: 30, y: 40, team: 'radiant', expiresAt: state.matchTime },
+    { x: 50, y: 60, team: 'dire', expiresAt: 3 },
+  );
+  assert.deepEqual(mapRanges(state, true, false).map(({radius}) => radius), [400, 400, 680]);
+  assert.deepEqual(mapRanges(state, false, false), []);
+  state.entities.direT1.alive = false;
+  assert.deepEqual(mapRanges(state, true, false).map(({radius}) => radius), [400, 680]);
+});

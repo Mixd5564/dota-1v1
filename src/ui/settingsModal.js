@@ -1,0 +1,245 @@
+import { BIND_GROUPS, CAMERA_SPEED, MASTER_VOLUME, formatBindLabel, keyboardBind, mouseBind } from '../settings/settingsStore.js';
+import { GRAPHICS_OPTIONS } from '../settings/graphicsPresets.js';
+import { ABILITY_LABELS, escapeLabel } from './labels.js';
+
+const TOGGLES = {
+  edgePanEnabled: 'Edge Pan (Прокрутка у края экрана)',
+  directionalMove: 'Направленное движение (Alt + ПКМ)',
+  autoRepeatRightClick: 'Автоповтор ПКМ при удержании',
+  rightClickDeny: 'Денай правым кликом (как в Dota 2)',
+  showEnemyTowerRange: 'Показывать радиус вражеской башни T1',
+  showDebugPanel: 'Показывать Debug (FPS, координаты, версия)',
+  soundEnabled: 'Звук включён',
+};
+const ACTION_LABELS = Object.fromEntries(BIND_GROUPS.flatMap(({ actions }) =>
+  actions.map(([id, label]) => [id, label ?? ABILITY_LABELS[id.at(-1)]])));
+
+const TABS = { game: 'Игра', keys: 'Клавиши', graphics: 'Графика' };
+const GRAPHICS_FIELDS = {
+  preset: ['Пресет качества', { low: 'Низкое', medium: 'Среднее', high: 'Высокое', custom: 'Пользовательское' }],
+  shadows: ['Тени', { 0: 'Выкл', 1024: 'Средние (1024)', 2048: 'Высокие (2048)' }],
+  renderScale: ['Масштаб рендера', { 75: '75%', 100: '100%', max: 'Макс (до 2x)' }],
+  particleDensity: ['Плотность частиц и VFX', { 40: 'Низкая (40%)', 100: 'Обычная (100%)', 150: 'Высокая (150%)' }],
+  environmentDetail: ['Детализация окружения', { minimal: 'Минимум', full: 'Полная' }],
+};
+
+function graphicsSelect(id, [label, choices]) {
+  return `<label class="settings-toggle"><span>${label}</span><select data-graphics="${id}">
+    ${Object.entries(choices).map(([value, name]) => `<option value="${value}"${value === 'custom' ? ' disabled' : ''}>${name}</option>`).join('')}
+  </select></label>`;
+}
+
+function checkbox(id) {
+  return `<label class="settings-toggle"><span>${TOGGLES[id]}</span><input type="checkbox" data-option="${id}"></label>`;
+}
+
+export const SETTINGS_MARKUP = `
+  <div class="settings-backdrop" hidden>
+    <section class="settings-modal" id="game-settings" role="dialog" aria-modal="true" aria-labelledby="settings-title">
+      <header>
+        <h2 id="settings-title">Настройки</h2>
+        <button type="button" class="settings-close" aria-label="Закрыть настройки">×</button>
+      </header>
+      <nav class="settings-tabs" role="tablist" aria-label="Разделы настроек">
+        ${Object.entries(TABS).map(([id, label]) => `<button type="button" role="tab" id="settings-tab-${id}"
+          aria-controls="settings-panel-${id}" aria-selected="${id === 'game'}" tabindex="${id === 'game' ? 0 : -1}">${label}</button>`).join('')}
+      </nav>
+      <div class="settings-content">
+        <section class="settings-options" id="settings-panel-game" role="tabpanel" aria-labelledby="settings-tab-game">
+          ${checkbox('edgePanEnabled')}
+          <label class="settings-slider">
+            <span>Скорость камеры <output for="camera-speed"></output></span>
+            <input id="camera-speed" data-option="cameraSpeed" type="range"
+              min="${CAMERA_SPEED.min}" max="${CAMERA_SPEED.max}" step="${CAMERA_SPEED.step}">
+          </label>
+          ${['rightClickDeny', 'directionalMove', 'autoRepeatRightClick', 'showEnemyTowerRange', 'showDebugPanel'].map(checkbox).join('')}
+          <section class="settings-audio" aria-labelledby="settings-audio">
+            <h3 id="settings-audio">Звук</h3>
+            ${checkbox('soundEnabled')}
+            <div class="settings-volume">
+              <label class="settings-slider">
+                <span>Общая громкость <output for="master-volume"></output></span>
+                <input id="master-volume" data-option="masterVolume" type="range"
+                  min="${MASTER_VOLUME.min}" max="${MASTER_VOLUME.max}" step="${MASTER_VOLUME.step}">
+              </label>
+              <button type="button" class="settings-sound-test">Тест</button>
+            </div>
+          </section>
+          <button type="button" class="settings-menu">В главное меню</button>
+        </section>
+        <section class="settings-keys" id="settings-panel-keys" role="tabpanel" aria-labelledby="settings-tab-keys" hidden>
+          <div class="settings-key-groups">
+          ${BIND_GROUPS.map(({ label, actions }) => `
+            <fieldset class="settings-bindings">
+              <legend>${label}</legend>
+              ${actions.map(([id]) => `
+                <div class="settings-bind-row">
+                  <span>${escapeLabel(ACTION_LABELS[id])}</span><button type="button" data-bind="${id}"></button>
+                </div>`).join('')}
+            </fieldset>`).join('')}
+          </div>
+          <button type="button" class="settings-reset">Сбросить клавиши</button>
+        </section>
+        <section class="settings-options" id="settings-panel-graphics" role="tabpanel" aria-labelledby="settings-tab-graphics" hidden>
+          ${Object.entries(GRAPHICS_FIELDS).map(([id, field]) => graphicsSelect(id, field)).join('')}
+        </section>
+      </div>
+      <footer>
+        <p class="settings-status" role="status"></p>
+        <div>
+          <button type="button" class="settings-resume">Продолжить игру</button>
+        </div>
+      </footer>
+    </section>
+  </div>`;
+
+export function createSettingsModal(root, store, onOpenChange, onSoundTest, onMenu = () => {}) {
+  const backdrop = root.querySelector('.settings-backdrop');
+  const close = root.querySelector('.settings-close');
+  const status = root.querySelector('.settings-status');
+  const resume = root.querySelector('.settings-resume');
+  const speed = root.querySelector('[data-option="cameraSpeed"]');
+  const speedLabel = root.querySelector('[for="camera-speed"]');
+  const volume = root.querySelector('[data-option="masterVolume"]');
+  const volumeLabel = root.querySelector('[for="master-volume"]');
+  const bindButtons = Object.entries(ACTION_LABELS).map(([id, label]) => ({
+    id, label, button: root.querySelector(`[data-bind="${id}"]`),
+  }));
+  const toggles = Object.keys(TOGGLES).map((id) => ({ id, input: root.querySelector(`[data-option="${id}"]`) }));
+  const graphicsFields = Object.keys(GRAPHICS_FIELDS).map((id) => ({
+    id, select: root.querySelector(`[data-graphics="${id}"]`),
+  }));
+  const tabs = Object.keys(TABS).map((id) => ({
+    id, button: root.querySelector(`#settings-tab-${id}`), panel: root.querySelector(`#settings-panel-${id}`),
+  }));
+  let open = false;
+  let recording = null;
+
+  function render(settings) {
+    for (const { id, label, button } of bindButtons) {
+      const waiting = id === recording;
+      const bind = formatBindLabel(settings.binds[id]);
+      button.textContent = waiting ? '…' : bind;
+      button.classList.toggle('recording', waiting);
+      button.setAttribute('aria-pressed', String(waiting));
+      button.setAttribute('aria-label', `${label} · ${waiting ? 'ожидание ввода' : bind}`);
+    }
+    for (const { id, input } of toggles) input.checked = settings[id];
+    for (const { id, select } of graphicsFields) select.value = String(settings.graphics[id]);
+    speed.value = settings.cameraSpeed;
+    speedLabel.textContent = `${settings.cameraSpeed} px/s`;
+    volume.value = settings.masterVolume;
+    volumeLabel.textContent = `${settings.masterVolume}%`;
+  }
+
+  function setOpen(active) {
+    if (open === active) return;
+    open = active;
+    recording = null;
+    if (active) selectTab('game');
+    else status.textContent = '';
+    backdrop.hidden = !active;
+    render(store.getSettings());
+    onOpenChange(active);
+    if (active) close.focus();
+  }
+
+  function selectTab(id, focus = false) {
+    recording = null;
+    status.textContent = '';
+    for (const tab of tabs) {
+      const selected = tab.id === id;
+      tab.button.setAttribute('aria-selected', String(selected));
+      tab.button.tabIndex = selected ? 0 : -1;
+      tab.panel.hidden = !selected;
+      if (selected && focus) tab.button.focus();
+    }
+    render(store.getSettings());
+  }
+
+  for (const [index, { id, button }] of tabs.entries()) {
+    button.addEventListener('click', () => selectTab(id));
+    button.addEventListener('keydown', (event) => {
+      const offset = event.key === 'ArrowRight' ? 1 : event.key === 'ArrowLeft' ? -1 : 0;
+      if (!offset) return;
+      event.preventDefault();
+      selectTab(tabs[(index + offset + tabs.length) % tabs.length].id, true);
+    });
+  }
+
+  for (const { id, select } of graphicsFields) {
+    select.addEventListener('change', () => {
+      const value = id === 'preset' ? select.value : GRAPHICS_OPTIONS[id].find((choice) => String(choice) === select.value);
+      store.setGraphics(id, value);
+    });
+  }
+
+  function finishRecording(bind) {
+    const action = recording;
+    recording = null;
+    const conflict = store.setBind(action, bind);
+    status.textContent = conflict ? `Бинд ${formatBindLabel(bind)} снят с «${ACTION_LABELS[conflict]}».`
+      : bind ? `«${ACTION_LABELS[action]}» · ${formatBindLabel(bind)}` : `Бинд «${ACTION_LABELS[action]}» очищен.`;
+    render(store.getSettings());
+  }
+
+  for (const { id, button } of bindButtons) {
+    button.addEventListener('click', () => {
+      recording = id;
+      status.textContent = 'Нажмите клавишу или кнопку мыши. Esc — отмена, Backspace/Delete — очистить.';
+      render(store.getSettings());
+    });
+  }
+  for (const { id, input } of toggles) {
+    input.addEventListener('change', () => store.setOption(id, input.checked));
+  }
+  speed.addEventListener('input', () => store.setOption('cameraSpeed', Number(speed.value)));
+  volume.addEventListener('input', () => store.setOption('masterVolume', Number(volume.value)));
+  root.querySelector('.settings-sound-test').addEventListener('click', onSoundTest);
+  close.addEventListener('click', () => setOpen(false));
+  resume.addEventListener('click', () => setOpen(false));
+  root.querySelector('.settings-menu').addEventListener('click', () => {
+    onMenu();
+    setOpen(false);
+  });
+  root.querySelector('.settings-reset').addEventListener('click', () => {
+    recording = null;
+    store.resetBinds();
+    status.textContent = 'Клавиши по умолчанию восстановлены.';
+  });
+  backdrop.addEventListener('mousedown', (event) => {
+    if (!recording) return;
+    if (event.button === 0 || event.button === 2) {
+      status.textContent = 'ЛКМ и ПКМ зарезервированы для карты и интерфейса.';
+      return;
+    }
+    const bind = mouseBind(event);
+    if (bind && !event.ctrlKey) {
+      event.preventDefault();
+      finishRecording(bind);
+    }
+  });
+  store.subscribe(render);
+  render(store.getSettings());
+
+  return {
+    get open() { return open; },
+    toggle: () => setOpen(!open),
+    captureKey(event) {
+      if (!recording) return false;
+      event.preventDefault();
+      if (event.repeat) return true;
+      if (event.code === 'Escape') {
+        recording = null;
+        status.textContent = 'Запись отменена.';
+        render(store.getSettings());
+      } else if (event.code === 'Backspace' || event.code === 'Delete') {
+        finishRecording(null);
+      } else {
+        const bind = keyboardBind(event);
+        if (bind && !event.ctrlKey) finishRecording(bind);
+      }
+      return true;
+    },
+  };
+}
