@@ -1,4 +1,5 @@
 import { STRUCTURE_LABELS } from '../engine/structures.js';
+import { MOBILE_ICONS } from './mobileIcons.js';
 
 const ACTIONS = {
   sandboxAddLevel: '+1 LVL',
@@ -17,8 +18,11 @@ const ACTIONS = {
 
 export const SANDBOX_MARKUP = `
   <details class="sandbox-panel" hidden open>
-    <summary>Песочница</summary>
+    <summary><span class="sandbox-mobile-icon mobile-only">${MOBILE_ICONS.tools}</span>Песочница<span class="sandbox-mobile-arrow mobile-only">${MOBILE_ICONS.expand}</span></summary>
     <div>
+      <header class="sandbox-drawer-heading mobile-only"><strong>Песочница</strong>
+        <button type="button" class="sandbox-close" aria-label="Закрыть панель Песочницы">✕</button>
+      </header>
       ${Object.entries(ACTIONS).map(([action, label]) =>
         `<button type="button" data-sandbox="${action}">${label}</button>`).join('')}
       <button type="button" class="sandbox-reset">Сбросить сцену</button>
@@ -33,9 +37,15 @@ export const SANDBOX_MARKUP = `
     </div>
   </details>`;
 
-export function createSandboxPanel(root, engine, onReset) {
+export function createSandboxPanel(root, engine, onReset, isMobile = () => false) {
   const panel = root.querySelector('.sandbox-panel');
+  const summary = panel.querySelector('summary');
   const location = root.querySelector('.sandbox-location');
+  let mobileLayout = false;
+  root.querySelector('.sandbox-close').addEventListener('click', () => {
+    panel.open = false;
+    summary.focus();
+  });
   root.querySelector('.sandbox-jump').addEventListener('click', () => {
     if (engine.sandboxJumpTo(location.value)) onReset(engine.state.hero);
   });
@@ -50,10 +60,21 @@ export function createSandboxPanel(root, engine, onReset) {
     onReset(engine.state.hero);
   });
   return {
-    setInert(inert) { panel.inert = inert; },
+    setInert(inert) {
+      panel.inert = inert;
+      if (inert && isMobile()) panel.open = false;
+    },
     draw(menuOpen) {
+      const mobile = isMobile();
+      if (mobile !== mobileLayout) {
+        mobileLayout = mobile;
+        panel.open = !mobile;
+      }
       panel.hidden = menuOpen || engine.state.mode !== 'sandbox';
-      if (panel.hidden) return;
+      if (panel.hidden) {
+        if (mobile) panel.open = false;
+        return;
+      }
       const { wtfMode, botFrozen } = engine.state.sandbox;
       const prematch = engine.state.matchTime < 0;
       buttons.sandboxSkipPrematch.hidden = !prematch;

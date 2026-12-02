@@ -6,6 +6,7 @@ import { nearbyTrees } from '../engine/treeSpatial.js';
 import { isEntityVisible, isPointVisible } from '../engine/vision.js';
 import { toggleFullscreen } from './fullscreen.js';
 import { bindPress, DOUBLE_TAP_INTERVAL, movedBeyondTap, outsideViewport, touchFeedback } from './mobileInput.js';
+import { MOBILE_ICONS } from './mobileIcons.js';
 
 const STICK_RADIUS = 38;
 const ORDER_INTERVAL = 36;
@@ -24,12 +25,12 @@ export function createMobileControls(root, surface, engine, camera, hud) {
   const doc = root.ownerDocument;
   root.insertAdjacentHTML('beforeend', `
     <div class="mobile-control-layer mobile-only" hidden>
-      <button type="button" class="mobile-attack" data-combat="attack">Атака</button>
-      <button type="button" class="mobile-last-hit" data-combat="lastHit">Ластхит</button>
-      <button type="button" class="mobile-deny" data-combat="deny">Денай</button>
-      <button type="button" class="mobile-center">Центр</button>
-      <button type="button" class="mobile-pause" aria-label="Пауза">Ⅱ</button>
-      <button type="button" class="mobile-pack" aria-label="Управление вещами">Вещи</button>
+      <button type="button" class="mobile-attack" data-combat="attack">${MOBILE_ICONS.attack}<span>Атака</span></button>
+      <button type="button" class="mobile-last-hit" data-combat="lastHit">${MOBILE_ICONS.lastHit}<span>Ластхит</span></button>
+      <button type="button" class="mobile-deny" data-combat="deny">${MOBILE_ICONS.deny}<span>Денай</span></button>
+      <button type="button" class="mobile-center">${MOBILE_ICONS.center}<span>Центр</span></button>
+      <button type="button" class="mobile-pause" aria-label="Пауза">${MOBILE_ICONS.pause}</button>
+      <button type="button" class="mobile-pack" aria-label="Управление вещами">${MOBILE_ICONS.pack}<span>Вещи</span></button>
       <div class="mobile-stick" aria-hidden="true" hidden><i></i></div>
       <div class="mobile-cancel" aria-hidden="true" hidden>×</div>
       <section class="mobile-item-menu" aria-label="Управление предметом" hidden>
@@ -49,6 +50,7 @@ export function createMobileControls(root, surface, engine, camera, hud) {
       <button type="button">Во весь экран</button>
     </section>`);
   const layer = root.querySelector('.mobile-control-layer');
+  const sandbox = root.querySelector('.sandbox-panel');
   const orientation = doc.querySelector('.mobile-orientation');
   const fullscreen = orientation.querySelector('button');
   fullscreen.hidden = typeof doc.documentElement.requestFullscreen !== 'function';
@@ -91,9 +93,17 @@ export function createMobileControls(root, surface, engine, camera, hud) {
   }
   bindPress(layer.querySelector('.mobile-pack'), () => {
     if (!playable()) return;
+    if (sandbox.open) sandbox.open = false;
     root.classList.toggle('mobile-items-open');
     stopMovement();
     closeItemMenu();
+  });
+  sandbox.addEventListener('toggle', () => {
+    if (!mobile || !sandbox.open) return;
+    stopMovement();
+    endAim(true);
+    closeItemMenu();
+    root.classList.remove('mobile-items-open');
   });
 
   function closeItemMenu() {
@@ -212,6 +222,7 @@ export function createMobileControls(root, surface, engine, camera, hud) {
       stick.style.left = `${x}px`;
       stick.style.top = `${y}px`;
       knob.style.transform = 'translate(0,0)';
+      stick.classList.remove('is-engaged');
       stick.hidden = false;
     } else {
       if (pan) return;
@@ -224,10 +235,14 @@ export function createMobileControls(root, surface, engine, camera, hud) {
     if (movement?.id === pointerId) {
       if (outsideViewport(x, y, camera.width, camera.height)) return stopMovement();
       const rx = x - movement.x, ry = y - movement.y;
-      const scale = Math.max(STICK_RADIUS, Math.hypot(rx, ry));
+      const distance = Math.hypot(rx, ry);
+      const scale = Math.max(STICK_RADIUS, distance);
       movement.dx = rx / scale;
       movement.dy = ry / scale;
       knob.style.transform = `translate(${movement.dx * STICK_RADIUS}px,${movement.dy * STICK_RADIUS}px)`;
+      const engaged = distance > STICK_RADIUS * JOYSTICK_DEADZONE;
+      stick.classList.toggle('is-engaged', engaged);
+      if (engaged) stick.style.setProperty('--stick-angle', `${Math.atan2(rx, -ry)}rad`);
       stickOrder(performance.now());
     } else if (pan?.id === pointerId) {
       if (outsideViewport(x, y, camera.width, camera.height)) {

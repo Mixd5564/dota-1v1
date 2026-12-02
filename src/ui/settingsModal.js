@@ -72,7 +72,6 @@ export const SETTINGS_MARKUP = `
               <button type="button" class="settings-sound-test">Тест</button>
             </div>
           </section>
-          <button type="button" class="settings-menu">В главное меню</button>
         </section>
         <section class="settings-keys" id="settings-panel-keys" role="tabpanel" aria-labelledby="settings-tab-keys" hidden>
           <div class="settings-key-groups">
@@ -93,18 +92,20 @@ export const SETTINGS_MARKUP = `
       </div>
       <footer>
         <p class="settings-status" role="status"></p>
-        <div>
+        <div class="settings-footer-actions">
+          <button type="button" class="settings-menu" hidden>В главное меню</button>
           <button type="button" class="settings-resume">Продолжить игру</button>
         </div>
       </footer>
     </section>
   </div>`;
 
-export function createSettingsModal(root, store, onOpenChange, onSoundTest, onMenu = () => {}) {
+export function createSettingsModal(root, store, onOpenChange, onSoundTest, onMenu = () => {}, isMenuOpen = () => false) {
   const backdrop = root.querySelector('.settings-backdrop');
   const close = root.querySelector('.settings-close');
   const status = root.querySelector('.settings-status');
   const resume = root.querySelector('.settings-resume');
+  const menu = root.querySelector('.settings-menu');
   const fullscreenPrompt = root.querySelector('.settings-fullscreen-prompt');
   const speed = root.querySelector('[data-option="cameraSpeed"]');
   const speedLabel = root.querySelector('[for="camera-speed"]');
@@ -148,8 +149,12 @@ export function createSettingsModal(root, store, onOpenChange, onSoundTest, onMe
     if (open === active) return;
     open = active;
     recording = null;
-    if (active) selectTab('game');
-    else status.textContent = '';
+    if (active) {
+      const inMenu = isMenuOpen();
+      menu.hidden = inMenu;
+      resume.textContent = inMenu ? 'Закрыть настройки' : 'Продолжить игру';
+      selectTab('game');
+    } else status.textContent = '';
     backdrop.hidden = !active;
     render(store.getSettings());
     onOpenChange(active);
@@ -214,7 +219,8 @@ export function createSettingsModal(root, store, onOpenChange, onSoundTest, onMe
   root.querySelector('.settings-sound-test').addEventListener('click', onSoundTest);
   close.addEventListener('click', () => setOpen(false));
   resume.addEventListener('click', () => setOpen(false));
-  root.querySelector('.settings-menu').addEventListener('click', () => {
+  menu.addEventListener('click', () => {
+    if (menu.hidden) return;
     onMenu();
     setOpen(false);
   });

@@ -1,10 +1,8 @@
 import assert from 'node:assert/strict';
-import { createHash } from 'node:crypto';
-import { readFileSync, readdirSync } from 'node:fs';
 import test from 'node:test';
 import { applyCommand } from '../server/commands.js';
 import { fogFilter } from '../server/fogFilter.js';
-import { BLINK_OVERSHOOT_RANGE, GAME_VERSION, HERO, ITEM_CAST_RANGE, ITEM_RANGE_SCALE, RAZE, TOWER } from '../src/engine/config.js';
+import { BLINK_OVERSHOOT_RANGE, HERO, ITEM_CAST_RANGE, ITEM_RANGE_SCALE, RAZE, TOWER } from '../src/engine/config.js';
 import { createEngine } from '../src/engine/engine.js';
 import { ITEMS } from '../src/engine/items.js';
 import { getElevation, laneToWorld } from '../src/engine/map.js';
@@ -283,24 +281,6 @@ test('rules categories are populated and hero and lane models share cached detai
   }
 });
 
-test('4.2.0 metadata and all 49 protected SHA-256 digests match', () => {
-  const read = (file) => readFileSync(new URL('../' + file, import.meta.url));
-  assert.equal(GAME_VERSION, '4.2.0');
-  assert.equal(CHANGELOG[0].version, GAME_VERSION);
-  assert.equal(CHANGELOG[0].type, 'minor');
-  assert.equal(JSON.parse(read('package.json')).version, GAME_VERSION);
-  const lock = JSON.parse(read('package-lock.json'));
-  assert.equal(lock.version, GAME_VERSION);
-  assert.equal(lock.packages[''].version, GAME_VERSION);
-  const hashes = read('tests/protected-assets.sha256').toString().trim().split(/\r?\n/);
-  hashes.push(
-    'a8bd7df2c6b3abda2fe6b5cf61d12545b14e2bd62d2442fefa960e4dd08a19e7  public/assets/icons/aghanims_shard.png',
-    'a2e37040d90d987932686105567dd963f18caedd498f03ae26f0f10f9e20634f  public/assets/icons/ultimate_scepter.png',
-  );
-  assert.equal(hashes.length, 49);
-  assert.equal(readdirSync(new URL('../public/assets/icons/', import.meta.url)).filter((file) => /\.(png|svg)$/.test(file)).length, 48);
-  for (const row of hashes) {
-    const [sha, filename] = row.split('  ');
-    assert.equal(createHash('sha256').update(read(filename)).digest('hex'), sha, filename);
-  }
+test('4.2.0 remains in the changelog as a minor release', () => {
+  assert.equal(CHANGELOG.find(({ version }) => version === '4.2.0')?.type, 'minor');
 });

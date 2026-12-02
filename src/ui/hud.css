@@ -1134,7 +1134,6 @@
   font: inherit;
 }
 .settings-toggle select:focus-visible { outline: 1px solid var(--hud-gold); }
-.settings-options .settings-menu { justify-self: start; }
 .settings-bindings { margin: 0 0 8px; padding: 3px 9px 6px; border: 1px solid #655640; border-radius: 3px; }
 .settings-bindings legend { padding: 0 4px; color: var(--hud-gold); font-size: 11px; }
 .settings-bind-row { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 2px 0; }
@@ -1151,8 +1150,12 @@
 .settings-slider output { color: var(--hud-gold); white-space: nowrap; }
 .settings-modal > footer { border-top: 1px solid var(--hud-trim); }
 .settings-status { min-height: 1.3em; margin: 0 0 8px; color: #e7c992; font-size: 11px; }
-.settings-modal footer > div { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; }
-.settings-modal .settings-resume { border-color: #71996d; background: #344634; }
+.settings-footer-actions { display: flex; align-items: center; gap: 8px; }
+.settings-footer-actions button { min-height: 36px; padding: 5px 12px; }
+.settings-modal .settings-menu { border-color: #9c6e5e; background: linear-gradient(#56362e, #362726); color: #ffe3c3; }
+.settings-modal .settings-resume { margin-inline-start: auto; border-color: #82a87a; background: linear-gradient(#496647, #2c4233); color: #f0ffe3; }
+.settings-modal .settings-menu:hover { background: #674137; }
+.settings-modal .settings-resume:hover { background: #54754c; }
 
 .start-menu {
   position: fixed;

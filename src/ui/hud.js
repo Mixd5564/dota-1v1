@@ -27,6 +27,7 @@ import { formatMatchClock } from './matchClock.js';
 import { createSandboxPanel, SANDBOX_MARKUP } from './sandboxPanel.js';
 import { createTalentPanel, TALENT_MARKUP } from './talentPanel.js';
 import { bindPress } from './mobileInput.js';
+import { MOBILE_ICONS } from './mobileIcons.js';
 
 const DEBUG_INTERVAL_MS = 100;
 const SOUL_STAGES = NECROMASTERY.damageLevels.map((level) => ({ level, damage: soulDamagePerSoul({ level }) }));
@@ -408,7 +409,7 @@ export function createHUD(root, engine, onRematch = () => {}, {
       <section class="economy-card" aria-label="Золото и курьер">
         <button type="button" class="shop-toggle" aria-controls="item-shop" aria-expanded="false" aria-describedby="economy-gold">
           <span data-field="shop-label"></span>
-          <span class="gold-amount" id="economy-gold">${iconMarkup('gold')}<strong data-field="gold"></strong></span>
+          <span class="gold-amount" id="economy-gold">${iconMarkup('gold')}<span class="mobile-only">${MOBILE_ICONS.gold}</span><strong data-field="gold"></strong></span>
         </button>
         <div class="courier-row">
           ${iconMarkup('courier', 'courier-portrait')}
@@ -417,7 +418,8 @@ export function createHUD(root, engine, onRematch = () => {}, {
             <div class="courier-health" role="meter" aria-label="Здоровье курьера" aria-valuemin="0"><i></i></div>
           </div>
           <button type="button" class="courier-button" aria-label="Доставить предметы курьером" title="Доставить предметы курьером">
-            <span>Доставка</span><kbd data-field="bind-courier"></kbd>
+            <span class="courier-desktop">Доставка</span>
+            <span class="courier-mobile mobile-only">${MOBILE_ICONS.courier}<span>Курьер</span></span><kbd data-field="bind-courier"></kbd>
           </button>
           <button type="button" class="courier-return" title="Вернуть курьера на базу" aria-label="Вернуть курьера на базу">↩</button>
         </div>
@@ -455,7 +457,7 @@ export function createHUD(root, engine, onRematch = () => {}, {
   const matchTools = root.querySelector('.match-tools');
   const heroConsole = root.querySelector('.hero-console');
   const economyDock = root.querySelector('.economy-dock');
-  const sandboxPanel = createSandboxPanel(root, engine, onRematch);
+  const sandboxPanel = createSandboxPanel(root, engine, onRematch, isMobile);
   let inspectedId = null, inspectedForHero = null;
   const talentPanel = createTalentPanel(root, engine, () => Boolean(inspectedUnit()), settings);
   function inspect(id) {
@@ -476,7 +478,7 @@ export function createHUD(root, engine, onRematch = () => {}, {
     syncOverlay();
     onSettingsOpen(open);
     if (!open && !isMenuOpen()) (engine.state.matchResult ? rematch : gear).focus();
-  }, onSoundTest, onMenu);
+  }, onSoundTest, onMenu, isMenuOpen);
 
   function syncOverlay() {
     if (isMenuOpen() || engine.state.matchResult) quickPaused = false;
