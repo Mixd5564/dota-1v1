@@ -3,11 +3,16 @@ import { deliverCargo } from './items.js';
 import { getMoveSpeed, toWorldSpeed } from './modifiers.js';
 import { distanceBetween } from './movement.js';
 import { COURIER_DELIVER_SOUND, queueSound } from './soundEvents.js';
+import { queueVisual } from './visualEvents.js';
 
 export const COURIER_RESPAWN_TIME = 60;
 export const COURIER_BOUNTY = 50;
 const DELIVERY_RANGE = 90;
 const EPSILON = 1e-8;
+
+export function isCourierFlying(courier) {
+  return courier.status === 'delivering' || courier.status === 'returning';
+}
 
 export function createCourier(base) {
   const team = base.faction;
@@ -24,6 +29,7 @@ function depart(state, courier, hero) {
   }
   if (!courier.cargo.length) return false;
   courier.status = 'delivering';
+  courier.flightStartedAt = state.matchTime;
   queueSound(state, COURIER_DELIVER_SOUND, courier);
   return true;
 }
@@ -74,7 +80,9 @@ export function updateCouriers(state, dt) {
       } else {
         if (distanceBetween(courier, hero) > DELIVERY_RANGE) flyTo(courier, hero, dt);
         if (distanceBetween(courier, hero) <= DELIVERY_RANGE) {
+          const count = courier.cargo.length;
           courier.cargo = deliverCargo(hero, courier.cargo, state);
+          if (courier.cargo.length < count) queueVisual(state, 'courier_delivery', hero, { unitId: hero.id });
           courier.status = 'returning';
         }
       }

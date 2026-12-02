@@ -5,6 +5,9 @@ import { terrainHeight } from './coords.js';
 export function particles(scene, capacity = 2304) {
   const mesh = new T.InstancedMesh(new T.OctahedronGeometry(1), new T.MeshBasicMaterial(), capacity);
   const pose = new T.Object3D(), tint = new T.Color();
+  mesh.setColorAt(0, tint);
+  mesh.instanceColor.setUsage(T.DynamicDrawUsage);
+  mesh.count = 0;
   mesh.frustumCulled = false;
   mesh.instanceMatrix.setUsage(T.DynamicDrawUsage);
   scene.add(mesh);

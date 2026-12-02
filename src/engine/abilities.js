@@ -3,6 +3,7 @@ import { AGHANIM, FEAST, hasActiveScepter, isWtfMode, ITEM_EFFECT_DURATION, NECR
 import { getAttackPoint, syncAttackCooldown } from './attributes.js';
 import { isEnemy, setAttackTarget } from './targeting.js';
 import { queueSound } from './soundEvents.js';
+import { queueVisual } from './visualEvents.js';
 import { addItemEffect, chargeEnergyItem } from './items.js';
 import { clearPath } from './movement.js';
 import { getFeastAttackSpeed, getFeastCastSpeed, getSoulLimit, getTalentBonus } from './talents.js';
@@ -104,9 +105,10 @@ export function soulDamage(hero) {
   return hero.souls * soulDamagePerSoul(hero);
 }
 
-export function gainSouls(hero, amount) {
+export function gainSouls(hero, amount, state, source) {
   if (hero?.type === 'hero') {
     hero.souls = Math.min(getSoulLimit(hero), hero.souls + amount + (hero.modifiers.feast ? FEAST.bonusSouls : 0));
+    if (source) queueVisual(state, 'soul_gain', source, { unitId: hero.id });
   }
 }
 

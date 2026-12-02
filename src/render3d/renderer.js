@@ -2,16 +2,18 @@ import * as T from 'three';
 import { renderPixelRatio } from '../settings/graphicsPresets.js';
 import { createEnvironment } from './environment3d.js';
 import { map } from '../engine/map.js';
-import { isEntityVisible, isInvisible } from '../engine/vision.js';
+import { isEntityVisible, isPointVisible } from '../engine/vision.js';
 import { isHoverTarget } from '../engine/targeting.js';
 import { PLANTED_RADIUS } from '../engine/trees.js';
 import { terrainHeight } from './coords.js';
 import { makeTerrain } from './terrain3d.js';
-import { model, heights, tintModel, animateTower, disposeModel, TOWER_CRYSTAL_Y } from './models3d.js';
+import { model, heights, tintModel, warmHeroTints, animateTower, disposeModel, TOWER_CRYSTAL_Y, INVISIBILITY_STEPS } from './models3d.js';
 import { animateNeutral, createNeutralModel, neutralHeights } from './neutralModels.js';
 import { animateActor } from './animations3d.js';
 import { HERO_MODEL_SCALE, setActorLow } from './actorModels.js';
 import { loadModel } from './modelLoader.js';
+import { RUNES } from '../engine/runes.js';
+import { VISUAL_DURATION } from '../engine/visualEvents.js';
 import { effects } from './effects3d.js';
 import { createRangeIndicators } from './rangeIndicators.js';
 import { overlay } from './overlay2d.js';
@@ -90,28 +92,36 @@ export function createRenderer(canvas, fog, camera) {
   function updateAccentLights(state) {
     for (const { light, anchors } of accents) {
       if (!light.parent) continue;
-      let nearest, distance = Infinity;
+      let nearest, distance = 720;
       for (const anchor of anchors) {
-        if (anchor.unitId && !state.entities[anchor.unitId]?.alive) continue;
         const delta = Math.hypot(anchor.x - camera.focus.x, anchor.y - camera.focus.y);
-        if (delta < distance) {
-          distance = delta;
-          nearest = anchor;
-        }
+        if (delta >= distance) continue;
+        if (anchor.unitId) {
+          const unit = state.entities[anchor.unitId];
+          if (!unit?.alive || !isEntityVisible(state, state.hero.team, unit)) continue;
+        } else if (!isPointVisible(state, state.hero.team, anchor.x, anchor.y)) continue;
+        distance = delta;
+        nearest = anchor;
       }
-      if (!nearest) continue;
+      if (!nearest) {
+        light.intensity = 0;
+        continue;
+      }
       light.position.set(nearest.x, terrainHeight(nearest.x, nearest.y) + nearest.height, nearest.y);
       light.intensity = nearest.power * (1 + (state.dayNight?.nightFactor ?? 0) * .45)
         * (.93 + .07 * Math.sin(state.matchTime * 5 + nearest.x));
     }
   }
 
-  const actors = new Map(), live = new Set(), screenPoint = {},
+  const actors = new Map(), live = new Set(), leveling = new Set(), screenPoint = {},
     hitGeometry = new T.SphereGeometry(1, 10, 8),
     invisible = new T.MeshBasicMaterial({ visible: false });
   const actorModels = new Map();
   for (const team of ['radiant', 'dire']) {
-    for (const key of ['hero', 'courier']) actorModels.set(team + key, model({ team }, key, false));
+    const hero = model({ team }, 'hero', false);
+    warmHeroTints(hero);
+    actorModels.set(team + 'hero', hero);
+    actorModels.set(team + 'courier', model({ team }, 'courier', false));
   }
   const ranges = createRangeIndicators(scene);
   const cues = effects(scene),
@@ -134,26 +144,30 @@ export function createRenderer(canvas, fog, camera) {
   }
   async function precompile(state) {
     const point = state.hero;
-    const examples = Object.entries(heights).filter(([key]) => key !== 'hero' && key !== 'courier');
-    const assets = await Promise.all(examples.map(([key, height]) =>
-      key === 'building' || key === 'fountain' || key.startsWith('creep_') ? null : loadModel(key, height)));
+    const wardAsset = await loadModel('ward', heights.ward);
     const preview = new T.Group();
-    examples.forEach(([key], index) => {
-      const mesh = model({ team: 'radiant', type: key }, key, false);
-      const asset = assets[index];
-      if (asset) mesh.add(asset);
-      mesh.position.set(point.x + index * 14 - 42, terrainHeight(point.x, point.y), point.y - 30);
-      preview.add(mesh);
-      if (key.startsWith('creep_')) {
-        const dire = model({ team: 'dire' }, key, false);
-        dire.position.copy(mesh.position).addScalar(3);
-        preview.add(dire);
+    for (const team of ['radiant', 'dire']) {
+      for (const key of ['creep_melee', 'creep_ranged']) preview.add(model({ team }, key, false));
+      for (const structure of map.structures) {
+        if (structure.faction === team) {
+          preview.add(model({ team, structure: structure.kind }, structure.type, false));
+        }
       }
-    });
+    }
+    for (const type of Object.keys(RUNES)) preview.add(model({ type }, 'rune', false));
+    const cloakPreview = model({ team: 'radiant' }, 'hero', false);
+    tintModel(cloakPreview, 'ally', INVISIBILITY_STEPS);
+    preview.add(cloakPreview);
+    const ward = model({ team: 'radiant' }, 'ward', false);
+    if (wardAsset) ward.add(wardAsset);
+    preview.add(ward, model({ sentry: true }, 'ward', false));
     for (const variant of Object.keys(neutralHeights)) {
       const mesh = createNeutralModel(variant);
       mesh.position.set(point.x, terrainHeight(point.x, point.y), point.y - 60);
       preview.add(mesh);
+    }
+    for (const mesh of preview.children) {
+      mesh.position.set(point.x, terrainHeight(point.x, point.y) + 10, point.y - 42);
     }
     let offset = 0;
     for (const mesh of actorModels.values()) {
@@ -175,6 +189,7 @@ export function createRenderer(canvas, fog, camera) {
       environment.setDetail(false);
       setShadows(false);
       setAccentLights(false);
+      cues.setFlash(false);
       gl.compile(scene, camera.view);
       gl.render(scene, camera.view);
       environment.setDetail(true, false);
@@ -183,7 +198,9 @@ export function createRenderer(canvas, fog, camera) {
       gl.render(scene, camera.view);
       environment.setDetail(true);
       setAccentLights(true);
+      cues.setFlash(true);
       updateAccentLights(state);
+      gl.compile(scene, camera.view);
       gl.render(scene, camera.view);
     } finally {
       // Clear the sample before the browser can present it.
@@ -194,6 +211,7 @@ export function createRenderer(canvas, fog, camera) {
         graphics?.environmentDetail === 'full' && graphics?.preset !== 'medium');
       environment.update(state);
       cues.clear();
+      cues.setGraphics(graphics);
       ranges(state, {}, { active: false });
       scene.remove(preview);
       for (const mesh of actorModels.values()) mesh.removeFromParent();
@@ -223,7 +241,7 @@ export function createRenderer(canvas, fog, camera) {
       terrain.setDetail(next.environmentDetail !== 'full' ? 0 : next.preset === 'medium' ? 1 : 2);
       fog.setRate?.(next.preset === 'low' ? 18 : next.preset === 'medium' ? 24 : 30, next.preset === 'low' ? 128 : 192);
       blobs.visible = !next.shadows;
-      cues.setDensity(next.particleDensity);
+      cues.setGraphics(next);
       environment.setDetail(next.environmentDetail === 'full', next.environmentDetail === 'full' && next.preset !== 'medium');
       setAccentLights(next.shadows > 0 && next.environmentDetail === 'full');
       if (next.shadows) gl.shadowMap.needsUpdate = true;
@@ -262,6 +280,12 @@ export function createRenderer(canvas, fog, camera) {
       });
       updateAccentLights(state);
       live.clear();
+      leveling.clear();
+      for (const cue of state.itemEffects) {
+        if (cue.id === 'level_up' && cue.expiresAt - state.matchTime > VISUAL_DURATION.level_up - .36) {
+          leveling.add(cue.unitId);
+        }
+      }
       const team = state.hero.team;
       for (const unit of state.units) if (unit.alive !== false && isEntityVisible(state, team, unit)) live.add(unit);
       for (const ward of state.wards) if (ward.alive !== false && isEntityVisible(state, team, ward)) live.add(ward);
@@ -293,7 +317,7 @@ export function createRenderer(canvas, fog, camera) {
           const key = u.type === 'neutral' ? u.variant : u.type === 'creep' ? 'creep_' + u.kind
             : heights[u.type] ? u.type : 'rune';
           const mesh = u.type === 'neutral' ? createNeutralModel(key)
-            : actorModels.get(u.team + key) ?? model(u, key, !u.sentry, state.hero.team);
+            : actorModels.get(u.team + key) ?? model(u, key, !u.sentry);
           setActorLow(mesh, graphics?.preset === 'low');
           mesh.scale.setScalar(1);
           mesh.rotation.set(0, 0, 0);
@@ -309,17 +333,15 @@ export function createRenderer(canvas, fog, camera) {
           scene.add(a.mesh, a.hit);
         }
         const t = state.matchTime,
-          offset =
-            u.type === 'courier'
-              ? 80 - Math.min(42, terrainHeight(u.x, u.y)) + 4 * Math.sin(t * 3)
-              : u.type === 'hero'
-                ? 2 + 2 * Math.sin(t * 3)
-                : u.type === 'neutral' ? animateNeutral(a.mesh, t, a.phase) : 0;
+          offset = u.type === 'hero' ? 2 + 2 * Math.sin(t * 3)
+            : u.type === 'neutral' ? animateNeutral(a.mesh, t, a.phase)
+            : a.key === 'rune' ? 3 + Math.sin(t * 2.8) * 3 : 0;
         const cyclone = u.modifiers?.cyclone;
         const lift = cyclone ? Math.min(1, (cyclone.duration - cyclone.remaining) / 0.18, cyclone.remaining / 0.22)
           * (52 + 5 * Math.sin(t * 7)) : 0;
+        const ground = terrainHeight(u.x, u.y);
         a.top = offset + lift + a.height;
-        a.mesh.position.set(u.x, terrainHeight(u.x, u.y) + offset + lift, u.y);
+        a.mesh.position.set(u.x, ground + offset + lift, u.y);
         a.mesh.rotation.y = a.key === 'rune' ? t : -(u.angle || 0);
         if (a.deathTime !== undefined) {
           delete a.deathTime;
@@ -330,12 +352,16 @@ export function createRenderer(canvas, fog, camera) {
           a.z = u.y;
         }
         const hit = t - (u.hitAt ?? -Infinity) < .09;
-        const tint = u === hovered ? (u.team === state.hero.team ? 'ally' : 'enemy') : hit ? 'hit' : null;
-        const translucent = u.team === team && isInvisible(u);
-        if (tint !== (a.mesh.userData.tint ?? null) || translucent !== Boolean(a.mesh.userData.translucent)) {
-          tintModel(a.mesh, tint, translucent);
+        const tint = u === hovered ? (u.team === state.hero.team ? 'ally' : 'enemy')
+          : hit ? 'hit' : leveling.has(u.id) ? 'level' : null;
+        const invis = u.team === team && u.modifiers?.invis;
+        const opacityStep = invis ? Math.round(INVISIBILITY_STEPS * Math.max(0, Math.min(1,
+          (RUNES.invis.duration + RUNES.invis.fade - invis.remaining) / RUNES.invis.fade))) : 0;
+        if (tint !== (a.mesh.userData.tint ?? null) || opacityStep !== (a.mesh.userData.translucent || 0)) {
+          tintModel(a.mesh, tint, opacityStep);
         }
         animateActor(a, u, t);
+        if (u.type === 'courier') a.top = a.mesh.position.y - ground + a.height;
         if (u.structure) animateTower(a.mesh, t, night);
         a.hit.position.copy(a.mesh.position);
         a.hit.position.y += a.height / 2;
@@ -357,7 +383,7 @@ export function createRenderer(canvas, fog, camera) {
         const { x, y } = camera.worldToScreen(unit.x, unit.y, 22, screenPoint);
         return Math.hypot(x - pointer.x, y - pointer.y) <= 18;
       });
-      cues(state, mouse, hovered?.id, pulse, ward, blink, tp, rangeState.inspectedUnit, rangeState.itemAim, hoveredSentry, live);
+      cues(state, mouse, hovered?.id, pulse, ward, blink, tp, rangeState.inspectedUnit, rangeState.itemAim, hoveredSentry, live, camera);
       ranges(state, options, rangeState);
       gl.render(scene, camera.view);
       const time = performance.now();

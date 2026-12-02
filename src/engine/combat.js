@@ -14,6 +14,7 @@ import { advanceDirectionalMove, clearPath, distanceBetween, followPath, moveUni
 import { breakInvisibility, getAttackDamage, getMoveSpeed, interruptRegeneration, physicalDamage, restoreMana, tickModifiers, toWorldSpeed, updateHeroRegeneration } from './modifiers.js';
 import { addCombatText, rewardCreepDeath } from './progression.js';
 import { queueSound } from './soundEvents.js';
+import { queueVisual } from './visualEvents.js';
 import { canDeny, inRange, isEnemy, nearestEnemyIn, setAttackTarget } from './targeting.js';
 import { chooseTowerTarget, defendAgainstHeroHit } from './towers.js';
 import { advanceTp, finishTp } from './tp.js';
@@ -29,6 +30,14 @@ function attackDamageAgainst(unit, target) {
   const ranged = unit.ranged ?? Boolean(unit.projectileSpeed);
   return getAttackDamage(unit) + (unit.type === 'hero' ? soulDamage(unit) : 0)
     + (quelling ? (ranged ? 4 : 8) : 0);
+}
+
+function projectileKind(unit) {
+  if (unit.type === 'hero' || unit.type === 'fountain' || unit.type === 'tower') return unit.type;
+  if (unit.type === 'creep') return 'lane_ranged';
+  if (unit.variant === 'ghost') return 'neutral_frost';
+  if (unit.variant === 'trollBerserker') return 'neutral_axe';
+  return 'neutral_bolt';
 }
 
 function aimAndAttack(state, unit, target, dt, random) {
@@ -58,8 +67,7 @@ function aimAndAttack(state, unit, target, dt, random) {
   state.projectileSequence = (state.projectileSequence ?? 0) + 1;
   state.projectiles.push({
     id: state.projectileSequence,
-    ...(unit.type === 'fountain' && { kind: 'fountain' }),
-    ...(unit.variant === 'ghost' && { kind: 'neutral_frost' }),
+    kind: projectileKind(unit),
     x: unit.x, y: unit.y,
     angle: Math.atan2(target.y - unit.y, target.x - unit.x),
     attackerId: unit.id,
@@ -195,7 +203,9 @@ export function respawnHero(hero, point, time) {
 function kill(state, unit, killer) {
   unit.hp = 0;
   unit.alive = false;
-  addItemEffect(state, unit.type === 'hero' ? 'souls' : unit.structure === 'Ancient' ? 'ancient_collapse' : 'death', unit, false);
+  if (isStructure(unit) && unit.structure !== 'Ancient') {
+    queueVisual(state, 'structure_destroyed', unit, { radius: unit.radius });
+  } else addItemEffect(state, unit.type === 'hero' ? 'souls' : unit.structure === 'Ancient' ? 'ancient_collapse' : 'death', unit, false);
   setAttackTarget(unit);
   unit.windupRemaining = null;
   unit.cooldownRemaining = 0;
@@ -231,7 +241,7 @@ function kill(state, unit, killer) {
       const type = state.score.radiant + state.score.dire === 1 ? 'first_blood' : 'hero_kill';
       recordMatchEvent(state, type, killer.team, unit.id);
       queueSound(state, 'kill', { team: killer.team, x: unit.x, y: unit.y }, true);
-      gainSouls(killer, NECROMASTERY.heroSouls);
+      gainSouls(killer, NECROMASTERY.heroSouls, state, unit);
       if (killer.type === 'hero') {
         awardGold(state, killer, HERO_KILL_GOLD);
         addCombatText(state, unit, `+${HERO_KILL_GOLD}`, 'gold', 42);
@@ -277,6 +287,7 @@ function updateHealth(state, unit, dt) {
 function dealDamage(state, attacker, target, damage) {
   if (!target.alive || target.modifiers?.cyclone) return;
   if (target.fortified || isStructureInvulnerable(state, target)) {
+    if (target.fortified) target.fortifiedHitAt = state.matchTime;
     addCombatText(state, target, '0', 'damage');
     return;
   }
@@ -348,6 +359,9 @@ function impact(state, attackerId, target, attackDamage, isMiss, kind) {
   }
   const damage = physicalDamage(state, target, attackDamage);
   dealDamage(state, attacker, target, damage);
+  if (kind && kind !== 'neutral_frost') queueVisual(state, 'projectile_impact', target, {
+    kind, team: attacker?.team ?? target.team,
+  });
   if (target.alive && !target.fortified && damage > 0 && kind === 'neutral_frost') {
     const timeFactor = getFrostAttackTimeFactor(target);
     target.modifiers.neutralFrost = { remaining: 1.5, duration: 1.5 };

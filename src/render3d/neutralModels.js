@@ -17,6 +17,9 @@ const shapes = {
 const surface = new T.MeshStandardMaterial({ vertexColors: true, flatShading: true, roughness: .8 });
 const flameSurface = new T.MeshBasicMaterial({ vertexColors: true });
 const spectralSurface = new T.MeshBasicMaterial({ vertexColors: true, opacity: .43, transparent: true, depthWrite: false });
+const ghostSurface = new T.MeshStandardMaterial({
+  vertexColors: true, flatShading: true, transparent: true, opacity: .78, depthWrite: false, emissive: 0x30274e,
+});
 const blueprints = new Map();
 
 function sculpt() {
@@ -65,12 +68,15 @@ function build(variant) {
     }
     add('prism', soldier ? 0x879ca5 : 0x6e4131, 0, 29, 0, 7, 2, 7);
     add('prism', 0xe9c889, 0, 32, 0, 2, 2.5, 2);
+    add('gem', 0xd7b676, 1.6, 30, 0, 1.15, 3.2, 1.35);
+    add('gem', 0xf3db9d, -1.35, 29, .6, .75, 4.1, 1.15);
     bright.add('gem', 0xffc062, 0, 36 * size, 0, 2.9, 4, 2.7);
     add('prism', 0x64462f, 8, 13, -9, 1.2, soldier ? 14 : 9, 1.3, -.29);
     if (soldier) {
       add('spike', 0xa2b2ba, 13, 30, -9, 2.8, 5.5, 2.8, -.29);
       add('prism', 0x3c545e, 8, 14, 8, 7, 2.4, 7, Math.PI / 2);
       add('gem', 0xc4a36a, 11, 14, 8, 2, 3, 3);
+      for (const sign of [-1, 1]) add('gem', 0xa2b2ba, 8, 14 + sign * 5, 9.5, 1.2, 1.1, 1.2);
     } else if (chief) {
       add('gem', 0xc59655, 6, 17, 0, 3, 4, 4);
       add('prism', 0x49332b, -6, 13, 11, 1.2, 10, 1.2, 1.8);
@@ -90,14 +96,17 @@ function build(variant) {
       body.add('stone', skin, 0, 27, side * 12, 6, 10, 5, -.43);
       body.add('spike', 0xe7d2a3, 12, 39, side * 4, 1.5, 4.8, 1.4, -.4);
       body.add('gem', 0xf4cb78, 11, 44, side * 5, 1.1, .95, 1.05);
+      body.add('prism', priest ? 0x395d5b : 0xb65a4e, 10.1, 42, side * 6.1, .55, 2.1, 1.8, .36);
     }
     if (priest) {
+      body.add('stone', 0x385753, -.8, 43, 0, 9, 10, 9, .18);
       body.add('stone', 0x274448, -9, 22, 0, 5, 19, 12);
       body.add('prism', 0x6c4a36, 11, 23, -16, 1.6, 23, 1.7, -.18);
       body.add('prism', 0xc6bb72, 15, 46, -16, 4, 5, 4, -.18);
       bright.add('gem', 0x8cfbbb, 16, 53, -16, 4.7, 6, 4.7);
     } else {
       for (const side of [-1, 1]) {
+        body.add('spike', 0xc4ae8a, -3, 35, side * 13, 5, 6, 4, side * .15);
         body.add('prism', 0x634130, 9, 20, side * 14, 1.5, 9, 1.5, -.55);
         body.add('gem', 0xa6aa99, 14, 27, side * 14, 6, 5.5, 3.6, -.28);
       }
@@ -113,7 +122,7 @@ function build(variant) {
       body.add('spike', mantle, 1, 34 + height, side * 12, 4, 9, 4, 2.35);
       bright.add('gem', cold, 12, 42 + height, side * 3.2, 1.4, 1.2, 1.7);
     }
-    for (let ribbon = 0; ribbon < 5; ribbon++) {
+    for (let ribbon = 0; ribbon < 6; ribbon++) {
       const z = (ribbon - 2) * 4;
       trail.add('spike', ribbon % 2 ? cold : mantle, -10 - 2 * ribbon, 18 - Math.abs(z) / 2, z,
         3.4, 13 + ribbon, 3.5, 2.18);
@@ -129,6 +138,9 @@ function build(variant) {
     for (const side of [-1, 1]) {
       body.add('spike', 0xc5a574, 4, 14, side * 4.5, 2.3, 7, 2.4, 2.55);
       bright.add('gem', storm ? 0xbcf0ff : 0xe9bd75, 10, 44, side * 3.5, 1.4, 1, 1);
+      for (let claw = -1; claw <= 1; claw++) {
+        body.add('spike', 0xd7b078, 8, 9, side * 4.5 + claw * 1.7, .8, 3.3, .65, -1.23);
+      }
       const wing = sculpt();
       wing.add('stone', feathers, -4, 0, 9 * side, 12, 2.5, 12);
       for (let feather = 0; feather < 5; feather++) {
@@ -150,8 +162,9 @@ export function createNeutralModel(variant) {
   const blueprint = blueprints.get(variant);
   const root = new T.Group();
   root.name = variant;
-  const body = new T.Mesh(blueprint.body, surface);
-  body.castShadow = true;
+  const spectral = variant === 'ghost' || variant === 'fellSpirit';
+  const body = new T.Mesh(blueprint.body, spectral ? ghostSurface : surface);
+  body.castShadow = !spectral;
   root.add(body);
   const { bright, trail, wings } = blueprint;
   if (bright) {

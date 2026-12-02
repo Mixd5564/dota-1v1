@@ -23,7 +23,7 @@ test('courier factions have distinct rig geometry and a parcel tracks public and
   const light = createActorModel('courier', 'radiant').userData.rig;
   const dark = createActorModel('courier', 'dire').userData.rig;
   assert.equal(light.legs.length, 4);
-  assert.equal(light.wings.length, 0);
+  assert.equal(light.wings.length, 2);
   assert.equal(dark.wings.length, 2);
   animateActorModel(light, { cargo: [{ id: 'boots' }] }, 1, 1, 1);
   animateActorModel(dark, { carryingCargo: true }, 1, 1, 1);

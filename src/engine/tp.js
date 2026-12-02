@@ -4,6 +4,7 @@ import { breakInvisibility, getCooldown, getManaCost } from './modifiers.js';
 import { clearPath, distanceBetween } from './movement.js';
 import { queueSound, TP_CHANNEL_SOUND, TP_COMPLETE_SOUND } from './soundEvents.js';
 import { setAttackTarget } from './targeting.js';
+import { queueVisual } from './visualEvents.js';
 
 export const TP_SCROLL = 'tp_scroll';
 export const TP_COOLDOWN = 80;
@@ -68,6 +69,7 @@ export function finishTp(state, hero, completed = false) {
   hero.y = hero.targetY = channel.destination.y;
   clearPath(hero);
   setAttackTarget(hero);
+  queueVisual(state, 'tp_arrive', hero);
   queueSound(state, TP_COMPLETE_SOUND, hero);
 }
 

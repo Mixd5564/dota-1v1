@@ -1,0 +1,16 @@
+// Transient visual cues live on the simulation clock and travel with item effects.
+export const VISUAL_DURATION = Object.freeze({
+  level_up: 1.35,
+  soul_gain: .72,
+  tp_arrive: .65,
+  structure_destroyed: 1.1,
+  courier_delivery: .65,
+  projectile_impact: .38,
+});
+
+export function queueVisual(state, id, point, details) {
+  state.itemEffects.push({
+    id, x: point.x, y: point.y, team: point.team,
+    expiresAt: state.matchTime + VISUAL_DURATION[id], ...details,
+  });
+}

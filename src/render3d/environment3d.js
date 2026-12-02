@@ -230,8 +230,12 @@ function sceneryGeometry(kind, team) {
       return solid([timber([-.63, .07, 0], [.5, .21, .26], .14, 0xb19d83),
         boulder(-.57, .15, 0, .2, .18, .23, 0xc7b394), boulder(.53, .2, .28, .19, .17, .22, 0xc7b394)]);
     case 'runePlinth':
-      return solid([column(.76, 1, .4, .09, stone), column(.66, .76, .26, .37, stone),
-        ring(.64, .039, .52, dark ? 0x85a8ff : 0x90fff0), ring(.46, .028, .52, dark ? 0xb094ff : 0xc2ffe8)]);
+      return solid([column(.76, 1, .4, .09, stone, 8), column(.66, .76, .26, .37, stone, 8),
+        ring(.64, .029, .52, dark ? 0x5395ac : 0x6ab7ab), ring(.46, .015, .52, dark ? 0x847aa9 : 0xa6c8b3),
+        ...Array.from({ length: 8 }, (_, i) => {
+          const angle = i * Math.PI / 4;
+          return boulder(Math.cos(angle) * .79, .29, Math.sin(angle) * .79, .12, .17, .12, bright);
+        })]);
     case 'motes':
       return solid(Array.from({ length: 7 }, (_, i) => boulder(Math.sin(i * 5.53) * .82, (i + 1) / 8,
         Math.cos(i * 3.17) * .79, .023, .023, .023, dark ? 0xef8055 : 0xe7ee7d)));

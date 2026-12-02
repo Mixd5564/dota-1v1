@@ -1,5 +1,6 @@
 import { getAttackPoint, getFrostAttackTimeFactor } from '../engine/attributes.js';
 import { animateActorModel, HERO_MODEL_SCALE } from './actorModels.js';
+import { isCourierFlying } from '../engine/courier.js';
 
 export function attackPose(unit) {
   const attackPoint = getAttackPoint(unit);
@@ -30,6 +31,13 @@ export function animateActor(actor, unit, time) {
   if (unit.type === 'creep') mesh.position.y += Math.abs(Math.sin(actor.stride)) * speed * 4;
   actor.lift = (actor.lift || 0) + ((ultimate ? progress * (24 + Math.sin(time * 48) * 3) : 0) - (actor.lift || 0)) * blend;
   mesh.position.y += actor.lift;
+  if (unit.type === 'courier') {
+    const rig = mesh.userData.rig;
+    const destination = isCourierFlying(unit) && time - (unit.flightStartedAt ?? -Infinity) >= .24 ? 1 : 0;
+    rig.flight ??= destination;
+    rig.flight += (destination - rig.flight) * (1 - Math.exp(-dt * 6));
+    mesh.position.y += rig.flight * (57 + Math.sin(time * 3) * 4);
+  }
   if (unit.type === 'hero') mesh.scale.setScalar(HERO_MODEL_SCALE * Math.min(1, .3 + (time - (unit.respawnedAt ?? -Infinity)) * 3));
   if (mesh.userData.rig) animateActorModel(mesh.userData.rig, unit, time, speed, actor.stride, attack, cast?.slot, progress);
   actor.time = time;

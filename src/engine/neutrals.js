@@ -172,7 +172,8 @@ function healCamp(state, priest) {
   priest.mana -= 5;
   priest.healReadyAt = now + HEAL_INTERVAL;
   target.hp = Math.min(target.maxHp, target.hp + 15);
-  state.itemEffects.push({ id: 'neutral_heal', x: target.x, y: target.y, team: 'neutral', expiresAt: now + .45 });
+  state.itemEffects.push({ id: 'neutral_heal', x: target.x, y: target.y, team: 'neutral',
+    endX: priest.x, endY: priest.y, expiresAt: now + .45 });
 }
 
 function chainLightning(state, caster, target, dealMagicDamage) {

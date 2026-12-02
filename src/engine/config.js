@@ -1,5 +1,5 @@
 export const GLYPH = { buildingDuration: 7, creepDuration: 3, maxCharges: 2, initialCharges: 1, rechargeTime: 360 };
-export const GAME_VERSION = '4.3.0';
+export const GAME_VERSION = '4.4.0';
 export const FEAST = {
   name: 'Feast of Souls', mana: 75, souls: 5, cooldown: 16, duration: 8,
   attackSpeed: [40, 50, 60, 70], castSpeed: .20, bonusSouls: 1,

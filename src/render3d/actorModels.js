@@ -70,7 +70,7 @@ function baked(parts) {
   return result;
 }
 
-const armor = 0x302a3d, graphite = 0x1b1b2b, copper = 0xa4593f, edge = 0x695168;
+const armor = 0x211c28, graphite = 0x0f1018, copper = 0xa4593f, edge = 0x695168;
 function mantle(detailed) {
   const fabric = new T.PlaneGeometry(1, 1, detailed ? 25 : 12, detailed ? 12 : 5);
   const points = fabric.getAttribute('position');
@@ -94,12 +94,13 @@ function buildHero(detailed) {
     contour(-4, 51, 0, 10, 9, 8, armor, -.25),
     contour(3, 59, 0, 9, 10, 8, graphite, -.23),
     contour(10, 54, 0, 8, 3.5, 6, 0x514150, -.26),
+    contour(8, 51, 0, 5, 7, 4, graphite, -.65),
     contour(-10, 41, 0, 8, 14, 11, 0x524057, -.22),
   ];
   const eyes = [], armorEdges = [], arms = [], robe = [mantle(detailed)];
   for (const side of [-1, 1]) {
     const z = (value) => value * side;
-    chest.push(ridge([[-2, 60, z(5.5)], [-13, 65, z(11)], [-13, 75, z(14)], [-8, 80, z(13.5)], [1, 78, z(14.5)]], 4.1, edge));
+    chest.push(ridge([[-2, 60, z(5.5)], [-14, 64, z(12)], [-16, 73, z(16)], [-9, 80, z(17)], [1, 77, z(17)]], 4.3, edge));
     chest.push(ridge([[2, 61, z(1.6)], [10, 62, z(3.9)], [14, 61, z(6.7)]], 2.5, armor, .27));
     chest.push(ridge([[4, 55.8, z(6)], [12, 55.6, z(4.4)], [16, 55.5, z(.9)]], 1.6, edge, .16));
     for (let rib = 0; rib < 4; rib++) {
@@ -164,13 +165,16 @@ function buildCourier(dark) {
     plate(-6, 24.7, 0, 14, 1.4, 13, trim),
     tendril([[-16, 20, 0], [-23, 18, 0], [-26, 13, 1], [-29, 11, 1]], 2.8, flank),
   ];
-  const limbs = [], wings = [];
+  const limbs = [], wings = [], ears = [];
   for (const side of [-1, 1]) {
     body.push(oval(19, 29, side * 4.1, 2.2, 1.3, 1.35, dark ? 0xf97661 : 0x292a37));
-    body.push(tendril([[14, 29, side * 3.5], [11, dark ? 34 : 37, side * 5], [dark ? 16 : 9, dark ? 39 : 42, side * 7]],
-      dark ? 2.65 : 3.1, dark ? trim : coat, .11));
+    ears.push({ side, geometry: baked([
+      tendril([[0, 0, 0], [-3, 8, side * 1.5], [-2, 15, side * 3.5]], 3.1, coat, .11),
+      tendril([[1, 3, 0], [-1, 8, side * 1.5], [-1, 12, side * 2.6]], 1.05, flank, .2),
+    ]) });
     body.push(oval(-5, 20, side * 9.2, 8, 5, 3, harness));
     body.push(plate(-3, 20, side * 12, 3.1, 3, 1.6, trim));
+    body.push(plate(-8, 19, side * 12, 1.4, 6, 1.3, dark ? trim : 0x427962));
     body.push(tendril([[23, 25, side * 3], [19, 24, side * 6], [14, 21, side * 6]], 1, trim, .78));
     for (const x of [-14, 10]) {
       limbs.push({ x, side, geometry: baked([
@@ -178,15 +182,20 @@ function buildCourier(dark) {
         oval(-1.5, -14.5, .3, 3.6, 2.15, 2.4, dark ? graphite : 0x453944),
       ]) });
     }
-    if (dark) wings.push({ side, geometry: baked([
-      oval(-7, 2, side * 7, 9, 2, 6, graphite, -.15),
-      oval(-11, 3, side * 13, 6.5, 1.4, 5.5, harness, -.22),
+    const feather = dark ? 0x633244 : 0xeee0bd;
+    wings.push({ side, geometry: baked([
+      oval(-7, 2, side * 7, 9, 2, 6, feather, -.15),
+      oval(-11, 3, side * 13, 6.5, 1.4, 5.5, dark ? harness : 0xf6e9d2, -.22),
       tendril([[0, 0, 0], [-3, 4, side * 9], [-15, 1, side * 18]], 1.9, trim),
+      ...[0, 1, 2, 3, 4].map((i) => tendril([
+        [-4 - i, 2, side * (6 + i * 2.4)], [-14 - i * 2, 0, side * (9 + i * 3)],
+        [-18 - i * 2, -2, side * (10 + i * 3.2)],
+      ], 2.6, i % 2 ? trim : feather)),
     ]) });
   }
   const cargo = baked([oval(0, 0, 0, 8, 5.5, 5.5, dark ? 0xba6a56 : 0xe1b270),
     plate(-1, 3, 0, 2.4, 4.4, 11, trim), plate(-1, 4.7, 0, 3.8, 1.4, 3.5, 0xffc979)]);
-  return { body: baked(body), limbs, wings, cargo };
+  return { body: baked(body), limbs, wings, ears, cargo };
 }
 
 function buildCreep(dark, ranged, detailed) {
@@ -216,7 +225,10 @@ function buildCreep(dark, ranged, detailed) {
     } else if (dark) {
       body.push(staffLine([[-.8, 22.5, side * 4], [-5, 27, side * 6.7], [-3.6, 30, side * 7.9]], 1.8, trim));
     }
-    if (detailed) body.push(plate(-.6, 16, side * 8.7, 6, 1.6, 2.2, trim, .24));
+    if (detailed) {
+      body.push(plate(-.6, 16, side * 8.7, 6, 1.6, 2.2, trim, .24));
+      body.push(plate(-2.2, ranged ? 8 : 13, side * 7, 6, 1.1, 1.1, trim, -.36));
+    }
   }
   if (!ranged) {
     if (!dark) body.push(cut(-3, 25, 0, 7.1, 3.7, 1.7, trim, .24));
@@ -312,6 +324,7 @@ function heroModel(root, team, design, low) {
 
 function courierModel(root, design) {
   const carriage = new T.Group();
+  carriage.position.y = 4;
   root.add(carriage);
   const body = mesh(carriage, design.body);
   body.name = 'Pack courier';
@@ -331,7 +344,13 @@ function courierModel(root, design) {
     wing.userData.side = side;
     return wing;
   });
-  root.userData.rig = { carriage, cargo, legs, wings };
+  const ears = design.ears.map(({ side, geometry }) => {
+    const ear = mesh(carriage, geometry, shell, false);
+    ear.position.set(14, 29, side * 3.5);
+    ear.userData.side = side;
+    return ear;
+  });
+  root.userData.rig = { carriage, cargo, legs, wings, ears };
 }
 
 export function createActorModel(type, team) {
@@ -417,6 +436,11 @@ export function animateActorModel(rig, unit, time, speed, stride, attack, cast, 
     const surge = unit.status === 'delivering' ? Math.max(0, 1 - (time - rig.departedAt) * 2) : 0;
     rig.carriage.rotation.z = -.07 * speed - .24 * surge;
     for (const leg of rig.legs) leg.rotation.z = Math.sin(stride + leg.userData.phase) * (.14 + speed * .45 + surge * .18);
-    for (const wing of rig.wings) wing.rotation.x = wing.userData.side * (.15 + Math.sin(time * (8 + speed * 4)) * (.44 + surge * .2));
+    for (const ear of rig.ears) ear.rotation.z = Math.sin(time * 5 + ear.userData.side) * (.08 + speed * .14);
+    for (const wing of rig.wings) {
+      wing.visible = (rig.flight ?? 0) > .05;
+      wing.scale.setScalar(Math.max(.05, rig.flight ?? 0));
+      wing.rotation.x = wing.userData.side * (.15 + Math.sin(time * (8 + speed * 4)) * (.44 + surge * .2));
+    }
   }
 }

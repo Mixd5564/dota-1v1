@@ -246,7 +246,7 @@
   gap: 4px;
 }
 [data-interface="mobile"] .quick-pause:not([hidden]) ~ .hero-console .hero-effects {
-  top: calc(var(--m-top) + 133px);
+  top: calc(var(--m-top) + 137px);
 }
 [data-interface="mobile"] .effect-icon { width: 26px; height: 26px; pointer-events: none; }
 [data-interface="mobile"] .ability-grid > .ability[data-slot] {

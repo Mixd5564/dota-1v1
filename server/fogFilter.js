@@ -86,7 +86,9 @@ export function fogFilter(state, side, knownTrees = new Map(), knownCamps = new 
       if (unit.inventory) view.inventory = unit.inventory.map(publicItem);
       if (unit.backpack) view.backpack = unit.backpack.map(publicItem);
       if (unit.tpSlot) view.tpSlot = publicItem(unit.tpSlot);
-      if (view.tpChannel && !point(view.tpChannel.destination)) view.tpChannel = null;
+      if (view.tpChannel && !point(view.tpChannel.destination)) {
+        view.tpChannel = { ...view.tpChannel, destination: null };
+      }
     }
     if (unit.team === side && unit.stash) view.stash = unit.stash.map(encodeOrder);
     if (unit.team === side && unit.cargo) view.cargo = unit.cargo.map(encodeOrder);
@@ -140,8 +142,17 @@ export function fogFilter(state, side, knownTrees = new Map(), knownCamps = new 
     trees: observedTrees(state, point, knownTrees),
     projectiles: state.projectiles.filter(point).map(({ id, x, y, angle, kind, team, attackerId, flightDistance, remainingDistance }) =>
       ({ id, x, y, angle, kind, team, attackerId: knownId(attackerId), flightDistance, remainingDistance })),
-    itemEffects: state.itemEffects.filter((effect) => effect.id === 'ancient_collapse' || (point(effect)
-      && (effect.endX === undefined || isPointVisible(state, side, effect.endX, effect.endY))))
+    itemEffects: state.itemEffects.filter((effect) => {
+      if (effect.id === 'level_up') return visibleIds.has(effect.unitId);
+      if (effect.unitId && (effect.id === 'soul_gain' || effect.activation) && !visibleIds.has(effect.unitId)) return false;
+      return effect.id === 'ancient_collapse' || (point(effect)
+        && (effect.endX === undefined || isPointVisible(state, side, effect.endX, effect.endY)));
+    })
+      .map((effect) => {
+        if (effect.id !== 'level_up') return effect;
+        const { x, y } = state.entities[effect.unitId];
+        return { ...effect, x, y };
+      })
       .map((effect) => effect.unitId && !knownId(effect.unitId) ? { ...effect, unitId: null } : effect),
     razeBursts: state.razeBursts.filter(point),
     soulWaves: state.soulWaves

@@ -196,7 +196,8 @@ export function createEngine({ random = Math.random, botEnabled = true, mode, bo
     clearPath(unit);
     if (unit === state.hero) state.attackMove = false;
     if (showMarker && (unit === state.hero || state.mode === 'multiplayer')) {
-      state.moveMarkers.push({ team: unit.team, x: target.x, y: target.y, age: 0, attack: true, radius: target.radius });
+      state.moveMarkers.push({ team: unit.team, x: target.x, y: target.y, age: 0, attack: true,
+        radius: target.radius, targetId: target.id });
     }
   }
 
@@ -430,7 +431,8 @@ export function createEngine({ random = Math.random, botEnabled = true, mode, bo
     for (const effect of [...state.wards, ...state.itemEffects]) shift(effect, 'expiresAt');
     for (const ward of state.wards) shift(ward, 'visionUntil');
     for (const unit of state.units) {
-      for (const field of ['hitAt', 'lastDamageAt', 'respawnedAt', 'creepAggroReadyAt', 'grenadeReadyAt']) shift(unit, field);
+      for (const field of ['hitAt', 'lastDamageAt', 'respawnedAt', 'creepAggroReadyAt', 'grenadeReadyAt',
+        'flightStartedAt', 'fortifiedHitAt', 'backdoorHitAt']) shift(unit, field);
       shift(unit.treeOrder ?? unit.wardOrder ?? unit.itemOrder, 'checkedAt');
       if (unit.type === 'neutral') {
         for (const field of ['outsideSince', 'healReadyAt', 'lightningReadyAt']) shift(unit, field);

@@ -42,6 +42,8 @@ export function activateStoredRune(state, hero, bottle) {
   if (!bottle.storedRune) return false;
   bottle.fullSellTimer = 0;
   applyPowerRune(hero, bottle.storedRune);
+  state.itemEffects.push({ id: bottle.storedRune, unitId: hero.id, activation: true,
+    x: hero.x, y: hero.y, team: hero.team, expiresAt: state.matchTime + ITEM_EFFECT_DURATION });
   bottle.storedRune = null;
   bottle.storedRuneTimer = 0;
   bottle.charges = BOTTLE_CAPACITY;

@@ -4,6 +4,7 @@ import { syncAttackCooldown } from './attributes.js';
 import { awardGold, recordMatchEvent } from './matchStats.js';
 import { distanceBetween } from './movement.js';
 import { queueSound } from './soundEvents.js';
+import { queueVisual } from './visualEvents.js';
 
 const XP_RANGE = 750;
 
@@ -42,6 +43,7 @@ export function grantXp(state, hero, amount) {
   if (leveledUp) {
     syncAttackCooldown(hero);
     addCombatText(state, hero, 'LEVEL UP!', 'level', 42);
+    queueVisual(state, 'level_up', hero, { unitId: hero.id, level: hero.level });
     queueSound(state, 'level_up', hero);
   }
 }
@@ -50,13 +52,13 @@ export function rewardCreepDeath(state, creep, killer) {
   const denied = killer?.type === 'hero' && killer.team === creep.team;
   if (denied) {
     killer.denies++;
-    gainSouls(killer, NECROMASTERY.creepSouls);
+    gainSouls(killer, NECROMASTERY.creepSouls, state, creep);
     addCombatText(state, creep, '!', 'deny', 42);
     queueSound(state, 'deny', { team: killer.team, x: creep.x, y: creep.y });
   } else if (killer?.type === 'hero') {
     killer.lastHits++;
     awardGold(state, killer, creep.goldBounty);
-    gainSouls(killer, NECROMASTERY.creepSouls);
+    gainSouls(killer, NECROMASTERY.creepSouls, state, creep);
     addCombatText(state, creep, `+${creep.goldBounty}`, 'gold', 42);
     if (state.mode === 'multiplayer' || killer.team === 'radiant') queueSound(state, 'gold', {
       team: killer.team, x: creep.x, y: creep.y,

@@ -352,7 +352,7 @@ test('perimeter trees block exits and stay in the shared spatial index', () => {
 });
 
 test('4.3.0 metadata, all 15 icon mappings and all protected hashes are exact', () => {
-  assert.equal(GAME_VERSION, '4.3.0');
+  assert.equal(CHANGELOG.find(({ version }) => version === '4.3.0')?.type, 'minor');
   assert.equal(CHANGELOG[0].version, GAME_VERSION);
   assert.equal(CHANGELOG[0].type, 'minor');
   const read = (file) => readFileSync(new URL('../' + file, import.meta.url));
