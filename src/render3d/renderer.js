@@ -13,6 +13,7 @@ import { animateNeutral, createNeutralModel, neutralHeights } from './neutralMod
 import { animateActor } from './animations3d.js';
 import { HERO_MODEL_SCALE, setActorLow } from './actorModels.js';
 import { loadModel } from './modelLoader.js';
+import { disposeGlbHero, fadeGlbHero, preloadHeroModel, setGlbHeroShadows, setGlbWingProgress } from './glbHeroLoader.js';
 import { RUNES } from '../engine/runes.js';
 import { VISUAL_DURATION } from '../engine/visualEvents.js';
 import { effects } from './effects3d.js';
@@ -119,12 +120,17 @@ export function createRenderer(canvas, fog, camera) {
     hitGeometry = new T.SphereGeometry(1, 10, 8),
     invisible = new T.MeshBasicMaterial({ visible: false });
   const actorModels = new Map();
+  function applyActorGraphics(mesh, options) {
+    const rig = mesh.userData.rig;
+    if (rig?.glb) setGlbHeroShadows(rig, options);
+    else setActorLow(mesh, options?.preset === 'low');
+  }
   function getActorModel(unit, key) {
     const id = key === 'hero' ? unit.team + ':' + (unit.heroId ?? DEFAULT_HERO_ID) : unit.team + ':' + key;
     if (!actorModels.has(id)) {
       const mesh = model(unit, key, false);
-      if (key === 'hero') warmHeroTints(mesh);
-      setActorLow(mesh, graphics?.preset === 'low');
+      if (key === 'hero' && !mesh.userData.rig?.glb) warmHeroTints(mesh);
+      applyActorGraphics(mesh, graphics);
       actorModels.set(id, mesh);
     }
     return actorModels.get(id);
@@ -133,7 +139,7 @@ export function createRenderer(canvas, fog, camera) {
   const cues = effects(scene),
     hud = overlay(document.querySelector('#world-overlay'));
   const warmedMatchups = new Map();
-  let dpr = 1, graphics, renderedHero, pudgeVfx;
+  let dpr = 1, graphics, renderedHero, pudgeVfx, warmupGeneration = 0;
   let shadowTime = -Infinity, shadowX, shadowY;
   let overlayTime = -Infinity, overlayX, overlayY, overlayDistance;
   function removeActor({ mesh, hit }) {
@@ -151,7 +157,12 @@ export function createRenderer(canvas, fog, camera) {
   }
   async function precompile(state, beforeCompile) {
     const point = state.hero;
-    const wardAsset = await loadModel('ward', heights.ward);
+    const generation = warmupGeneration;
+    const heroIds = new Set([state.radiantHeroId, state.direHeroId]);
+    const [wardAsset] = await Promise.all([loadModel('ward', heights.ward), ...[...heroIds].map(preloadHeroModel)]);
+    if (generation !== warmupGeneration) return;
+    await beforeCompile();
+    if (generation !== warmupGeneration) return;
     for (const actor of actors.values()) removeActor(actor);
     actors.clear();
     renderedHero = null;
@@ -167,9 +178,12 @@ export function createRenderer(canvas, fog, camera) {
       }
     }
     for (const type of Object.keys(RUNES)) preview.add(model({ type }, 'rune', false));
-    const cloakPreview = model({ team: 'radiant', heroId: state.radiantHeroId }, 'hero', false);
-    tintModel(cloakPreview, 'ally', INVISIBILITY_STEPS);
-    preview.add(cloakPreview);
+    const cloaks = [...heroIds].map((heroId) => model({ team: 'radiant', heroId }, 'hero', false));
+    for (const cloak of cloaks) {
+      applyActorGraphics(cloak, graphics);
+      tintModel(cloak, 'ally', INVISIBILITY_STEPS);
+      preview.add(cloak);
+    }
     const ward = model({ team: 'radiant' }, 'ward', false);
     if (wardAsset) ward.add(wardAsset);
     preview.add(ward, model({ sentry: true }, 'ward', false));
@@ -191,9 +205,10 @@ export function createRenderer(canvas, fog, camera) {
       ...state,
       trees: [...state.trees, { x: point.x + 42, y: point.y, alive: true, isPlanted: true, radius: PLANTED_RADIUS, id: 'preview' }],
     };
+    const wingPreviews = [...reused, ...cloaks].map((mesh) => mesh.userData.rig).filter((rig) => rig?.glb && rig.wings);
     try {
-      await beforeCompile();
       scene.add(preview);
+      for (const rig of wingPreviews) setGlbWingProgress(rig, 1);
       terrain.update(state.matchTime, fog.update(state), state.dayNight?.nightFactor ?? 0);
       environment.update(sample, { target: sample.trees.at(-1), plant: { x: point.x - 42, y: point.y } });
       cues.warmup(state);
@@ -236,11 +251,17 @@ export function createRenderer(canvas, fog, camera) {
         graphics?.environmentDetail === 'full' && graphics?.preset !== 'medium');
       environment.update(state);
       cues.clear();
+      for (const rig of wingPreviews) setGlbWingProgress(rig, 0);
       pudgeVfx?.clear();
       cues.setGraphics(graphics);
       ranges(state, {}, { active: false });
       scene.remove(preview);
       for (const mesh of reused) mesh.removeFromParent();
+      for (const cloak of cloaks) {
+        if (!cloak.userData.rig?.glb) continue;
+        cloak.removeFromParent();
+        disposeGlbHero(cloak.userData.rig);
+      }
       disposeModel(preview);
     }
   }
@@ -249,18 +270,32 @@ export function createRenderer(canvas, fog, camera) {
       const key = [state.radiantHeroId, state.direHeroId, graphics?.preset].join(':');
       if (warmedMatchups.has(key)) return Promise.all([warmedMatchups.get(key), beforeCompile()]);
       const pending = precompile(state, beforeCompile).catch((error) => {
-        warmedMatchups.delete(key);
+        if (warmedMatchups.get(key) === pending) warmedMatchups.delete(key);
         throw error;
       });
       warmedMatchups.set(key, pending);
       return pending;
     },
+    releaseHeroes() {
+      warmupGeneration++;
+      warmedMatchups.clear();
+      for (const [unit, actor] of actors) {
+        if (!actor.mesh.userData.rig?.glb) continue;
+        removeActor(actor);
+        actors.delete(unit);
+      }
+      for (const [id, mesh] of actorModels) {
+        if (!mesh.userData.rig?.glb) continue;
+        mesh.removeFromParent();
+        disposeGlbHero(mesh.userData.rig);
+        actorModels.delete(id);
+      }
+    },
     setGraphics(next) {
       if (graphics === next) return;
-      const low = next.preset === 'low';
-      if (low !== (graphics?.preset === 'low')) {
-        for (const mesh of actorModels.values()) setActorLow(mesh, low);
-        for (const actor of actors.values()) setActorLow(actor.mesh, low);
+      if (graphics?.preset !== next.preset || graphics?.shadows !== next.shadows) {
+        for (const mesh of actorModels.values()) applyActorGraphics(mesh, next);
+        for (const actor of actors.values()) applyActorGraphics(actor.mesh, next);
       }
       if (graphics?.shadows !== next.shadows) {
         sun.shadow.map?.dispose();
@@ -333,7 +368,9 @@ export function createRenderer(canvas, fog, camera) {
             a.deathTime ??= performance.now();
             const fade = (performance.now() - a.deathTime) / (u.structure === 'Ancient' ? 780 : 450);
             if (fade < 1) {
-              a.mesh.scale.setScalar((u.type === 'hero' ? HERO_MODEL_SCALE : 1) * (1 - fade));
+              const rig = a.mesh.userData.rig;
+              if (rig?.glb) fadeGlbHero(rig, 1 - fade);
+              else a.mesh.scale.setScalar((u.type === 'hero' ? HERO_MODEL_SCALE : 1) * (1 - fade));
               a.mesh.rotation.z = fade * 1.4;
               a.mesh.position.y = terrainHeight(u.x, u.y) - fade * 12;
               continue;
@@ -351,13 +388,16 @@ export function createRenderer(canvas, fog, camera) {
             : heights[u.type] ? u.type : 'rune';
           const mesh = u.type === 'neutral' ? createNeutralModel(key)
             : key === 'hero' || key === 'courier' ? getActorModel(u, key) : model(u, key, !u.sentry);
-          setActorLow(mesh, graphics?.preset === 'low');
+          applyActorGraphics(mesh, graphics);
+          const rig = mesh.userData.rig;
+          if (rig?.glb) fadeGlbHero(rig, 1);
           mesh.scale.setScalar(1);
           mesh.rotation.set(0, 0, 0);
           a = {
             mesh,
             hit: new T.Mesh(hitGeometry, invisible),
-            height: mesh.userData.rig?.pudge ? 92 * HERO_MODEL_SCALE : heights[key] ?? neutralHeights[key],
+            height: rig?.glb ? rig.height * HERO_MODEL_SCALE
+              : rig?.pudge ? 92 * HERO_MODEL_SCALE : heights[key] ?? neutralHeights[key],
             key,
             phase: u.type === 'neutral' ? Number(u.id.slice(8)) * 2.399 : 0,
           };
@@ -365,7 +405,7 @@ export function createRenderer(canvas, fog, camera) {
           actors.set(u, a);
           scene.add(a.mesh, a.hit);
         }
-        const t = state.matchTime,
+        const rig = a.mesh.userData.rig, t = state.matchTime,
           offset = u.type === 'hero' ? 2 + 2 * Math.sin(t * 3)
             : u.type === 'neutral' ? animateNeutral(a.mesh, t, a.phase)
             : a.key === 'rune' ? 3 + Math.sin(t * 2.8) * 3 : 0;
@@ -374,9 +414,10 @@ export function createRenderer(canvas, fog, camera) {
           * (52 + 5 * Math.sin(t * 7)) : 0;
         const ground = terrainHeight(u.x, u.y);
         a.top = offset + lift + a.height;
-        a.mesh.position.set(u.x, ground + offset + lift, u.y);
+        a.mesh.position.set(u.x, rig?.glb ? ground : ground + offset + lift, u.y);
         a.mesh.rotation.y = a.key === 'rune' ? t : -(u.angle || 0);
         if (a.deathTime !== undefined) {
+          if (rig?.glb) fadeGlbHero(rig, 1);
           delete a.deathTime;
           a.mesh.scale.setScalar(1);
           a.mesh.rotation.x = a.mesh.rotation.z = 0;
@@ -393,11 +434,12 @@ export function createRenderer(canvas, fog, camera) {
         if (tint !== (a.mesh.userData.tint ?? null) || opacityStep !== (a.mesh.userData.translucent || 0)) {
           tintModel(a.mesh, tint, opacityStep);
         }
-        animateActor(a, u, t);
+        animateActor(a, u, t, lift, state);
+        if (rig?.glb) a.top = a.height + rig.flight.position.y * a.mesh.scale.y;
         if (u.type === 'courier') a.top = a.mesh.position.y - ground + a.height;
         if (u.structure) animateTower(a.mesh, t, night);
         a.hit.position.copy(a.mesh.position);
-        a.hit.position.y += a.height / 2;
+        a.hit.position.y += a.height / 2 + (rig?.glb ? lift : 0);
         a.hit.scale.set(u.radius || 12, a.height / 2, u.radius || 12);
         a.hit.updateMatrixWorld();
         if (u.alive) camera.colliders.push(a.hit);

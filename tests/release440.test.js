@@ -145,7 +145,7 @@ test('all graphics presets keep the primary effects and reuse their initialized 
   const { low, medium, high } = VFX_DETAIL;
   assert.ok(0 < low.layers && low.layers < medium.layers && medium.layers < high.layers);
   assert.ok(0 < low.ornaments && low.ornaments < medium.ornaments && medium.ornaments < high.ornaments);
-  assert.ok(0 < low.soulFraction && low.soulFraction < medium.soulFraction && medium.soulFraction < high.soulFraction);
+  assert.ok(0 < low.razeSmoke && low.razeSmoke < medium.razeSmoke && medium.razeSmoke < high.razeSmoke);
   const meshCount = scene.children.length;
   for (const preset of ['low', 'medium', 'high']) {
     draw.setGraphics({ preset, ...GRAPHICS_PRESETS[preset] });

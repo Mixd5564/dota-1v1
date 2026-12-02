@@ -3,7 +3,7 @@ import { isPudge } from '../engine/heroes/pudge.js';
 import { isPointVisible } from '../engine/vision.js';
 import { VISUAL_DURATION } from '../engine/visualEvents.js';
 import { terrainHeight } from './coords.js';
-import { createHookGeometry } from './pudgeModel.js';
+import { createHookGeometry, pudgeHookMaterial } from './pudgeModel.js';
 
 const linkCap = 60;
 const puffCap = 16;
@@ -49,7 +49,7 @@ export function createPudgeVfx(scene) {
   }
   const hooks = Array.from({ length: 2 }, () => ({
     chain: pool(linkShape, steel, linkCap),
-    head: mesh(hookShape, steel),
+    head: mesh(hookShape, pudgeHookMaterial),
   }));
   const auras = Array.from({ length: 2 }, () => ({
     puffs: pool(puffShape, fogMaterial, puffCap), spores: pool(moteShape, sporeMaterial, sporeCap),
@@ -83,7 +83,7 @@ export function createPudgeVfx(scene) {
     const distance = delta.length();
     slot.head.visible = true;
     slot.head.position.copy(end);
-    slot.head.rotation.set(Math.sin(state.matchTime * 16) * .5, -hook.angle + (hook.returning ? Math.PI : 0), 0);
+    slot.head.rotation.set(Math.sin(state.matchTime * 16) * .25, -hook.angle + (hook.returning ? Math.PI : 0), .12);
     if (distance < .5) return;
     const length = Math.min(maxLinks, Math.max(1, Math.ceil(distance / 14)));
     const spacing = distance / length;

@@ -133,6 +133,7 @@ startMenu = createMainMenu(hudRoot, {
 });
 function enterMenu(page) {
   loadSequence++;
+  renderer?.releaseHeroes();
   loading.hide();
   startMenu.setLoading(false);
   mobile.hide();
@@ -175,7 +176,7 @@ async function loadMatch(matchup, game) {
     if (sequence !== loadSequence) return;
     const state = engine.state;
     await Promise.all([
-      loading.loadIcons(matchup), prepareTreadIcons(),
+      loading.loadAssets(matchup), prepareTreadIcons(),
       renderer.warmup(state, async () => {
         if (sequence !== loadSequence) return;
         loading.stage(2);

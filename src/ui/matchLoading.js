@@ -1,4 +1,5 @@
 import { getHeroDef } from '../engine/heroes/index.js';
+import { preloadHeroModel } from '../render3d/glbHeroLoader.js';
 import './matchLoading.css';
 
 const stages = [
@@ -37,21 +38,23 @@ export function createMatchLoading(root) {
     screen.classList.remove('fade-out');
     stage(0);
   }
-  async function loadIcons({ radiantHeroId, direHeroId }) {
+  async function loadAssets({ radiantHeroId, direHeroId }) {
+    const heroIds = new Set([radiantHeroId, direHeroId]);
     const icons = new Set();
-    for (const id of [radiantHeroId, direHeroId]) {
+    for (const id of heroIds) {
       const hero = getHeroDef(id);
       icons.add(hero.portrait);
       for (const ability of [hero.innate, ...Object.values(hero.abilities)]) icons.add(ability.icon);
     }
-    await Promise.all([...icons].map(async (url) => {
+    const images = [...icons].map(async (url) => {
       const image = new Image();
       image.src = url;
       await image.decode();
-    }));
+    });
+    await Promise.all([...images, ...[...heroIds].map(preloadHeroModel)]);
   }
   return {
-    show, stage, loadIcons,
+    show, stage, loadAssets,
     fade: () => screen.classList.add('fade-out'),
     hide: () => { screen.hidden = true; },
   };

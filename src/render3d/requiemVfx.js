@@ -1,6 +1,6 @@
 import * as T from 'three';
 import { WAVE_RANGE } from '../engine/abilities.js';
-import { terrainHeight } from './coords.js';
+import { terrainDecalHeight, terrainHeight } from './coords.js';
 
 const CAPACITY = 128;
 const spiritVertex = `
@@ -69,6 +69,86 @@ const groundFragment = `
   }
 `;
 
+const chargeVertex = `
+  attribute vec4 wave;
+  varying vec2 strand;
+  varying vec3 shape;
+  void main() {
+    strand = uv;
+    float charge = wave.y;
+    float phase = fract(.16 + charge * (1.13 + 1.08 * charge) + wave.z);
+    float raw = phase - (1. - uv.x) * (.31 + charge * .13);
+    float travel = clamp(raw, 0., 1.);
+    float distance = (107. + wave.w * 19.) * pow(1. - travel, 1.37) + 2.;
+    float angle = wave.x + travel * (2.78 + charge * .80) + charge * 1.32;
+    vec2 radial = vec2(cos(angle), sin(angle));
+    vec2 across = normalize(radial + vec2(-radial.y, radial.x) * .63);
+    float taper = sin(uv.x * 2.92) * (1. - .82 * smoothstep(.83, 1., uv.x));
+    float width = (uv.y * 2. - 1.) * (1.2 + taper * (5.4 + charge * 2.1));
+    vec2 xz = radial * distance + across * width;
+    float height = 8. + wave.w * 22. + pow(travel, 1.42) * (41. + charge * 29.)
+      + sin(angle * 2. + charge * 8.) * (4. + 5. * travel);
+    shape = vec3(raw, phase, wave.w);
+    gl_Position = projectionMatrix * modelViewMatrix * instanceMatrix * vec4(xz.x, height + width * .64, xz.y, 1.);
+  }
+`;
+
+const chargeFragment = `
+  varying vec2 strand;
+  varying vec3 shape;
+  void main() {
+    float edge = abs(strand.y * 2. - 1.);
+    float vein = 1. - smoothstep(.10, .80, edge + .08 * sin(strand.x * 19. + shape.x * 16.));
+    float glow = vein * vein * (.26 + .66 * shape.z) * (.35 + .65 * strand.x);
+    float tail = smoothstep(0., .24, strand.x) * (1. - smoothstep(.89, 1., strand.x));
+    float travel = smoothstep(0., .12, shape.x) * (1. - smoothstep(.90, 1., shape.y));
+    vec3 coal = vec3(.008, .0015, .003);
+    vec3 ember = mix(vec3(.26, .008, .012), vec3(.91, .073, .017), shape.z * shape.z);
+    gl_FragColor = vec4(mix(coal, ember, glow), (.48 + glow * .39) * (1. - smoothstep(.24, 1., edge)) * tail * travel);
+    #include <colorspace_fragment>
+  }
+`;
+
+const funnelVertex = `
+  attribute vec4 wave;
+  varying vec2 point;
+  varying vec2 state;
+  ${terrainDecalHeight}
+  void main() {
+    point = uv * 2. - 1.;
+    state = wave.xy;
+    vec4 world = modelMatrix * instanceMatrix * vec4(position, 1.);
+    world.y = decalHeight(world.xz) + 3.2;
+    gl_Position = projectionMatrix * viewMatrix * world;
+  }
+`;
+
+const funnelFragment = `
+  varying vec2 point;
+  varying vec2 state;
+  void main() {
+    float r = length(point);
+    float charge = state.x;
+    if (state.y > .5) {
+      float radius = .11 + .85 * pow(charge, .74);
+      float gust = sin(dot(point, vec2(25., 19.))) * sin(dot(point, vec2(-24., 13.)));
+      float edge = abs(r - radius) + gust * .022;
+      float crest = 1. - smoothstep(.011, .046, edge);
+      float soot = 1. - smoothstep(.022, .14, edge);
+      float fade = 1. - smoothstep(.16, 1., charge);
+      vec3 color = mix(vec3(.013, .0018, .0033), vec3(.42, .014, .012), crest);
+      gl_FragColor = vec4(color, fade * max(crest * .82, soot * .41));
+    } else {
+      float spiral = sin(atan(point.y, point.x + .00001) * 3. + r * 13. - charge * 15.);
+      float haze = (1. - smoothstep(.16, .95, r + spiral * .093)) * (.19 + .18 * charge);
+      float heart = (1. - smoothstep(.08, .39, r)) * (.14 + .66 * charge);
+      vec3 ember = mix(vec3(.19, .004, .006), vec3(.83, .067, .016), heart);
+      gl_FragColor = vec4(mix(vec3(.009, .002, .004), ember, heart), max(haze, heart));
+    }
+    #include <colorspace_fragment>
+  }
+`;
+
 const skull = new T.Shape().moveTo(-1, .27).lineTo(-.72, .82).lineTo(0, 1).lineTo(.72, .82)
   .lineTo(1, .27).lineTo(.79, -.25).lineTo(.46, -.39).lineTo(.36, -.94).lineTo(.12, -.77)
   .lineTo(0, -1).lineTo(-.12, -.77).lineTo(-.36, -.94).lineTo(-.46, -.39).lineTo(-.79, -.25).closePath();
@@ -79,9 +159,9 @@ for (const side of [-1, 1]) {
 skull.holes.push(new T.Path().moveTo(0, -.07).lineTo(-.12, -.42).lineTo(.12, -.42).closePath());
 export const fearSymbol = new T.ShapeGeometry(skull);
 
-function batch(scene, geometry, material, style) {
+function batch(scene, geometry, material, style, capacity = CAPACITY) {
   geometry.setAttribute('wave', style);
-  const mesh = new T.InstancedMesh(geometry, material, CAPACITY);
+  const mesh = new T.InstancedMesh(geometry, material, capacity);
   mesh.count = 0;
   mesh.frustumCulled = false;
   mesh.instanceMatrix.setUsage(T.DynamicDrawUsage);
@@ -97,6 +177,16 @@ export function createRequiemVfx(scene) {
       transparent: true, depthWrite: false, side: T.DoubleSide, forceSinglePass: true }), style);
   const ground = batch(scene, new T.PlaneGeometry(1, 2).rotateX(-Math.PI / 2).translate(-.43, 0, 0),
     new T.ShaderMaterial({ vertexShader: groundVertex, fragmentShader: groundFragment, transparent: true, depthWrite: false }), style);
+  const strands = new T.InstancedBufferAttribute(new Float32Array(32 * 4), 4).setUsage(T.DynamicDrawUsage);
+  const funnelStyle = new T.InstancedBufferAttribute(new Float32Array(4 * 4), 4).setUsage(T.DynamicDrawUsage);
+  const ribbons = batch(scene, new T.PlaneGeometry(1, 1, 20, 1),
+    new T.ShaderMaterial({ vertexShader: chargeVertex, fragmentShader: chargeFragment,
+      transparent: true, depthWrite: false, side: T.DoubleSide, forceSinglePass: true }), strands, strands.count);
+  const funnel = batch(scene, new T.PlaneGeometry(2, 2, 20, 20).rotateX(-Math.PI / 2),
+    new T.ShaderMaterial({ vertexShader: funnelVertex, fragmentShader: funnelFragment,
+      transparent: true, depthWrite: false }), funnelStyle, funnelStyle.count);
+  funnel.renderOrder = 2;
+  ribbons.renderOrder = 3;
   const pose = new T.Object3D();
 
   function upload(attribute, count) {
@@ -105,9 +195,20 @@ export function createRequiemVfx(scene) {
     attribute.needsUpdate = true;
   }
 
+  function drawFunnel(p, progress, release) {
+    if (funnel.count === funnelStyle.count) return;
+    const index = funnel.count++;
+    pose.position.set(p.x, 0, p.y);
+    pose.rotation.y = 0;
+    pose.scale.setScalar(release ? 166 : 82);
+    pose.updateMatrix();
+    funnel.setMatrixAt(index, pose.matrix);
+    funnelStyle.setXY(index, progress, Number(release));
+  }
+
   return {
     begin(time, layers) {
-      body.count = ground.count = 0;
+      body.count = ground.count = ribbons.count = funnel.count = 0;
       uniforms.clock.value = time;
       uniforms.detail.value = layers;
     },
@@ -132,12 +233,37 @@ export function createRequiemVfx(scene) {
       pose.updateMatrix();
       ground.setMatrixAt(ground.count++, pose.matrix);
     },
+    charge(p, progress) {
+      drawFunnel(p, progress, false);
+      const count = 7 + uniforms.detail.value * 3;
+      pose.position.set(p.x, terrainHeight(p.x, p.y), p.y);
+      pose.rotation.y = 0;
+      pose.scale.setScalar(1);
+      pose.updateMatrix();
+      for (let i = 0; i < count && ribbons.count < strands.count; i++) {
+        const index = ribbons.count++;
+        const phase = i * .381966;
+        strands.setXYZW(index, i * Math.PI * 2 / count, progress, phase, phase % 1);
+        ribbons.setMatrixAt(index, pose.matrix);
+      }
+    },
+    release(p, progress) {
+      drawFunnel(p, progress, true);
+    },
     flush() {
       if (body.count) {
         upload(body.instanceMatrix, body.count);
         upload(style, body.count);
       }
       if (ground.count) upload(ground.instanceMatrix, ground.count);
+      if (ribbons.count) {
+        upload(ribbons.instanceMatrix, ribbons.count);
+        upload(strands, ribbons.count);
+      }
+      if (funnel.count) {
+        upload(funnel.instanceMatrix, funnel.count);
+        upload(funnelStyle, funnel.count);
+      }
     },
   };
 }

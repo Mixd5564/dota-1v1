@@ -1,11 +1,11 @@
 import { hoverColors, TOWER_CRYSTAL_Y } from './models3d.js';
+import { DEFAULT_HERO_ID } from '../engine/heroes/index.js';
+import { heroProjectileHeight } from './glbHeroLoader.js';
 import { particles } from './particles3d.js';
 import { RUNES } from '../engine/runes.js';
 import { AGHANIM, ITEM_EFFECT_DURATION, MOVE_MARKER_DURATION, NECROMASTERY } from '../engine/config.js';
 import * as T from 'three';
-import { map } from '../engine/map.js';
-import { WORLD } from '../engine/config.js';
-import { elevationToWorldY, STAIR_STEPS, terrainHeight } from './coords.js';
+import { terrainHeight } from './coords.js';
 import { isPointVisible, isEntityVisible } from '../engine/vision.js';
 import { WARD_VISION } from '../engine/config.js';
 import { getBlinkDestination, isWardPointWalkable } from '../engine/map.js';
@@ -18,6 +18,7 @@ import { VISUAL_DURATION } from '../engine/visualEvents.js';
 import { TP_DURATION } from '../engine/tp.js';
 import { isCourierFlying } from '../engine/courier.js';
 import { createRequiemVfx, fearSymbol } from './requiemVfx.js';
+import { createShadowrazeVfx } from './razeVfx.js';
 const ring = new T.TorusGeometry(1, 0.026, 5, 64).rotateX(Math.PI / 2);
 const shieldGeometry = new T.IcosahedronGeometry(1, 1);
 const orb = new T.IcosahedronGeometry(1),
@@ -37,12 +38,11 @@ const shard = new T.OctahedronGeometry(1);
 const axe = new T.BoxGeometry(1, 2, .4);
 const factionColor = { radiant: 0x7dffe3, dire: 0xff6941 };
 const goldLight = 0xffce65;
-const baseRampDepth = Math.abs(map.baseRamps[0].highAlong - map.baseRamps[0].riverAlong);
 const combatTextColors = { gold: 0xffcf50, deny: 0x87919d, level: 0xffdd65, damage: 0xff9570 };
 export const VFX_DETAIL = Object.freeze({
-  high: Object.freeze({ layers: 3, ornaments: 12, soulFraction: 1 }),
-  medium: Object.freeze({ layers: 2, ornaments: 8, soulFraction: .65 }),
-  low: Object.freeze({ layers: 1, ornaments: 4, soulFraction: .32 }),
+  high: Object.freeze({ layers: 3, ornaments: 12, razeSmoke: 11 }),
+  medium: Object.freeze({ layers: 2, ornaments: 8, razeSmoke: 7 }),
+  low: Object.freeze({ layers: 1, ornaments: 4, razeSmoke: 4 }),
 });
 
 export function structureDamageStage(unit) {
@@ -61,42 +61,6 @@ function projectileColor(kind, team) {
 }
 
 export function effects(scene) {
-  const groundPatch = new T.PlaneGeometry(2, 2, 32, 32).rotateX(-Math.PI / 2);
-  const scorchMaterial = new T.ShaderMaterial({
-    transparent: true, depthWrite: false, uniforms: { age: { value: 0 }, heat: { value: 0 } },
-    vertexShader: `
-      varying vec2 point;
-      void main() {
-        point = position.xz;
-        vec4 world = modelMatrix * vec4(position, 1.);
-        vec2 delta = world.xz - vec2(${WORLD.width / 2}., ${WORLD.height / 2}.);
-        float bank = abs(delta.x - delta.y) * .70710678 - ${map.riverHalfWidth}.;
-        bool stairs = abs(delta.x + delta.y) * .70710678 <= ${map.radiantStairs.halfWidth}.;
-        float tread = ceil(bank * ${STAIR_STEPS}. / ${map.rampDepth}. - .00001) / ${STAIR_STEPS}.;
-        float base = abs(delta.x - delta.y) * .70710678 - ${map.baseApproach}.;
-        bool baseStairs = abs(delta.x + delta.y) * .70710678 <= ${map.baseRamps[0].halfWidth}.;
-        float upper = baseStairs ? clamp(ceil(base * ${STAIR_STEPS}. / ${baseRampDepth}. - .00001) / ${STAIR_STEPS}., 0., 1.) : step(0., base);
-        world.y = 2. + ${elevationToWorldY(1)}. * (upper + (stairs ? clamp(tread, 0., 1.) : step(0., bank)));
-        gl_Position = projectionMatrix * viewMatrix * world;
-      }`,
-    fragmentShader: `
-      varying vec2 point;
-      uniform float age;
-      uniform float heat;
-      void main() {
-        float r = length(point);
-        if (r > 1.) discard;
-        float rim = smoothstep(.94, .975, r);
-        float spiral = pow(.5 + .5*cos(atan(point.y,point.x)*3. + r*10. - age*9.), 8.);
-        gl_FragColor = vec4(mix(vec3(.065,.022,.035),vec3(.76 + heat*.22,.08 + heat*.13,.12),max(rim, spiral*.6)), (1.-age)*.88);
-      }`,
-  });
-  const scorchPool = Array.from({ length: 32 }, () => {
-    const scar = new T.Mesh(groundPatch, scorchMaterial.clone());
-    scar.visible = false;
-    scene.add(scar);
-    return scar;
-  });
   const overflow = new T.Mesh(ring, new T.MeshBasicMaterial());
   function prepare(mesh) {
     mesh.userData.opaque = mesh.material;
@@ -117,13 +81,8 @@ export function effects(scene) {
   });
   const sparks = particles(scene);
   const requiem = createRequiemVfx(scene);
-  const soulOrbit = new T.InstancedMesh(orb, new T.MeshBasicMaterial({ color: 0xff9447 }), 64);
-  const soulPose = new T.Object3D();
-  soulOrbit.count = 0;
-  soulOrbit.frustumCulled = false;
-  soulOrbit.instanceMatrix.setUsage(T.DynamicDrawUsage);
   const flash = new T.PointLight(0xff352f, 0, 220);
-  scene.add(soulOrbit);
+  const raze = createShadowrazeVfx(scene);
   const disc = new T.CircleGeometry(1, 48).rotateX(-Math.PI / 2);
   const arc = new T.TorusGeometry(1, .07, 4, 20, Math.PI * 0.8).rotateX(Math.PI / 2);
   const beamDirection = new T.Vector3(), up = new T.Vector3(0, 1, 0), textPoint = {};
@@ -134,11 +93,10 @@ export function effects(scene) {
     m.material = material;
     return m;
   }
-  let collapseStart, detail = VFX_DETAIL.high, lastCount = 0, lastScars = 0;
+  let collapseStart, detail = VFX_DETAIL.high, lastCount = 0;
   const scratch = {};
   function draw(state, mouse, hover, pulse, ward, blink, tp, inspected, itemAim, hoveredSentry, liveUnits, camera) {
-    let count = 0, scars = 0;
-    soulOrbit.count = 0;
+    let count = 0;
     requiem.begin(state.matchTime, detail.layers);
     sparks.begin();
     flash.intensity = 0;
@@ -209,7 +167,8 @@ export function effects(scene) {
       }
       const tower = p.kind === 'tower';
       const color = projectileColor(p.kind, p.team);
-      const height = tower ? 37 : 26;
+      const source = p.kind === 'hero' ? state.entities[p.attackerId]?.heroId ?? state[p.team + 'HeroId'] : null;
+      const height = tower ? 37 : heroProjectileHeight(source) ?? 26;
       if (p.kind === 'neutral_axe') {
         const head = mark(p, 5, color, axe, height);
         head.rotation.y = -p.angle;
@@ -218,45 +177,13 @@ export function effects(scene) {
       trail(p, tower ? 6 : 3.2, tower ? 30 : 20, color, height);
       if (detail.layers > 1) trail(p, 1.6, 27, 0xffe6bf, height + 1);
     }
-    for (const p of state.razeBursts) if (nearby(p) && visible(p)) {
-      const t = p.age / p.duration;
-      if (scars < scorchPool.length) {
-        const scar = scorchPool[scars++];
-        scar.position.set(p.x, 0, p.y);
-        scar.visible = true;
-        scar.scale.setScalar(p.radius);
-        scar.material.uniforms.age.value = t;
-        let overlap = 0;
-        for (const other of state.razeBursts) {
-          if (other !== p && (p.x - other.x) ** 2 + (p.y - other.y) ** 2 < p.radius ** 2 && visible(other)) overlap++;
-        }
-        scar.material.uniforms.heat.value = Math.min(1, overlap * .45);
-      }
-      if (t < .55) {
-        const h = 140 * Math.sin(Math.PI * t / .55);
-        const column = mark(p, 22 * (1 - t), 0x80132d, orb, h / 2);
-        column.scale.y = h / 2;
-        const intensity = 25000 * Math.max(0, 1 - t * 5);
-        if (flash.parent && intensity > flash.intensity) {
-          flash.position.copy(column.position);
-          flash.intensity = intensity;
-        }
-        for (let i = 0; i < detail.layers; i++) {
-          const tongue = fade(mark(p, 10 + i * 5 + t * 10, i ? 0x281b2d : 0xff5726, shard, h * (.52 + i * .12)), 1 - t * 1.55);
-          tongue.position.x += (i - 1) * 15;
-          tongue.scale.y = h * (.46 - i * .075);
-          tongue.rotation.z = .24 * (i - 1);
-        }
-      }
-      sparks.spray(p, t, 0xe43148, 28, 72, 115);
-    }
+    raze(state, visible, nearby, detail.razeSmoke, flash);
     for (const p of state.soulWaves) if (nearby(p) && visible(p)) {
       requiem.draw(p);
       if (detail.layers > 1 && p.returning && p.distance < 30) {
         sparks.spray(p, p.distance / 30, 0xf45cba, 4, 17, 26);
       }
     }
-    requiem.flush();
     if (!state.itemEffects.some(({ id }) => id === 'ancient_collapse')) collapseStart = undefined;
     for (const p of state.itemEffects) {
       const owner = state.entities[p.unitId];
@@ -410,8 +337,7 @@ export function effects(scene) {
         continue;
       }
       if (p.id === 'requiem') {
-        fade(mark(p, 23 + t * 130, 0x230b24, disc, 3), remaining * .72);
-        fade(mark(p, 28 + t * 144, 0xfb3c47), remaining * .94);
+        requiem.release(p, t);
         sparks.spray(p, t, 0xfb6036, 43, 145, 75);
         continue;
       }
@@ -550,33 +476,9 @@ export function effects(scene) {
         if (detail.layers > 1) fade(mark(u, 23, goldLight, arc, 24), .56).rotation.y = -state.matchTime * 4;
         sparks.spray(u, elapsed * 1.8 % 1, 0xfb6a33, 28, 33, 79);
       }
-      if (u.type === 'hero' && !u.modifiers?.feast) {
-        const budget = Math.ceil(u.souls * detail.soulFraction);
-        for (let i = 0; i < budget && soulOrbit.count < soulOrbit.instanceMatrix.count; i++) {
-          const angle = state.matchTime * 1.8 + (i * 2 * Math.PI) / budget;
-          const x = u.x + Math.cos(angle) * 24, y = u.y + Math.sin(angle) * 24;
-          soulPose.position.set(x, terrainHeight(x, y) + 24 + 5 * Math.sin(angle * 2), y);
-          soulPose.scale.setScalar(1.7 + Math.min(1.8, u.souls / 15));
-          soulPose.updateMatrix();
-          soulOrbit.setMatrixAt(soulOrbit.count++, soulPose.matrix);
-        }
-      }
       if (u.casting?.slot === 'R' && u.casting.kind !== 'dismember') {
-        const t = 1 - u.casting.remaining / u.casting.castPoint;
-        fade(mark(u, 49 + 21 * t, 0x270c26, disc, 4), .36 + .46 * t);
-        ornaments(u, 45 + 17 * t, -state.matchTime * 2.3, detail.ornaments, 0xc53a61, .44 + t * .46);
-        fade(mark(u, 51 + 14 * t, 0xdb2948), .47 + t * .42);
-        for (let i = 0; i <= detail.layers; i++) {
-          const phase = ((state.matchTime + 100) * (1.2 + t) + i / (detail.layers + 1)) % 1;
-          const angle = phase * Math.PI * 3 + i * 2;
-          const radius = 65 * (1 - phase) + 3;
-          scratch.x = u.x + Math.cos(angle) * radius;
-          scratch.y = u.y + Math.sin(angle) * radius;
-          const mote = fade(mark(scratch, 8 - phase * 4, i % 2 ? 0x281321 : 0xfb4b39, orb, 7 + phase * 34), .72);
-          mote.scale.x *= 2.2;
-          mote.rotation.y = -angle + Math.PI / 2;
-        }
-        sparks.spray(u, t, 0xe7314d, 38, 105, 70, true);
+        const charge = 1 - u.casting.remaining / u.casting.castPoint;
+        requiem.charge(u, charge);
       }
       if (u.modifiers.fear) {
         const clock = state.matchTime;
@@ -674,9 +576,7 @@ export function effects(scene) {
       portal(destination, factionColor[u.team], u.team === 'dire' ? 0xff9d60 : goldLight,
         1 - u.tpChannel.remaining / TP_DURATION, state.matchTime);
     }
-    for (let i = scars; i < lastScars; i++) scorchPool[i].visible = false;
-    lastScars = scars;
-    if (soulOrbit.count) soulOrbit.instanceMatrix.needsUpdate = true;
+    requiem.flush();
     sparks.flush();
     if (mouse && ward) {
       const sentry = itemAim?.item?.id === SENTRY_ITEM;
@@ -705,26 +605,29 @@ export function effects(scene) {
   draw.warmup = (state) => {
     const { x, y, team } = state.hero;
     const point = { x, y, team };
-    const souls = NECROMASTERY.limit + AGHANIM.scepter.souls;
+    const hasShadowFiend = [state.radiantHeroId ?? DEFAULT_HERO_ID, state.direHeroId ?? DEFAULT_HERO_ID].includes(DEFAULT_HERO_ID);
+    const souls = hasShadowFiend ? NECROMASTERY.limit + AGHANIM.scepter.souls : 0;
+    const heroCues = hasShadowFiend ? ['requiem', 'requiem_heal', 'requiem_collapse', 'feast', 'soul_gain'] : [];
+    const heroShots = hasShadowFiend ? ['hero'] : [];
     const sample = {
       ...state,
       units: [
         { ...state.hero, souls, tpChannel: { destination: { x: x + 120, y }, remaining: 1.5 } },
         { ...state.hero, x: x + 24, modifiers: {
-          cyclone: { remaining: 1 }, feast: { duration: 8, remaining: 7 }, neutralFrost: {},
+          cyclone: { remaining: 1 }, feast: hasShadowFiend ? { duration: 8, remaining: 7 } : undefined, neutralFrost: {},
           dd: {}, regen: {}, arcane: {}, shield: { barrier: 100, capacity: 200 }, invulnerable: {},
-          fear: { remaining: 1, duration: 2.15 },
-        }, casting: { slot: 'R', remaining: .5, castPoint: 1 } },
+          fear: hasShadowFiend ? { remaining: 1, duration: 2.15 } : undefined,
+        }, casting: hasShadowFiend ? { slot: 'R', remaining: .5, castPoint: 1 } : null },
       ],
-      razeBursts: [0, -30, 30].map((offset) => ({ x: x + offset, y, radius: 80, age: .09, duration: .9 })),
+      razeBursts: hasShadowFiend ? [.12, .48, 1.08].map((age, i) => ({ x: x + i * 22, y, radius: 80, age })) : [],
       soulWaves: Array.from({ length: souls * 2 }, (_, index) => ({
         ...point, angle: index * Math.PI * 2 / souls, distance: 25, returning: index >= souls,
       })),
-      projectiles: ['hero', 'fountain', 'tower', 'lane_ranged', 'blood_grenade', 'neutral_frost', 'neutral_axe'].map((kind) => ({
+      projectiles: [...heroShots, 'fountain', 'tower', 'lane_ranged', 'blood_grenade', 'neutral_frost', 'neutral_axe'].map((kind) => ({
         ...point, kind, angle: 0, flightDistance: 100, remainingDistance: 50,
       })),
-      itemEffects: ['requiem', 'requiem_heal', 'requiem_collapse', 'feast', 'blood_grenade', 'neutral_lightning',
-        'neutral_frost', 'neutral_heal', 'heal', 'level_up', 'tp_arrive', 'soul_gain', 'structure_destroyed',
+      itemEffects: [...heroCues, 'blood_grenade', 'neutral_lightning',
+        'neutral_frost', 'neutral_heal', 'heal', 'level_up', 'tp_arrive', 'structure_destroyed',
         'projectile_impact', 'courier_delivery', ...Object.keys(RUNES)].map((id) => ({
         ...point, id, unitId: state.hero.id, endX: x + 50, endY: y, radius: 32, kind: 'tower',
         expiresAt: state.matchTime + (VISUAL_DURATION[id] ?? ITEM_EFFECT_DURATION) * .65,
@@ -736,11 +639,10 @@ export function effects(scene) {
   };
   draw.clear = () => {
     collapseStart = undefined;
-    soulOrbit.count = 0;
+    raze.clear();
     requiem.begin(0, detail.layers);
     for (const mesh of pool) mesh.visible = false;
-    for (const scar of scorchPool) scar.visible = false;
-    lastCount = lastScars = 0;
+    lastCount = 0;
     flash.intensity = 0;
     sparks.begin();
     sparks.flush();

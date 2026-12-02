@@ -1,6 +1,7 @@
 import * as T from 'three';
 import { RUNES } from '../engine/runes.js';
 import { DEFAULT_HERO_ID } from '../engine/heroes/index.js';
+import { instantiateHeroModel, tintGlbHero } from './glbHeroLoader.js';
 import { createPudgeActor } from './pudgeModel.js';
 import { loadModel } from './modelLoader.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
@@ -57,6 +58,12 @@ export function warmHeroTints(root) {
 export function tintModel(root, tint, translucent = false) {
   root.userData.tint = tint;
   root.userData.translucent = translucent;
+  const rig = root.userData.rig;
+  if (rig?.glb) {
+    tintGlbHero(rig, tintColors[tint], tint === 'hit' ? .69 : .39,
+      translucent === true ? 1 : translucent / INVISIBILITY_STEPS);
+    return;
+  }
   root.traverse((part) => {
     if (!part.isMesh) return;
     const original = part.userData.originalMaterial ?? part.material;
@@ -152,7 +159,10 @@ const heroModels = new Map([
 ]);
 
 export function model(unit, key, useAsset = true) {
-  if (key === 'hero') return (heroModels.get(unit.heroId) ?? heroModels.get(DEFAULT_HERO_ID))(unit.team);
+  if (key === 'hero') {
+    const heroId = unit.heroId ?? DEFAULT_HERO_ID;
+    return instantiateHeroModel(heroId, unit.team) ?? (heroModels.get(heroId) ?? heroModels.get(DEFAULT_HERO_ID))(unit.team);
+  }
   if (key === 'courier' || key.startsWith('creep_')) return createActorModel(key, unit.team);
   const root = new T.Group(), body = new T.Group();
   root.add(body);
