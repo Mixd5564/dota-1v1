@@ -1,12 +1,12 @@
 import { AGHANIM, ATTRIBUTE_STATS, BACKPACK_ACTIVATION_DELAY, BACKPACK_COOLDOWN_RATE,
-  BLINK_COOLDOWN, BLINK_DAMAGE_LOCK, BLINK_RANGE, HEALING_SALVE, isItemEnabled, isWtfMode,
-  ITEM_EFFECT_DURATION, TANGO } from './config.js';
+  BLINK_COOLDOWN, BLINK_DAMAGE_LOCK, BLINK_OVERSHOOT_RANGE, BLINK_RANGE, BLOOD_GRENADE_RADIUS, HEALING_SALVE,
+  isItemEnabled, isWtfMode, ITEM_CAST_RANGE, ITEM_EFFECT_DURATION, TANGO, WARD_VISION } from './config.js';
 import { map } from './map.js';
 import { distanceBetween } from './movement.js';
 import { activateStoredRune, BOTTLE_CAPACITY } from './runes.js';
 import { queueSound } from './soundEvents.js';
 import { isEntityVisible } from './vision.js';
-import { getWardItem, SENTRY_ITEM, takeWardStock, WARD_ITEM } from './wards.js';
+import { getWardItem, getWardPlacementRange, SENTRY_ITEM, SENTRY_TRUE_SIGHT, takeWardStock, WARD_ITEM } from './wards.js';
 import { TP_COOLDOWN, TP_DURATION, TP_MANA, TP_SCROLL } from './tp.js';
 import { BRANCH_RANGE, cutTree, PLANTED_LIFETIME, plantTree, TANGO_RANGE } from './trees.js';
 import { syncAttackCooldown } from './attributes.js';
@@ -25,7 +25,7 @@ export const ITEMS = {
     description: `Сажает Счастливое деревце на ${PLANTED_LIFETIME} с. Дальность ${BRANCH_RANGE}. Двойное нажатие сажает перед героем.` },
   tango: { name: 'Tango', short: 'TG', cost: 90, charges: TANGO.charges, stackable: true,
     treeRange: TANGO_RANGE,
-    description: `${TANGO.charges} заряда. Съедает дерево. +${TANGO.hpRegen} HP/с на ${TANGO.duration} с или на ${TANGO.plantedDuration} с от дерева Iron Branch. Регенерация и время не складываются. При повторном применении сохраняется большее время. Урон не прерывает эффект.`,
+    description: `${TANGO.charges} заряда. Съедает дерево на расстоянии до ${TANGO_RANGE}. +${TANGO.hpRegen} HP/с на ${TANGO.duration} с или на ${TANGO.plantedDuration} с от дерева Iron Branch. Регенерация и время не складываются. При повторном применении сохраняется большее время. Урон не прерывает эффект.`,
     buff: { remaining: TANGO.duration, regeneration: { hpRegen: TANGO.hpRegen } } },
   faerie_fire: { name: 'Faerie Fire', short: 'FF', cost: 65, charges: 1,
     description: '+2 урона. Восстанавливает 85 HP при использовании.',
@@ -42,8 +42,8 @@ export const ITEMS = {
   wraith_band: { name: 'Wraith Band', short: 'WB', cost: 505,
     description: '+1.5 брони дополнительно.',
     attributes: { str: 2, agi: 5, int: 2 }, stats: { armor: 1.5, attackSpeed: 5 } },
-  [WARD_ITEM]: { name: 'Observer Ward', cost: 0, charges: 1,
-    description: 'Открывает область радиусом 680 на 3 минуты. Дальность установки 260.' },
+  [WARD_ITEM]: { name: 'Observer Ward', cost: 0, charges: 1, range: getWardPlacementRange(WARD_ITEM),
+    description: `Открывает область радиусом ${WARD_VISION} на 3 минуты. Дальность установки ${getWardPlacementRange(WARD_ITEM)}.` },
   magic_stick: { name: 'Magic Stick', cost: 200, charges: 0, maxCharges: 10, cooldown: 13,
     description: 'До 10 зарядов от видимых вражеских кастов в радиусе 660. Восстанавливает 15 HP и маны за заряд. КД 13 с.' },
   magic_wand: { name: 'Magic Wand', cost: 450, charges: 0, maxCharges: 20, cooldown: 13,
@@ -53,17 +53,17 @@ export const ITEMS = {
     description: '+45 к скорости, −15% к интервалу атаки. Сила → Интеллект → Ловкость. Переключение сохраняет долю HP и маны.' },
   infused_raindrops: { name: 'Infused Raindrops', cost: 225, charges: 6, cooldown: 7, stats: { manaRegen: 0.8 },
     description: '+0.8 маны/с. Блокирует до 120 магического урона от попадания ≥75. 6 зарядов, КД 7 с.' },
-  blink_dagger: { name: 'Blink Dagger', cost: 2250, cooldown: BLINK_COOLDOWN,
-    description: `Прыжок до ${BLINK_RANGE} px. При клике дальше герой прыгает на 530 px. КД ${BLINK_COOLDOWN} с. Урон вражеского героя блокирует прыжок на ${BLINK_DAMAGE_LOCK} с.` },
-  [SENTRY_ITEM]: { name: 'Sentry Ward', cost: 50, charges: 1, stackable: true,
-    description: 'Дальность установки 500. Живёт 420 с, выдерживает 2 удара. True Sight 1000 и наземный обзор 150 на первые 12 с.' },
+  blink_dagger: { name: 'Blink Dagger', cost: 2250, cooldown: BLINK_COOLDOWN, range: BLINK_RANGE,
+    description: `Прыжок до ${BLINK_RANGE}. При клике дальше герой прыгает на ${BLINK_OVERSHOOT_RANGE}. КД ${BLINK_COOLDOWN} с. Урон вражеского героя блокирует прыжок на ${BLINK_DAMAGE_LOCK} с.` },
+  [SENTRY_ITEM]: { name: 'Sentry Ward', cost: 50, charges: 1, stackable: true, range: getWardPlacementRange(SENTRY_ITEM),
+    description: `Дальность установки ${getWardPlacementRange(SENTRY_ITEM)}. Живёт 420 с, выдерживает 2 удара. True Sight ${SENTRY_TRUE_SIGHT} и наземный обзор 150 на первые 12 с.` },
   enchanted_mango: { name: 'Enchanted Mango', cost: 65, charges: 1, stackable: true, stackLimit: 3, mana: 100,
     description: 'Восстанавливает 100 маны. +0.4 HP/с за каждый заряд, до 3 зарядов в слоте.' },
   blood_grenade: { name: 'Blood Grenade', cost: 50, charges: 1, stackable: true, stackLimit: 3, cooldown: 10,
-    stats: { maxHp: 50 }, range: 900, radius: 300, speed: 1100, damage: 50, duration: 5, dps: 15, slow: 0.15,
-    description: '50 маг. урона при взрыве, затем 15/с и −15% скорости на 5 с. Дальность 900, область 300, КД 10 с.' },
-  quelling_blade: { name: 'Quelling Blade', cost: 100, cooldown: 4, treeRange: 350,
-    description: '+4 урона дальнего или +8 ближнего боя по целям, кроме героев и башен. Рубит дерево, дальность 350, КД 4 с.' },
+    stats: { maxHp: 50 }, range: ITEM_CAST_RANGE.blood_grenade, radius: BLOOD_GRENADE_RADIUS, speed: 1100, damage: 50, duration: 5, dps: 15, slow: 0.15,
+    description: `50 маг. урона при взрыве, затем 15/с и −15% скорости на 5 с. Дальность ${ITEM_CAST_RANGE.blood_grenade}, радиус ${BLOOD_GRENADE_RADIUS}, КД 10 с.` },
+  quelling_blade: { name: 'Quelling Blade', cost: 100, cooldown: 4, treeRange: ITEM_CAST_RANGE.quelling_blade,
+    description: `+4 урона дальнего или +8 ближнего боя по целям, кроме героев и башен. Рубит дерево, дальность ${ITEM_CAST_RANGE.quelling_blade}, КД 4 с.` },
   circlet: { name: 'Circlet', cost: 155, attributes: { all: 2 } },
   slippers: { name: 'Slippers of Agility', cost: 140, attributes: { agi: 3 } },
   mantle: { name: 'Mantle of Intelligence', cost: 140, attributes: { int: 3 } },
@@ -75,8 +75,8 @@ export const ITEMS = {
   void_stone: { name: 'Void Stone', cost: 700, stats: { manaRegen: 1.75 } },
   staff_of_wizardry: { name: 'Staff of Wizardry', cost: 1000, attributes: { int: 10 } },
   cyclone: { name: "Eul's Scepter of Divinity", cost: 2625, attributes: { int: 10 }, stats: { moveSpeed: 20, manaRegen: 2.5 },
-    manaCost: 175, cooldown: 23, range: 550, duration: 2.5, landingDamage: 50,
-    description: 'Cyclone поднимает героя на 2.5 с, рассеивает эффекты и прерывает каст. Враг при приземлении получает 50 маг. урона. Дальность 550, 175 маны, КД 23 с.' },
+    manaCost: 175, cooldown: 23, range: ITEM_CAST_RANGE.cyclone, duration: 2.5, landingDamage: 50,
+    description: `Cyclone поднимает цель на 2.5 с, рассеивает эффекты и прерывает каст. Враг при приземлении получает 50 маг. урона. Дальность ${ITEM_CAST_RANGE.cyclone}, 175 маны, КД 23 с.` },
 };
 
 const NEXT_TREAD = { str: 'int', int: 'agi', agi: 'str' };

@@ -130,6 +130,7 @@ export function makeTerrain(scene, mask) {
   fog.generateMipmaps = false;
   const clock = { value: 0 };
   const terrainDetail = { value: 0 };
+  const reliefMaterials = [];
   const lightPhase = { value: 0 };
   const ground = [], extent = Math.hypot(WORLD.width, WORLD.height) / 2 + 40, bank = map.riverHalfWidth;
   const top = elevationToWorldY(1), upper = elevationToWorldY(2);
@@ -144,6 +145,7 @@ export function makeTerrain(scene, mask) {
       transparent: water, depthWrite: !water, opacity: water ? .75 : 1,
       roughness: water ? .22 : land ? .91 : .78, metalness: water ? .16 : .02,
     });
+    if (!water) reliefMaterials.push({ mat, bump: mat.bumpMap, roughness: mat.roughnessMap });
     mat.onBeforeCompile = (shader) => {
       shader.uniforms.visibility = { value: fog };
       shader.uniforms.rippleTime = clock;
@@ -361,6 +363,13 @@ export function makeTerrain(scene, mask) {
     setDetail(level) {
       terrainDetail.value = level;
       perimeter.visible = level > 0;
+      for (const { mat, bump, roughness } of reliefMaterials) {
+        const useRelief = level > 0;
+        if (Boolean(mat.bumpMap) === useRelief) continue;
+        mat.bumpMap = useRelief ? bump : null;
+        mat.roughnessMap = useRelief ? roughness : null;
+        mat.needsUpdate = true;
+      }
     },
     update(time, fogChanged, night = 0) {
       clock.value = time;

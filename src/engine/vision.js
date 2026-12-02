@@ -2,31 +2,11 @@ import { TOWER, UNIT_VISION, WARD_VISION, WORLD } from './config.js';
 import { getElevation } from './map.js';
 import { SENTRY_TRUE_SIGHT } from './wards.js';
 import { isStructure } from './structures.js';
+import { TREE_CELL_SIZE as BIN_SIZE, treeCellKey, treeCells } from './treeSpatial.js';
 
 const REVEAL_DURATION = 1.8;
 const REVEAL_RADIUS = 140;
 const EPSILON = 1e-8;
-const BIN_SIZE = 128;
-const BIN_COLUMNS = Math.ceil(WORLD.width / BIN_SIZE) + 2;
-const treeIndexes = new WeakMap();
-
-function getTreeIndex(trees) {
-  const cached = treeIndexes.get(trees);
-  if (cached?.length === trees.length && cached.last === trees.at(-1)) return cached.bins;
-  const bins = new Map();
-  for (const tree of trees) {
-    const radius = tree.visionRadius ?? tree.radius;
-    for (let row = Math.floor((tree.y - radius) / BIN_SIZE); row <= Math.floor((tree.y + radius) / BIN_SIZE); row++) {
-      for (let col = Math.floor((tree.x - radius) / BIN_SIZE); col <= Math.floor((tree.x + radius) / BIN_SIZE); col++) {
-        const key = row * BIN_COLUMNS + col;
-        if (!bins.has(key)) bins.set(key, []);
-        bins.get(key).push(tree);
-      }
-    }
-  }
-  treeIndexes.set(trees, { bins, length: trees.length, last: trees.at(-1) });
-  return bins;
-}
 
 function blocksSegment(tree, sx, sy, dx, dy, lengthSq) {
   if (!tree.alive) return false;
@@ -40,12 +20,11 @@ function blocksSegment(tree, sx, sy, dx, dy, lengthSq) {
   return (tx * dy - ty * dx) ** 2 <= radius ** 2 * lengthSq;
 }
 
-function treesBlock(trees, sx, sy, x, y) {
-  if (!trees?.length) return false;
+function treesBlock(bins, sx, sy, x, y) {
+  if (!bins.size) return false;
   const dx = x - sx;
   const dy = y - sy;
   const lengthSq = dx * dx + dy * dy;
-  const bins = getTreeIndex(trees);
   const firstRow = Math.floor(Math.min(sy, y) / BIN_SIZE);
   const lastRow = Math.floor(Math.max(sy, y) / BIN_SIZE);
   const slope = dy ? dx / dy : 0;
@@ -56,7 +35,7 @@ function treesBlock(trees, sx, sy, x, y) {
     const firstCol = Math.floor((slope ? Math.max(left, Math.min(edge, opposite)) : left) / BIN_SIZE);
     const lastCol = Math.floor((slope ? Math.min(right, Math.max(edge, opposite)) : right) / BIN_SIZE);
     for (let col = firstCol; col <= lastCol; col++) {
-      const bin = bins.get(row * BIN_COLUMNS + col);
+      const bin = bins.get(treeCellKey(row, col));
       if (bin) for (const tree of bin) {
         if (blocksSegment(tree, sx, sy, dx, dy, lengthSq)) return true;
       }
@@ -67,7 +46,7 @@ function treesBlock(trees, sx, sy, x, y) {
 
 function sourceCanSee(state, sx, sy, radius, height, flying, x, y, elevation) {
   return height >= elevation && (sx - x) ** 2 + (sy - y) ** 2 <= radius ** 2 + EPSILON
-    && (flying || !treesBlock(state.trees, sx, sy, x, y));
+    && (flying || !treesBlock(treeCells(state.trees), sx, sy, x, y));
 }
 
 function wardVision(ward, time) {
@@ -202,21 +181,22 @@ export function updateVisionGrid(state, team, grid) {
 }
 
 function paintSources(state, { size, dx, dy, elevation }, sources, visible) {
+  const bins = treeCells(state.trees);
   for (let source = 0; source < sources.length; source += 5) {
     const x = sources[source], y = sources[source + 1], radius = sources[source + 2];
     const height = sources[source + 3], flying = sources[source + 4];
     const lastRow = Math.min(size - 1, Math.floor((y + radius) / dy - 0.5));
     const firstRow = Math.max(0, Math.ceil((y - radius) / dy - 0.5));
     for (let row = firstRow; row <= lastRow; row++) {
-      const reach = Math.sqrt(Math.max(0, radius ** 2 - ((row + 0.5) * dy - y) ** 2));
+      const sampleY = (row + 0.5) * dy;
+      const reach = Math.sqrt(Math.max(0, radius ** 2 - (sampleY - y) ** 2));
       const firstCol = Math.max(0, Math.ceil((x - reach) / dx - 0.5));
       const start = row * size + firstCol;
       const end = row * size + Math.min(size - 1, Math.floor((x + reach) / dx - 0.5));
       if (end < start) continue;
       if (flying && height === 2) visible.fill(1, start, end + 1);
       else for (let i = start, sampleX = (firstCol + 0.5) * dx; i <= end; i++, sampleX += dx) {
-        if (!visible[i] && height >= elevation[i] && (flying || !treesBlock(state.trees, x, y,
-          sampleX, (row + 0.5) * dy))) visible[i] = 1;
+        if (!visible[i] && height >= elevation[i] && (flying || !treesBlock(bins, x, y, sampleX, sampleY))) visible[i] = 1;
       }
     }
   }

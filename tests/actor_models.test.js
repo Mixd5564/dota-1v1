@@ -12,8 +12,11 @@ test('the hero shares baked geometry while soul intensity and arm poses remain i
   const idle = rig.core.material.emissiveIntensity;
   animateActorModel(rig, { souls: 20 }, 1, 0.3, 0, 1, 'R', .8);
   assert.ok(rig.core.material.emissiveIntensity > idle * 3);
-  assert.equal(rig.motes.material.uniforms.charge.value, 1);
+  assert.equal(rig.motes.material.uniforms.charge.value, .8);
   assert.ok(rig.arms.some(({ shoulder }) => Math.abs(shoulder.rotation.z) > .3));
+  animateActorModel(rig, { souls: 25, modifiers: { feast: {} } }, 1, 0, 0, 0, null, 0);
+  assert.equal(rig.motes.material.uniforms.charge.value, 1);
+  assert.equal(rig.eyes.material.emissive.getHex(), 0xffbc53);
 });
 
 test('courier factions have distinct rig geometry and a parcel tracks public and private cargo state', () => {

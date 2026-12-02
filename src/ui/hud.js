@@ -26,6 +26,7 @@ import { MATCH_RESULTS_MARKUP, renderMatchResults } from './matchResults.js';
 import { formatMatchClock } from './matchClock.js';
 import { createSandboxPanel, SANDBOX_MARKUP } from './sandboxPanel.js';
 import { createTalentPanel, TALENT_MARKUP } from './talentPanel.js';
+import { bindPress } from './mobileInput.js';
 
 const DEBUG_INTERVAL_MS = 100;
 const SOUL_STAGES = NECROMASTERY.damageLevels.map((level) => ({ level, damage: soulDamagePerSoul({ level }) }));
@@ -598,7 +599,7 @@ export function createHUD(root, engine, onRematch = () => {}, {
   const tpButton = root.querySelector('.tp-slot');
   tpButton.addEventListener('click', () => { if (!inspectedUnit()) onTp(); });
   const glyphButton = root.querySelector('.glyph-button');
-  glyphButton.addEventListener('click', () => engine.triggerGlyph(engine.state.hero.team));
+  bindPress(glyphButton, () => engine.triggerGlyph(engine.state.hero.team), isMobile);
   const courierButton = root.querySelector('.courier-button');
   const courierHealth = root.querySelector('.courier-health');
   const courierHealthFill = courierHealth.querySelector('i');
@@ -624,7 +625,7 @@ export function createHUD(root, engine, onRematch = () => {}, {
   let lastCourierHp;
   let lastCourierMaxHp;
   root.querySelector('.courier-return').addEventListener('click', () => engine.commandCourierReturn(engine.state.hero.team));
-  courierButton.addEventListener('click', () => engine.commandCourierDeliver(engine.state.hero.team));
+  bindPress(courierButton, () => engine.commandCourierDeliver(engine.state.hero.team), isMobile);
   root.querySelector('.match-menu').addEventListener('click', onMenu);
   rematch.addEventListener('click', () => {
     if (engine.rematch) { engine.rematch(root.querySelector('.swap-rematch input').checked); return; }
@@ -654,10 +655,10 @@ export function createHUD(root, engine, onRematch = () => {}, {
     const icon = wrapper.querySelector('.ability-icon');
     const upgrade = wrapper.querySelector('.ability-upgrade');
     trackRangeHover(icon, { ability: slot });
-    upgrade.addEventListener('click', () => { if (!inspectedUnit()) engine.levelUpAbility(engine.state.hero.id, ABILITY_KEYS[slot]); });
-    if (slot !== 'P') icon.addEventListener('click', () => {
+    bindPress(upgrade, () => { if (!inspectedUnit()) engine.levelUpAbility(engine.state.hero.id, ABILITY_KEYS[slot]); }, isMobile);
+    if (slot !== 'P') bindPress(icon, () => {
       if (!inspectedUnit() && !(isMobile() && 'QWE'.includes(slot))) engine.castAbility(engine.state.hero.id, slot);
-    });
+    }, () => isMobile() && (slot === 'D' || slot === 'R'));
     return {
       slot, wrapper, icon, upgrade, timer: wrapper.querySelector('.cooldown'),
       rank: wrapper.querySelector('.ability-rank'),

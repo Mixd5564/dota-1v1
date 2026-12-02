@@ -49,6 +49,7 @@ export function fogFilter(state, side, knownTrees = new Map(), knownCamps = new 
       faceTarget,
       runeTargetId,
       treeOrder,
+      itemOrder,
       joystick,
       home,
       outsideSince,

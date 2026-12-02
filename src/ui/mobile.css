@@ -156,7 +156,8 @@
   gap: 3px;
   pointer-events: auto;
 }
-[data-interface="mobile"] .inventory .item-slot { height: var(--m-item); border-radius: 5px; }
+[data-interface="mobile"] .inventory .item-slot { height: var(--m-item); border-radius: 5px; overflow: visible; }
+[data-interface="mobile"] .inventory .item-slot > img { border-radius: inherit; }
 [data-interface="mobile"] .inventory-layout .tp-slot {
   position: fixed;
   left: calc(var(--m-left) + 123px + 6 * var(--m-item));
@@ -230,6 +231,18 @@
   font: 700 11px system-ui, sans-serif;
 }
 [data-interface="mobile"] .mobile-control-layer > button:active { background: #685239; }
+[data-interface="mobile"] :is(button.touch-pressed, .mobile-control-layer > button.touch-pressed) {
+  filter: brightness(1.34);
+  scale: .96;
+}
+[data-interface="mobile"] :is(.mobile-last-hit, .mobile-deny, .mobile-center, .ability-upgrade,
+  .inventory .item-slot, .tp-slot)::after {
+  content: '';
+  position: absolute;
+  inset: -4px 0;
+  border-radius: inherit;
+}
+[data-interface="mobile"] :is(.mobile-center, .ability-upgrade)::after { inset-inline: -4px; }
 [data-interface="mobile"] .mobile-control-layer > .mobile-attack {
   inset: auto var(--m-right) var(--m-bottom) auto;
   width: 73px;

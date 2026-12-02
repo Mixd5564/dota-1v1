@@ -1,5 +1,5 @@
 export const GLYPH = { buildingDuration: 7, creepDuration: 3, maxCharges: 2, initialCharges: 1, rechargeTime: 360 };
-export const GAME_VERSION = '4.1.0';
+export const GAME_VERSION = '4.2.0';
 export const FEAST = {
   name: 'Feast of Souls', mana: 75, souls: 5, cooldown: 16, duration: 8,
   attackSpeed: [40, 50, 60, 70], castSpeed: .20, bonusSouls: 1,
@@ -27,8 +27,6 @@ export const HASTE_MOVE_SPEED = 550;
 export const LANE_CREEP_MOVE_SPEED = 325;
 export const WARD_VISION = 680;
 export const UNIT_VISION = { hero: 620, tower: 560, creep: 360, courier: 220 };
-export const BLINK_RANGE = 660;
-export const BLINK_OVERSHOOT_RANGE = 530;
 export const BLINK_COOLDOWN = 15;
 export const BLINK_DAMAGE_LOCK = 3;
 export const ITEM_EFFECT_DURATION = 0.4;
@@ -57,6 +55,17 @@ export const HERO = {
   attackPoint: 0.35,
   projectileSpeed: 800,
 };
+
+export const ITEM_RANGE_SCALE = HERO.attackRange / 500;
+const scaledRange = (distance) => Number((distance * ITEM_RANGE_SCALE).toFixed(2));
+export const ITEM_CAST_RANGE = {
+  blink_dagger: scaledRange(1200), blood_grenade: scaledRange(900), cyclone: scaledRange(550),
+  observer_ward: scaledRange(500), ward_sentry: scaledRange(500),
+  quelling_blade: scaledRange(350), iron_branch: scaledRange(200), tango: scaledRange(165),
+};
+export const BLINK_RANGE = ITEM_CAST_RANGE.blink_dagger;
+export const BLINK_OVERSHOOT_RANGE = scaledRange(960);
+export const BLOOD_GRENADE_RADIUS = scaledRange(300);
 
 export const TOWER = {
   radius: 27,

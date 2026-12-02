@@ -7,8 +7,9 @@ import { isEntityVisible } from './vision.js';
 
 const APPROACH = 75;
 export const JOYSTICK_LEASE = .35;
+export const JOYSTICK_DEADZONE = .08;
 
-export function joystickIntent(hero, dx, dy, deadzone = .16) {
+export function joystickIntent(hero, dx, dy, deadzone = JOYSTICK_DEADZONE) {
   const magnitude = Math.hypot(dx, dy);
   if (!Number.isFinite(magnitude) || magnitude <= deadzone || magnitude === 0) return null;
   const x = dx / magnitude, y = dy / magnitude;

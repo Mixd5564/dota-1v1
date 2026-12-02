@@ -201,7 +201,7 @@ function fearHero(state, target, wave) {
     remaining: Math.min(wave.fearCap, previous + wave.fearDuration), duration: wave.fearCap,
     x: wave.originX, y: wave.originY, angle: wave.angle,
   };
-  target.casting = target.faceTarget = target.runeTargetId = target.wardOrder = target.treeOrder = null;
+  target.casting = target.faceTarget = target.runeTargetId = target.wardOrder = target.treeOrder = target.itemOrder = null;
   target.lastSeenAttackPoint = target.windupRemaining = null;
   target.holdPosition = target.directionalMove = false;
   setAttackTarget(target);

@@ -85,7 +85,7 @@ test('mobile commands operate on the authenticated side and joystick expires or 
   const look = joystickIntent(hero, 1, 0);
   assert.equal(look.angle, 0);
   assert.equal(look.x, start.x + 240);
-  assert.equal(joystickIntent(hero, .1, .1), null);
+  assert.equal(joystickIntent(hero, .05, .05), null);
   const diagonal = joystickIntent(hero, 3, 4);
   assert.equal(diagonal.strength, 1);
   assert.equal(diagonal.dx, .6);

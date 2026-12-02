@@ -1,4 +1,4 @@
-import { isItemEnabled } from './config.js';
+import { isItemEnabled, ITEM_CAST_RANGE } from './config.js';
 import { isWardPointWalkable } from './map.js';
 import { queueSound } from './soundEvents.js';
 
@@ -6,7 +6,7 @@ export const WARD_ITEM = 'observer_ward';
 export const SENTRY_ITEM = 'ward_sentry';
 export const SENTRY_TRUE_SIGHT = 1000;
 export const WARD_LIFETIME = 180;
-export const WARD_PLACEMENT_RANGE = 260;
+export const WARD_PLACEMENT_RANGE = ITEM_CAST_RANGE[WARD_ITEM];
 const REFILL = 90;
 const MAX_STOCK = 2;
 const EPSILON = 1e-8;
@@ -40,7 +40,7 @@ export function updateWards(state) {
   }
 }
 
-export const getWardPlacementRange = (id) => id === SENTRY_ITEM ? 500 : WARD_PLACEMENT_RANGE;
+export const getWardPlacementRange = (id) => id === SENTRY_ITEM ? ITEM_CAST_RANGE[SENTRY_ITEM] : WARD_PLACEMENT_RANGE;
 
 export function getWardItem(hero, slot) {
   const item = hero?.inventory[slot];

@@ -170,14 +170,12 @@ let nextMobileFrame;
 const MOBILE_FRAME_INTERVAL = 1000 / 60;
 
 function frame(now) {
-  if (isMobile() && currentGraphics.preset === 'low') {
-    if (nextMobileFrame !== undefined && now + .5 < nextMobileFrame) {
-      requestAnimationFrame(frame);
-      return;
-    }
-    if (nextMobileFrame === undefined || now - nextMobileFrame >= MOBILE_FRAME_INTERVAL) nextMobileFrame = now;
-    nextMobileFrame += MOBILE_FRAME_INTERVAL;
-  } else nextMobileFrame = undefined;
+  if (startMenu.open || document.hidden) {
+    previousTime = nextMobileFrame = undefined;
+    requestAnimationFrame(frame);
+    return;
+  }
+  const lowMobile = isMobile() && currentGraphics.preset === 'low';
   const elapsed = previousTime === undefined ? 0 : (now - previousTime) / 1000;
   previousTime = now;
   const dt = Math.min(elapsed, 0.05);
@@ -196,6 +194,7 @@ function frame(now) {
   sound.playEvents(engine.consumeSoundEvents());
   const options = settings.getSettings();
   if (portrait) {
+    nextMobileFrame = undefined;
     requestAnimationFrame(frame);
     return;
   }
@@ -227,7 +226,15 @@ function frame(now) {
     lastPanelDraw = now;
   }
   hud.drawDebug(options.showDebugPanel, now, fps, mouse, engine.state.hero);
-  requestAnimationFrame(frame);
+  if (lowMobile) {
+    // A fixed deadline avoids alternating two and three refreshes on a 144 Hz display.
+    const finishedAt = performance.now();
+    nextMobileFrame = Math.max((nextMobileFrame ?? now) + MOBILE_FRAME_INTERVAL, finishedAt + 1);
+    setTimeout(() => frame(performance.now()), nextMobileFrame - finishedAt);
+  } else {
+    nextMobileFrame = undefined;
+    requestAnimationFrame(frame);
+  }
 }
 
 startMenu.setLoading(true);
@@ -237,7 +244,7 @@ requestAnimationFrame(() => {
   }).finally(() => {
     requestAnimationFrame((now) => {
       frame(now);
-      // Let the menu's real scene paint once with the warmed programs before enabling play.
+      // Enable play once the warmed programs and the menu have painted.
       requestAnimationFrame(() => startMenu.setLoading(false));
     });
   });

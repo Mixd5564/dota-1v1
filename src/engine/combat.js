@@ -81,8 +81,9 @@ function updateHero(state, hero, dt, random) {
     hero.targetY = hero.y;
     return;
   }
-  if (hero.treeOrder) {
-    const { x, y } = hero.treeOrder.approach;
+  const approach = (hero.treeOrder ?? hero.wardOrder ?? hero.itemOrder)?.approach;
+  if (approach) {
+    const { x, y } = approach;
     followPath(hero, x, y, dt, 0, 0, state.trees);
     return;
   }
@@ -216,6 +217,7 @@ function kill(state, unit, killer) {
     unit.runeTargetId = null;
     unit.wardOrder = null;
     unit.treeOrder = null;
+    unit.itemOrder = null;
     unit.lastSeenAttackPoint = null;
     unit.revealUntil = null;
     unit.souls -= Math.floor(unit.souls * NECROMASTERY.deathLossFraction);

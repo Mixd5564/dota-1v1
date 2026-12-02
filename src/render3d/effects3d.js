@@ -7,11 +7,11 @@ import { map } from '../engine/map.js';
 import { WORLD } from '../engine/config.js';
 import { elevationToWorldY, STAIR_STEPS, terrainHeight } from './coords.js';
 import { isPointVisible, isEntityVisible } from '../engine/vision.js';
-import { WARD_VISION, BLINK_RANGE } from '../engine/config.js';
+import { WARD_VISION } from '../engine/config.js';
 import { getBlinkDestination, isWardPointWalkable } from '../engine/map.js';
 import { getTpTargets } from '../engine/tp.js';
 import { ITEMS } from '../engine/items.js';
-import { getWardPlacementRange, SENTRY_ITEM, SENTRY_TRUE_SIGHT } from '../engine/wards.js';
+import { SENTRY_ITEM, SENTRY_TRUE_SIGHT } from '../engine/wards.js';
 import { isStructure, isStructureInvulnerable } from '../engine/structures.js';
 const ring = new T.TorusGeometry(1, 0.026, 5, 64).rotateX(Math.PI / 2);
 const shieldGeometry = new T.IcosahedronGeometry(1, 1);
@@ -50,8 +50,13 @@ export function effects(scene) {
       }`,
   });
   const pool = [], sparks = particles(scene);
+  const soulOrbit = new T.InstancedMesh(orb, new T.MeshBasicMaterial({ color: 0xff9447 }), 64);
+  const soulPose = new T.Object3D();
+  soulOrbit.count = 0;
+  soulOrbit.frustumCulled = false;
+  soulOrbit.instanceMatrix.setUsage(T.DynamicDrawUsage);
   const flash = new T.PointLight(0xff352f, 0, 220);
-  scene.add(flash);
+  scene.add(flash, soulOrbit);
   const disc = new T.CircleGeometry(1, 48).rotateX(-Math.PI / 2);
   const arc = new T.TorusGeometry(1, .07, 4, 20, Math.PI * 0.8).rotateX(Math.PI / 2);
   const beamDirection = new T.Vector3(), up = new T.Vector3(0, 1, 0), textPoint = {};
@@ -65,6 +70,7 @@ export function effects(scene) {
   let collapseStart;
   function draw(state, mouse, hover, pulse, ward, blink, tp, inspected, itemAim, hoveredSentry) {
     let count = 0, scars = 0;
+    soulOrbit.count = 0;
     sparks.begin();
     flash.intensity = 0;
     function mark(p, r, color, geometry = ring, h = 2) {
@@ -285,15 +291,13 @@ export function effects(scene) {
         sparks.spray(u, elapsed * .77 % 1, 0xd8273f, 20, 33, 79);
       }
       if (u.type === 'hero' && !u.modifiers?.feast)
-        for (let i = 0; i < u.souls; i++) {
+        for (let i = 0; i < u.souls && soulOrbit.count < soulOrbit.instanceMatrix.count; i++) {
           const angle = state.matchTime * 1.8 + (i * 2 * Math.PI) / u.souls;
-          mark(
-            { x: u.x + Math.cos(angle) * 24, y: u.y + Math.sin(angle) * 24 },
-            1.7 + Math.min(1.8, u.souls / 15),
-            0xff9447,
-            orb,
-            24 + 5 * Math.sin(angle * 2),
-          );
+          const x = u.x + Math.cos(angle) * 24, y = u.y + Math.sin(angle) * 24;
+          soulPose.position.set(x, terrainHeight(x, y) + 24 + 5 * Math.sin(angle * 2), y);
+          soulPose.scale.setScalar(1.7 + Math.min(1.8, u.souls / 15));
+          soulPose.updateMatrix();
+          soulOrbit.setMatrixAt(soulOrbit.count++, soulPose.matrix);
         }
       if (u.casting?.slot === 'R') {
         const t = 1 - u.casting.remaining / u.casting.castPoint;
@@ -349,21 +353,16 @@ export function effects(scene) {
       }
     }
     for (let i = scars; i < scorchPool.length; i++) scorchPool[i].visible = false;
+    if (soulOrbit.count) soulOrbit.instanceMatrix.needsUpdate = true;
     sparks.flush();
     if (mouse && ward) {
       const sentry = itemAim?.item?.id === SENTRY_ITEM;
       mark(mouse, sentry ? SENTRY_TRUE_SIGHT : WARD_VISION, isWardPointWalkable(mouse.x, mouse.y)
         ? (sentry ? 0x73c7ff : 0x87eebe) : 0xeb777a);
-      if (sentry) mark(state.hero, getWardPlacementRange(SENTRY_ITEM), 0x73c7ff);
     }
     if (hoveredSentry) mark(hoveredSentry, SENTRY_TRUE_SIGHT, 0x73c7ff);
-    if (itemAim?.mode === 'grenadePlacement') {
-      mark(state.hero, ITEMS.blood_grenade.range, 0xff7c89);
-      if (mouse) mark(mouse, ITEMS.blood_grenade.radius, 0xff576a);
-    }
-    if (itemAim?.mode === 'cycloneTarget') mark(state.hero, ITEMS.cyclone.range, 0xacebff);
+    if (mouse && itemAim?.mode === 'grenadePlacement') mark(mouse, ITEMS.blood_grenade.radius, 0xff576a);
     if (blink) {
-      mark(state.hero, BLINK_RANGE, 0x92caff);
       const destination = mouse && getBlinkDestination(state.hero, mouse.x, mouse.y);
       if (destination) mark(destination, 9, 0x92caff);
     }
@@ -373,6 +372,7 @@ export function effects(scene) {
   draw.setDensity = sparks.setDensity;
   draw.clear = () => {
     collapseStart = undefined;
+    soulOrbit.count = 0;
     for (const mesh of pool) mesh.visible = false;
     for (const scar of scorchPool) scar.visible = false;
     flash.intensity = 0;

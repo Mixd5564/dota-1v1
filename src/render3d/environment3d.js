@@ -105,6 +105,27 @@ function tree(kind, detailed = false) {
   ]);
 }
 
+function lowTree(kind) {
+  if (kind === 'pine' || kind === 'charredPine') {
+    const green = kind === 'pine';
+    return solid([
+      painted(new T.CylinderGeometry(.10, .16, .6, 4).translate(0, .3, 0), green ? 0x705238 : 0x46363a),
+      cone(.91, .61, .44, green ? 0x3c7250 : 0x3c3540),
+      cone(.54, .62, .75, green ? 0x678e52 : 0x5b4b5c),
+    ]);
+  }
+  if (kind === 'grove') return solid([
+    painted(new T.CylinderGeometry(.11, .16, .68, 4).translate(0, .34, 0), 0x735640),
+    painted(new T.IcosahedronGeometry(1).scale(.98, .36, .86).translate(0, .65, 0), 0x4c7f51),
+    painted(new T.IcosahedronGeometry(1).scale(.58, .26, .49).translate(.13, .86, -.08), 0x809952),
+  ]);
+  return solid([
+    timber([0, 0, 0], [.12, 1, 0], .17, 0x53434e),
+    timber([0, .32, 0], [-.72, .79, -.35], .12, 0x5f4b51),
+    timber([.08, .42, 0], [.75, .87, .35], .105, 0x785760),
+  ]);
+}
+
 function lantern(dark) {
   const stone = dark ? 0x43353d : 0xb9a481;
   const cap = dark ? 0x815041 : 0xd4be89;
@@ -260,6 +281,7 @@ export function createEnvironment(scene, visibility) {
   const drifting = material(visibility, clock, true, null, true);
   const bark = visibility.image?.ownerDocument ? makeSurfaceTextures(visibility.image.ownerDocument, 'bark').map : null;
   const forestSurface = material(visibility, clock, false, bark);
+  const lowForestSurface = material(visibility, clock);
 
   function batch(group, entries, geometry, surface, shadows, dynamic = false) {
     const mesh = new T.InstancedMesh(geometry, surface, entries.length);
@@ -349,7 +371,7 @@ export function createEnvironment(scene, visibility) {
   highlight.visible = false;
   scene.add(highlight);
   const highlightTint = new T.Color(1.13, 1.55, 1.12);
-  let registry, highlighted, revision, fullDetail = false;
+  let registry, highlighted, revision, detail = 1;
 
   function writeTree(mesh, index, entry, shown) {
     pose.position.set(entry.x, terrainHeight(entry.x, entry.y), entry.y);
@@ -377,12 +399,14 @@ export function createEnvironment(scene, visibility) {
     }
     for (const entries of variants.values()) {
       const { kind } = entries[0];
-      if (!treeGeometries.has(kind)) treeGeometries.set(kind, [tree(kind), tree(kind, true)]);
+      if (!treeGeometries.has(kind)) treeGeometries.set(kind, [lowTree(kind), tree(kind), tree(kind, true)]);
       const geometries = treeGeometries.get(kind);
-      const crown = batch(primary, entries, geometries[Number(fullDetail)], forestSurface, true, true);
+      const crown = batch(primary, entries, geometries[detail], detail ? forestSurface : lowForestSurface, true, true);
       treeBatches.push({ crown, geometries });
       const stumps = batch(primary, entries, stump, forestSurface, true, true);
       stumps.name = kind + ' stumps';
+      stumps.visible = false;
+      stumps.userData.cutCount = 0;
       entries.forEach((entry, index) => {
         crown.setColorAt(index, entry.tint);
         writeTree(stumps, index, entry, false);
@@ -409,6 +433,8 @@ export function createEnvironment(scene, visibility) {
       record.alive = entry.source.alive;
       writeTree(crown, index, entry, record.alive);
       writeTree(stumps, index, entry, !record.alive);
+      stumps.userData.cutCount += record.alive ? -1 : 1;
+      stumps.visible = stumps.userData.cutCount > 0;
     }
     if (target?.id !== highlighted) {
       for (const [id, tint] of [[highlighted, null], [target?.id, highlightTint]]) {
@@ -432,10 +458,12 @@ export function createEnvironment(scene, visibility) {
     setDetail(full, high = full) {
       secondary.visible = landmarks.visible = full;
       accents.visible = high;
-      if (fullDetail === high) return;
-      fullDetail = high;
+      const next = high ? 2 : full ? 1 : 0;
+      if (detail === next) return;
+      detail = next;
       for (const { crown, geometries } of treeBatches) {
-        crown.geometry = geometries[Number(high)];
+        crown.geometry = geometries[detail];
+        crown.material = detail ? forestSurface : lowForestSurface;
         crown.computeBoundingSphere();
       }
     },

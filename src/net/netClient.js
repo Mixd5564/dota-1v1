@@ -114,20 +114,12 @@ function replica(send) {
     'clearQuickbuy',
   ])
     api[name] = () => cmd(name, []);
-  for (const name of [
-    'issueWardCommand',
-    'issueGrenadeCommand',
-    'issueCycloneCommand',
-    'issueBlinkCommand',
-    'issuePlantCommand',
-    'issueTangoCommand',
-    'issueQuellingCommand',
-    'issueQuickPlantCommand',
-    'issueAttackMoveCommand',
-    'issueTpCommand',
-    'pinQuickbuy',
-  ])
-    api[name] = (...args) => cmd(name, args);
+  // The server supplies the authenticated hero. Local aimed commands may pass it as their final argument.
+  for (const [name, arity] of Object.entries({
+    issueWardCommand: 3, issueGrenadeCommand: 3, issueCycloneCommand: 2, issueBlinkCommand: 3,
+    issuePlantCommand: 3, issueTangoCommand: 2, issueQuellingCommand: 2, issueQuickPlantCommand: 1,
+    issueAttackMoveCommand: 2, issueTpCommand: 2, pinQuickbuy: 1,
+  })) api[name] = (...args) => cmd(name, args.slice(0, arity));
   api.buyQuickbuy = (item = null) => cmd('buyQuickbuy', [item]);
   api.issueRuneCommand = (id) => cmd('issueRuneCommand', [id]);
   api.issueAttackCommand = (id, ally = false) => cmd('issueAttackCommand', [id, ally]);

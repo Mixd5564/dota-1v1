@@ -6,14 +6,7 @@ export function createFogLayer(surface) {
   const context = mask?.getContext('2d');
   if (!context) return { update: () => false, draw() {} };
 
-  const grid = createVisionGrid();
-  mask.width = mask.height = grid.size;
-  const pixels = context.createImageData(grid.size, grid.size);
-  for (let i = 0; i < pixels.data.length; i += 4) {
-    pixels.data[i] = 6;
-    pixels.data[i + 1] = 10;
-    pixels.data[i + 2] = 18;
-  }
+  let grid, pixels, resized;
   let previousHero;
   let previousPhase;
   let previousTreeRevision;
@@ -21,14 +14,27 @@ export function createFogLayer(surface) {
   let rate = 30;
   let lastUpdate = -Infinity;
   let settling = false;
+  function resize(size) {
+    if (grid?.size === size) return;
+    grid = createVisionGrid(size);
+    mask.width = mask.height = size;
+    pixels = context.createImageData(size, size);
+    for (let i = 0; i < pixels.data.length; i += 4) {
+      pixels.data[i] = 6;
+      pixels.data[i + 1] = 10;
+      pixels.data[i + 2] = 18;
+    }
+    resized = true;
+  }
+  resize(192);
   return {
     mask,
-    setRate(hz) { rate = hz; },
+    setRate(hz, size = 192) { rate = hz; resize(size); },
     update(state) {
       const phase = state.dayNight?.phase;
       const wardChange = wardIds.length !== state.wards.length
         || state.wards.some((ward, index) => ward.id !== wardIds[index]);
-      const changed = previousHero !== state.hero || previousPhase !== phase
+      const changed = resized || previousHero !== state.hero || previousPhase !== phase
         || previousTreeRevision !== state.treeRevision || wardChange;
       if (changed || state.matchTime - lastUpdate >= 1 / rate - 1e-8) {
         const gridChanged = updateVisionGrid(state, state.hero.team, grid);
@@ -43,7 +49,8 @@ export function createFogLayer(surface) {
         lastUpdate = state.matchTime;
         if (!changed && !gridChanged && !settling) return false;
         settling = false;
-        let dirty = false;
+        let dirty = resized;
+        resized = false;
         for (let i = 0, index = 3; i < grid.visible.length; i++, index += 4) {
           const target = grid.visible[i] ? 0 : 180;
           const alpha = pixels.data[index];

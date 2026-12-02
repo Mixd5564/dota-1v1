@@ -1,5 +1,7 @@
 import { GAME_VERSION, WIN_CONDITIONS } from '../engine/config.js';
 import { createChangelog } from './changelog.js';
+import { createMenuBackdrop } from './menuBackdrop.js';
+import { createRules } from './rules.js';
 import './mainMenu.css';
 
 const button = (id, label, primary = false) =>
@@ -10,11 +12,12 @@ const winSelect = (name) => `<label class="win-choice">Условие побед
 export function createMainMenu(root, { onStart, onSettings, net }) {
   const invite = new URLSearchParams(location.search).get('room')?.toUpperCase() ?? '';
   const changelog = createChangelog(root);
+  const rules = createRules(root);
   root.insertAdjacentHTML(
     'beforeend',
-    `<div class="start-menu" hidden><form role="dialog" aria-modal="true" aria-labelledby="menu-title">
+    `<div class="start-menu" hidden><canvas class="menu-landscape" aria-hidden="true"></canvas><form role="dialog" aria-modal="true" aria-labelledby="menu-title">
     <header><h1 id="menu-title">1v1 Mid</h1><small>v${GAME_VERSION}</small></header>
-    <section data-page="home">${button('modes', 'Играть 1v1', true)}${button('updates', 'Обновления')}${button('settings', 'Настройки')}</section>
+    <section data-page="home">${button('modes', 'Играть 1v1', true)}${button('rules', 'Правила')}${button('updates', 'Обновления')}${button('settings', 'Настройки')}</section>
     <section data-page="modes">${button('bot', 'Против бота')}${button('network', 'Против игрока', true)}${button('sandbox', 'Песочница')}</section>
     <section data-page="bot"><fieldset><legend>Сложность бота</legend><div class="start-options">${[
       ['easy', 'Лёгкий'],
@@ -39,6 +42,7 @@ export function createMainMenu(root, { onStart, onSettings, net }) {
     form = overlay.querySelector('form'),
     inputs = form.elements;
   const action = (id) => form.querySelector('[data-action="' + id + '"]');
+  const backdrop = createMenuBackdrop(overlay.querySelector('.menu-landscape'));
   const statusEl = form.querySelector('[role=status]');
   let page, room;
   function status(message) {
@@ -72,6 +76,7 @@ export function createMainMenu(root, { onStart, onSettings, net }) {
     bot: () => show('bot'),
     network,
     updates: changelog.show,
+    rules: rules.show,
     settings: onSettings,
     sandbox: () => onStart({ mode: 'sandbox' }),
     duel: () =>
@@ -140,7 +145,11 @@ export function createMainMenu(root, { onStart, onSettings, net }) {
     },
     setOpen(open) {
       overlay.hidden = !open;
-      if (!open && changelog.open) changelog.close();
+      backdrop.setVisible(open);
+      if (!open) {
+        if (changelog.open) changelog.close();
+        rules.close();
+      }
     },
     setSettingsOpen(active) {
       overlay.inert = active;

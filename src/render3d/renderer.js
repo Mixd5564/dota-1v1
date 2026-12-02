@@ -10,7 +10,7 @@ import { makeTerrain } from './terrain3d.js';
 import { model, heights, tintModel, animateTower, disposeModel, TOWER_CRYSTAL_Y } from './models3d.js';
 import { animateNeutral, createNeutralModel, neutralHeights } from './neutralModels.js';
 import { animateActor } from './animations3d.js';
-import { HERO_MODEL_SCALE } from './actorModels.js';
+import { HERO_MODEL_SCALE, setActorLow } from './actorModels.js';
 import { loadModel } from './modelLoader.js';
 import { effects } from './effects3d.js';
 import { createRangeIndicators } from './rangeIndicators.js';
@@ -136,7 +136,7 @@ export function createRenderer(canvas, fog, camera) {
     const point = state.hero;
     const examples = Object.entries(heights).filter(([key]) => key !== 'hero' && key !== 'courier');
     const assets = await Promise.all(examples.map(([key, height]) =>
-      key === 'building' || key === 'fountain' ? null : loadModel(key, height)));
+      key === 'building' || key === 'fountain' || key.startsWith('creep_') ? null : loadModel(key, height)));
     const preview = new T.Group();
     examples.forEach(([key], index) => {
       const mesh = model({ team: 'radiant', type: key }, key, false);
@@ -144,6 +144,11 @@ export function createRenderer(canvas, fog, camera) {
       if (asset) mesh.add(asset);
       mesh.position.set(point.x + index * 14 - 42, terrainHeight(point.x, point.y), point.y - 30);
       preview.add(mesh);
+      if (key.startsWith('creep_')) {
+        const dire = model({ team: 'dire' }, key, false);
+        dire.position.copy(mesh.position).addScalar(3);
+        preview.add(dire);
+      }
     });
     for (const variant of Object.keys(neutralHeights)) {
       const mesh = createNeutralModel(variant);
@@ -204,6 +209,11 @@ export function createRenderer(canvas, fog, camera) {
     },
     setGraphics(next) {
       if (graphics === next) return;
+      const low = next.preset === 'low';
+      if (low !== (graphics?.preset === 'low')) {
+        for (const mesh of actorModels.values()) setActorLow(mesh, low);
+        for (const actor of actors.values()) setActorLow(actor.mesh, low);
+      }
       if (graphics?.shadows !== next.shadows) {
         sun.shadow.map?.dispose();
         sun.shadow.map = null;
@@ -214,7 +224,7 @@ export function createRenderer(canvas, fog, camera) {
       if (graphics?.renderScale !== next.renderScale) applyPixelRatio(next.renderScale);
       graphics = next;
       terrain.setDetail(next.environmentDetail !== 'full' ? 0 : next.preset === 'medium' ? 1 : 2);
-      fog.setRate?.(next.preset === 'low' ? 18 : next.preset === 'medium' ? 24 : 30);
+      fog.setRate?.(next.preset === 'low' ? 18 : next.preset === 'medium' ? 24 : 30, next.preset === 'low' ? 128 : 192);
       blobs.visible = !next.shadows;
       cues.setDensity(next.particleDensity);
       environment.setDetail(next.environmentDetail === 'full', next.environmentDetail === 'full' && next.preset !== 'medium');
@@ -233,7 +243,7 @@ export function createRenderer(canvas, fog, camera) {
       updateLighting(night);
       const { x, y } = camera.focus;
       if (sun.castShadow && (gl.shadowMap.needsUpdate || renderedHero !== state.hero
-        || state.matchTime - shadowTime >= 1 / (graphics?.preset === 'medium' ? 30 : 72)
+        || state.matchTime - shadowTime >= 1 / (graphics?.preset === 'medium' ? 30 : 48)
         || Math.abs(x - shadowX) + Math.abs(y - shadowY) >= 24)) {
         centerShadows();
         gl.shadowMap.needsUpdate = true;
@@ -287,6 +297,7 @@ export function createRenderer(canvas, fog, camera) {
             : heights[u.type] ? u.type : 'rune';
           const mesh = u.type === 'neutral' ? createNeutralModel(key)
             : actorModels.get(u.team + key) ?? model(u, key, !u.sentry, state.hero.team);
+          setActorLow(mesh, graphics?.preset === 'low');
           mesh.scale.setScalar(1);
           mesh.rotation.set(0, 0, 0);
           a = {
@@ -350,7 +361,9 @@ export function createRenderer(canvas, fog, camera) {
       ranges(state, options, rangeState);
       gl.render(scene, camera.view);
       const time = performance.now();
-      if (time - overlayTime >= 1000 / 72 || overlayX !== x || overlayY !== y || overlayDistance !== camera.distance) {
+      const overlayRate = graphics?.preset === 'low' ? 36 : 72;
+      if (time - overlayTime >= 1000 / overlayRate
+        || Math.abs(overlayX - x) + Math.abs(overlayY - y) > 10 || overlayDistance !== camera.distance) {
         hud.draw(state, camera, actors);
         overlayTime = time;
         overlayX = x;

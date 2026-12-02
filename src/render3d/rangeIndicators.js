@@ -48,9 +48,10 @@ export function createRangeIndicators(scene) {
       if (group.visible) edge.material.color.setHex(campBlocker(state, camp,
         (unit) => isEntityVisible(state, state.hero.team, unit)) ? 0xff5448 : 0xd4ee61);
     }
+    const aim = itemAim ?? treeAim;
     const ranges = active ? [
       ...mapRanges(state, alt, options.showEnemyTowerRange),
-      ...hoverRanges(state.hero, treeAim ? { itemIndex: treeAim.slot } : hover),
+      ...hoverRanges(state.hero, aim ? { itemIndex: aim.slot } : hover),
     ] : [];
     ranges.forEach(({ x, y, radius, color, guideFrom, dashed }, index) => {
       let line = pool[index];

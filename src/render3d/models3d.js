@@ -14,7 +14,7 @@ const shapes = {
 const materials = new Map();
 export const hoverColors = { ally: 0xc3ef65, enemy: 0xff6842 };
 const tintColors = { hit: 0xffc0a8, ...hoverColors };
-const fixedGlow = new Set(['Soul core', 'Soul seams', 'Faction ring', 'Animated talons']);
+const fixedGlow = new Set(['Soul core', 'Soul seams', 'Ember mask', 'Ember mantle', 'Faction ring', 'Animated talons']);
 const tintMaterials = new WeakMap();
 function tintMaterial(original, tint) {
   let variants = tintMaterials.get(original);
@@ -86,10 +86,8 @@ export function animateTower(root, time, night = 0) {
 }
 
 export function model(unit, key, useAsset = true, localSide = 'radiant') {
-  if (key === 'hero' || key === 'courier') return createActorModel(key, unit.team);
-  const root = new T.Group(),
-    body = new T.Group(),
-    accent = unit.team !== localSide ? 0xe56373 : 0x8cde96;
+  if (key === 'hero' || key === 'courier' || key.startsWith('creep_')) return createActorModel(key, unit.team);
+  const root = new T.Group(), body = new T.Group();
   root.add(body);
   const add = (shape, color, ...dims) => part(body, shape, color, ...dims);
   if (key === 'tower') {
@@ -168,13 +166,6 @@ export function model(unit, key, useAsset = true, localSide = 'radiant') {
     }));
     crystal.material = materials.get(glowKey);
     root.userData.towerCrystal = crystal;
-  } else if (key.startsWith('creep')) {
-    add('pillar', accent, 0, 10, 0, 9, 9);
-    add('orb', 0xb7a591, 2, 21, 0, 7, 7);
-    if (key === 'creep_ranged') {
-      add('pillar', 0x635347, 7, 14, 8, 2, 14);
-      add('gem', accent, 7, 31, 8, 5, 5);
-    } else add('gem', 0xc5ced0, 10, 12, 6, 12, 3);
   } else if (key === 'ward') {
     add('pillar', unit.sentry ? 0x537899 : 0xa78355, 0, 13, 0, 5, 13);
     add(unit.sentry ? 'gem' : 'orb', unit.sentry ? 0x53cafa : 0xf2d05a, 0, 29, 0, 10, 7);

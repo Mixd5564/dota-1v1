@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { BLINK_OVERSHOOT_RANGE } from '../src/engine/config.js';
 import { createEngine } from '../src/engine/engine.js';
 import { getItemPrice } from '../src/engine/items.js';
 import { getElevation, isWardPointWalkable, laneToWorld, worldToLane } from '../src/engine/map.js';
@@ -216,7 +217,7 @@ test('Blink crosses cliffs, snaps blocked landings, clears orders and applies th
   engine.castAbility(hero.id, 'Q');
   const across = laneToWorld(200, 1000);
   assert.equal(engine.issueBlinkCommand(0, across.x, across.y), true);
-  near(Math.hypot(hero.x - end.x, hero.y - end.y), 530);
+  near(Math.hypot(hero.x - end.x, hero.y - end.y), BLINK_OVERSHOOT_RANGE);
   assert.equal(hero.casting, null);
 
   item.cooldown = 0;

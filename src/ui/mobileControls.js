@@ -1,13 +1,14 @@
 import { getSellPrice, isInBaseShop, isItemReserved, ITEMS } from '../engine/items.js';
 import { canCastTp } from '../engine/tp.js';
+import { JOYSTICK_DEADZONE } from '../engine/touchControls.js';
 import { findTreeAt, TANGO_RANGE } from '../engine/trees.js';
+import { nearbyTrees } from '../engine/treeSpatial.js';
 import { isEntityVisible, isPointVisible } from '../engine/vision.js';
 import { toggleFullscreen } from './fullscreen.js';
+import { bindPress, DOUBLE_TAP_INTERVAL, movedBeyondTap, outsideViewport, touchFeedback } from './mobileInput.js';
 
-const STICK_RADIUS = 42;
-const ORDER_INTERVAL = 65;
-const TAP_DISTANCE = 9;
-const DOUBLE_TAP = 320;
+const STICK_RADIUS = 38;
+const ORDER_INTERVAL = 36;
 const ITEM_MODES = {
   blink_dagger: 'blinkPlacement', blood_grenade: 'grenadePlacement', cyclone: 'cycloneTarget',
   observer_ward: 'wardPlacement', ward_sentry: 'wardPlacement',
@@ -18,32 +19,6 @@ const PLACE_COMMAND = {
   wardPlacement: 'issueWardCommand', treePlacement: 'issuePlantCommand',
 };
 const STORAGE = { inventory: 'Инвентарь', backpack: 'Рюкзак', stash: 'Стеш' };
-
-function bindTouchButton(button, action) {
-  let pressed, touchedAt = -Infinity;
-  button.addEventListener('pointerdown', (event) => {
-    if (event.pointerType !== 'touch' || pressed) return;
-    pressed = { id: event.pointerId, x: event.clientX, y: event.clientY };
-    button.setPointerCapture(event.pointerId);
-  });
-  button.addEventListener('pointercancel', (event) => {
-    if (pressed?.id === event.pointerId) pressed = null;
-  });
-  button.addEventListener('lostpointercapture', (event) => {
-    if (pressed?.id === event.pointerId) pressed = null;
-  });
-  button.addEventListener('pointerup', (event) => {
-    if (pressed?.id !== event.pointerId) return;
-    const distance = Math.hypot(event.clientX - pressed.x, event.clientY - pressed.y);
-    pressed = null;
-    if (distance > TAP_DISTANCE) return;
-    touchedAt = performance.now();
-    action();
-  });
-  button.addEventListener('click', (event) => {
-    if (event.detail === 0 || performance.now() - touchedAt > DOUBLE_TAP) action();
-  });
-}
 
 export function createMobileControls(root, surface, engine, camera, hud) {
   const doc = root.ownerDocument;
@@ -103,17 +78,18 @@ export function createMobileControls(root, surface, engine, camera, hud) {
     const hero = engine.state.hero;
     camera.centerOn(hero.x, hero.y);
   }
-  bindTouchButton(layer.querySelector('.mobile-center'), center);
-  bindTouchButton(layer.querySelector('.mobile-pause'), () => hud.toggleQuickPause());
+  bindPress(layer.querySelector('.mobile-center'), center);
+  bindPress(layer.querySelector('.mobile-pause'), () => hud.toggleQuickPause());
   for (const button of layer.querySelectorAll('[data-combat]')) {
-    bindTouchButton(button, () => {
+    bindPress(button, () => {
       if (combatReady()) {
+        endAim(true);
         stopMovement();
         engine.issueMobileAttack(engine.state.hero.id, button.dataset.combat);
       }
     });
   }
-  bindTouchButton(layer.querySelector('.mobile-pack'), () => {
+  bindPress(layer.querySelector('.mobile-pack'), () => {
     if (!playable()) return;
     root.classList.toggle('mobile-items-open');
     stopMovement();
@@ -191,12 +167,17 @@ export function createMobileControls(root, surface, engine, camera, hud) {
 
   function stopMovement() {
     if (!movement) return;
-    if (movement.sent && observedHero === engine.state.hero) engine.issueJoystick(observedHero.id, 0, 0);
+    const { id, sent, hero } = movement;
     movement = null;
+    if (sent && hero === engine.state.hero) engine.issueJoystick(hero.id, 0, 0);
+    if (surface.hasPointerCapture(id)) surface.releasePointerCapture(id);
     stick.hidden = true;
   }
-  function endAim() {
+  function endAim(cancelled = false) {
+    const previous = aim;
     aim = null;
+    if (cancelled) lastTap = null;
+    if (previous?.button.hasPointerCapture(previous.id)) previous.button.releasePointerCapture(previous.id);
     cancel.hidden = true;
   }
   function reset() {
@@ -208,15 +189,13 @@ export function createMobileControls(root, surface, engine, camera, hud) {
     closeItemMenu();
     root.classList.remove('mobile-items-open');
   }
-  function stickOrder(now, force = false) {
-    if (!movement || (!force && now < nextOrder)) return;
-    const { dx, dy } = movement;
-    if (dx || dy || movement.sent) {
-      if (!sampleHeroBusy()) {
-        engine.issueJoystick(engine.state.hero.id, dx, dy);
-        movement.sent = Boolean(dx || dy);
-      }
-    }
+  function stickOrder(now) {
+    if (!movement || sampleHeroBusy()) return;
+    const { dx, dy, sent } = movement;
+    const active = Math.hypot(dx, dy) > JOYSTICK_DEADZONE;
+    if (active === sent && (!active || now < nextOrder)) return;
+    engine.issueJoystick(engine.state.hero.id, active ? dx : 0, active ? dy : 0);
+    movement.sent = active;
     nextOrder = now + ORDER_INTERVAL;
   }
   function sampleHeroBusy() {
@@ -228,7 +207,7 @@ export function createMobileControls(root, surface, engine, camera, hud) {
     const { clientX: x, clientY: y, pointerId: id } = event;
     if (x < camera.width * .38 && y > camera.height * .56 && combatReady()) {
       if (movement) return;
-      movement = { id, x, y, dx: 0, dy: 0, sent: false };
+      movement = { id, x, y, dx: 0, dy: 0, sent: false, hero: engine.state.hero };
       nextOrder = -Infinity;
       stick.style.left = `${x}px`;
       stick.style.top = `${y}px`;
@@ -243,6 +222,7 @@ export function createMobileControls(root, surface, engine, camera, hud) {
   });
   surface.addEventListener('pointermove', ({ clientX: x, clientY: y, pointerId }) => {
     if (movement?.id === pointerId) {
+      if (outsideViewport(x, y, camera.width, camera.height)) return stopMovement();
       const rx = x - movement.x, ry = y - movement.y;
       const scale = Math.max(STICK_RADIUS, Math.hypot(rx, ry));
       movement.dx = rx / scale;
@@ -250,7 +230,12 @@ export function createMobileControls(root, surface, engine, camera, hud) {
       knob.style.transform = `translate(${movement.dx * STICK_RADIUS}px,${movement.dy * STICK_RADIUS}px)`;
       stickOrder(performance.now());
     } else if (pan?.id === pointerId) {
-      pan.dragged ||= Math.hypot(x - pan.startX, y - pan.startY) >= TAP_DISTANCE;
+      if (outsideViewport(x, y, camera.width, camera.height)) {
+        pan = null;
+        if (surface.hasPointerCapture(pointerId)) surface.releasePointerCapture(pointerId);
+        return;
+      }
+      pan.dragged ||= movedBeyondTap(pan, x, y);
       if (pan.dragged) {
         camera.panBy(pan.x - x, pan.y - y);
         followAt = performance.now() + 3500;
@@ -275,7 +260,7 @@ export function createMobileControls(root, surface, engine, camera, hud) {
   root.addEventListener('pointerdown', (event) => {
     if (!combatReady() || aim || event.button !== 0) return;
     const button = event.target.closest('.ability-icon,[data-item-slot],.tp-slot');
-    if (!button) return;
+    if (!button || button.disabled || hud.inspectedUnit) return;
     const ability = button.closest('[data-slot]')?.dataset.slot;
     if (ability && !'QWE'.includes(ability)) return;
     const hero = engine.state.hero;
@@ -285,14 +270,21 @@ export function createMobileControls(root, surface, engine, camera, hud) {
     if (!ability && !item && !tp) return;
     if (tp && !canCastTp(engine.state, hero)) return;
     const mode = ability ? 'raze' : tp ? 'tp' : ITEM_MODES[item.id];
-    aim = { id: event.pointerId, ability, item, slot, mode, startX: event.clientX, startY: event.clientY, dragged: false };
-    cancel.hidden = !mode;
+    touchFeedback(button);
+    if (!mode) {
+      engine.useItem(hero.id, slot);
+      return;
+    }
+    aim = { id: event.pointerId, button, ability, item, slot, mode,
+      startX: event.clientX, startY: event.clientY, dragged: false };
+    cancel.hidden = false;
     button.setPointerCapture(event.pointerId);
     event.preventDefault();
   });
   root.addEventListener('pointermove', (event) => {
     if (aim?.id !== event.pointerId) return;
-    aim.dragged ||= Math.hypot(event.clientX - aim.startX, event.clientY - aim.startY) >= TAP_DISTANCE;
+    if (outsideViewport(event.clientX, event.clientY, camera.width, camera.height)) return endAim(true);
+    aim.dragged ||= movedBeyondTap(aim, event.clientX, event.clientY);
     if (aim.dragged) aim.pointer = { x: event.clientX, y: event.clientY };
   });
   function targetedTree(point, state) {
@@ -305,7 +297,11 @@ export function createMobileControls(root, surface, engine, camera, hud) {
     const { state } = engine;
     const hero = state.hero;
     const { clientX: x, clientY: y } = event;
-    const dragged = current.dragged || Math.hypot(x - current.startX, y - current.startY) >= TAP_DISTANCE;
+    if (outsideViewport(x, y, camera.width, camera.height)) {
+      lastTap = null;
+      return;
+    }
+    const dragged = current.dragged || movedBeyondTap(current, x, y);
     if (mode) {
       const bounds = cancel.getBoundingClientRect();
       if (x >= bounds.left && x <= bounds.right && y >= bounds.top && y <= bounds.bottom) {
@@ -320,12 +316,13 @@ export function createMobileControls(root, surface, engine, camera, hud) {
       if (hero.inventory[slot]?.id !== item?.id) return;
       if (engine.useItem(hero.id, slot) !== mode || !mode) return;
     }
-    if (!dragged && (mode === 'cycloneTarget' || mode === 'tp')) {
+    if (!dragged && (mode === 'cycloneTarget' || mode === 'tp' || mode === 'treePlacement')) {
       const time = performance.now();
-      const key = mode === 'tp' ? 'tp' : slot;
-      if (lastTap?.key === key && time - lastTap.time <= DOUBLE_TAP) {
+      const key = `${mode}:${slot}`;
+      if (lastTap?.key === key && time - lastTap.time <= DOUBLE_TAP_INTERVAL) {
         lastTap = null;
         if (mode === 'tp') return engine.issueTpToFountain(hero.id);
+        if (mode === 'treePlacement') return engine.issueQuickPlantCommand(slot, hero.id);
         return engine.issueCycloneCommand(slot, null, hero.id);
       }
       lastTap = { key, time };
@@ -334,7 +331,7 @@ export function createMobileControls(root, surface, engine, camera, hud) {
     lastTap = null;
     if (!dragged && item?.id === 'tango') {
       let nearest, range = TANGO_RANGE;
-      for (const tree of state.trees) {
+      for (const tree of nearbyTrees(state.trees, hero.x - range, hero.y - range, hero.x + range, hero.y + range)) {
         const distance = Math.hypot(tree.x - hero.x, tree.y - hero.y);
         if (tree.alive && distance <= range && (!tree.isPlanted || isPointVisible(state, hero.team, tree.x, tree.y))) {
           nearest = tree;
@@ -361,8 +358,9 @@ export function createMobileControls(root, surface, engine, camera, hud) {
   for (const type of ['pointerup', 'pointercancel', 'lostpointercapture']) {
     root.addEventListener(type, (event) => {
       if (aim?.id !== event.pointerId) return;
-      if (type === 'pointerup' && combatReady()) applyAim(aim, event);
-      endAim();
+      const commit = type === 'pointerup' && combatReady();
+      if (commit) applyAim(aim, event);
+      endAim(!commit);
     });
   }
   doc.defaultView.addEventListener('blur', reset);
@@ -389,7 +387,7 @@ export function createMobileControls(root, surface, engine, camera, hud) {
       if (!active) return;
       if (!combatReady()) {
         stopMovement();
-        endAim();
+        if (aim) endAim(true);
       } else stickOrder(now);
       if (hero.alive && !pan && !exploringMap && now >= followAt) camera.follow(hero.x, hero.y, dt);
       drawItemMenu();

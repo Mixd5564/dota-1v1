@@ -29,7 +29,9 @@ import { isEntityVisible, isPointVisible } from './vision.js';
 import { getWardItem, getWardPlacementRange, placeWard, updateWards } from './wards.js';
 
 const MAX_STEP = 1 / 120;
-const TREE_PATH_CHECK_INTERVAL = .8;
+const APPROACH_CHECK_INTERVAL = .8;
+const APPROACH_RETARGET_DISTANCE = 24;
+const CAST_EPSILON = 1e-7;
 
 function clamp(value, min, max) {
   return Math.max(min, Math.min(max, value));
@@ -75,6 +77,7 @@ export function createEngine({ random = Math.random, botEnabled = true, mode, bo
     unit.runeTargetId = null;
     unit.wardOrder = null;
     unit.treeOrder = null;
+    unit.itemOrder = null;
     unit.lastSeenAttackPoint = null;
     setAttackTarget(unit);
     clearPath(unit);
@@ -180,6 +183,7 @@ export function createEngine({ random = Math.random, botEnabled = true, mode, bo
     unit.runeTargetId = null;
     unit.wardOrder = null;
     unit.treeOrder = null;
+    unit.itemOrder = null;
     unit.targetX = unit.x;
     unit.targetY = unit.y;
     unit.holdPosition = false;
@@ -219,14 +223,13 @@ export function createEngine({ random = Math.random, botEnabled = true, mode, bo
     const hero = getControlledHero(heroId);
     const item = getWardItem(hero, slot);
     if (!hero?.alive || hero.tpChannel || !item || !isWardPointWalkable(x, y)) return false;
+    const range = getWardPlacementRange(item.id);
     const order = { slot, item, x, y };
-    if (Math.hypot(hero.x - x, hero.y - y) <= getWardPlacementRange(item.id)) {
+    if (Math.hypot(hero.x - x, hero.y - y) <= range + CAST_EPSILON) {
       halt(hero);
       return placeWard(state, hero, order);
     }
-    setDestination(hero, x, y, false);
-    hero.wardOrder = order;
-    return true;
+    return queueApproach(hero, 'wardOrder', { ...order, target: { x, y }, range });
   }
 
   function issueGrenadeCommand(slot, x, y, heroId = state.hero.id) {
@@ -235,7 +238,10 @@ export function createEngine({ random = Math.random, botEnabled = true, mode, bo
       || x < 0 || y < 0 || x > WORLD.width || y > WORLD.height) return false;
     const spec = ITEMS.blood_grenade;
     const remainingDistance = Math.hypot(x - hero.x, y - hero.y);
-    if (remainingDistance > spec.range || (!isWtfMode(state, hero) && hero.grenadeReadyAt > state.matchTime)) return false;
+    if (!isWtfMode(state, hero) && hero.grenadeReadyAt > state.matchTime) return false;
+    if (remainingDistance > spec.range + CAST_EPSILON) return queueApproach(hero, 'itemOrder', {
+      slot, item: hero.inventory[slot], target: { x, y }, range: spec.range, mode: 'grenadePlacement',
+    });
     halt(hero);
     hero.holdPosition = false;
     const cooldown = isWtfMode(state, hero) ? 0 : spec.cooldown;
@@ -256,8 +262,12 @@ export function createEngine({ random = Math.random, botEnabled = true, mode, bo
       || (target.type !== 'hero' && target.type !== 'neutral')
       || target.modifiers.cyclone) return false;
     const spec = ITEMS.cyclone;
-    if (target !== hero && (target.team === hero.team || hero.modifiers.fear || hero.tpChannel
-      || Math.hypot(hero.x - target.x, hero.y - target.y) > spec.range || !isEntityVisible(state, hero.team, target))) return false;
+    if (target !== hero && !canCycloneTarget(hero, target)) return false;
+    if (Math.hypot(hero.x - target.x, hero.y - target.y) > spec.range + CAST_EPSILON) {
+      return queueApproach(hero, 'itemOrder', {
+        slot, item: hero.inventory[slot], target, range: spec.range, mode: 'cycloneTarget',
+      });
+    }
     hero.inventory[slot].fullSellTimer = 0;
     if (!isWtfMode(state, hero)) {
       hero.mana -= spec.manaCost;
@@ -273,6 +283,11 @@ export function createEngine({ random = Math.random, botEnabled = true, mode, bo
     target.modifiers.cyclone = { remaining: spec.duration, duration: spec.duration, attackerId: hero.id, self: hero === target };
     aggroNeutralCamp(state, target, hero);
     return true;
+  }
+
+  function canCycloneTarget(hero, target) {
+    return target.alive && !target.modifiers.cyclone && target.team !== hero.team
+      && !hero.modifiers.fear && !hero.tpChannel && isEntityVisible(state, hero.team, target);
   }
 
   function issueBlinkCommand(slot, x, y, heroId = state.hero.id) {
@@ -307,49 +322,71 @@ export function createEngine({ random = Math.random, botEnabled = true, mode, bo
     if (target.isPlanted && !isPointVisible(state, hero.team, target.x, target.y)) return false;
     const range = ITEMS[item.id].treeRange;
     const order = { slot, item, target, range };
-    if (Math.hypot(hero.x - target.x, hero.y - target.y) <= range) {
+    if (Math.hypot(hero.x - target.x, hero.y - target.y) <= range + CAST_EPSILON) {
       halt(hero);
       hero.holdPosition = false;
       return castTreeItem(state, hero, order);
     }
-    const path = findTreeApproachPath(hero, target, range, state.trees);
+    return queueApproach(hero, 'treeOrder', order);
+  }
+
+  function queueApproach(hero, key, order) {
+    const path = findTreeApproachPath(hero, order.target, order.range, state.trees);
     if (!path.length) return false;
     halt(hero);
     hero.holdPosition = false;
-    hero.treeOrder = { ...order, checkedAt: state.matchTime, checkX: hero.x, checkY: hero.y, detours: 0 };
-    setTreeApproachPath(hero, path);
+    hero[key] = order;
+    Object.assign(order, { checkedAt: state.matchTime, checkX: hero.x, checkY: hero.y, detours: 0 });
+    setApproachPath(hero, order, path);
     return true;
   }
 
-  function isTreeOrderValid(hero, { slot, item, target }) {
+  function isApproachValid(hero, { slot, item, target, mode }) {
+    if (mode) return hero.inventory[slot] === item && useItem(state, hero, slot) === mode
+      && (mode === 'cycloneTarget' ? canCycloneTarget(hero, target)
+        : isWtfMode(state, hero) || (hero.grenadeReadyAt ?? -Infinity) <= state.matchTime);
+    if (getWardItem(hero, slot) === item) return isWardPointWalkable(target.x, target.y);
     return getTreeItem(state, hero, slot) === item && target.alive !== false
+      && (!target.isPlanted || isPointVisible(state, hero.team, target.x, target.y))
       && (item.id !== 'iron_branch' || canPlantTree(state, target.x, target.y));
   }
 
-  function setTreeApproachPath(hero, path) {
+  function setApproachPath(hero, order, path) {
     const approach = path.at(-1);
-    hero.treeOrder.approach = approach;
+    order.approach = approach;
+    order.aimX = order.target.x;
+    order.aimY = order.target.y;
     hero.pathDestination = { ...approach, stoppingDistance: 0 };
     hero.waypoints = path;
   }
 
-  function advanceTreeOrder(hero) {
-    const order = hero.treeOrder;
-    if (castTreeItem(state, hero, order) || !isTreeOrderValid(hero, order) || !hero.waypoints.length) {
+  function advanceApproach(hero, order) {
+    if (!isApproachValid(hero, order)) {
       halt(hero);
       return;
     }
-    if (state.matchTime - order.checkedAt < TREE_PATH_CHECK_INTERVAL) return;
+    const { slot, target, range, mode } = order;
+    if (Math.hypot(hero.x - target.x, hero.y - target.y) <= range + CAST_EPSILON) {
+      if (mode === 'grenadePlacement') issueGrenadeCommand(slot, target.x, target.y, hero.id);
+      else if (mode === 'cycloneTarget') issueCycloneCommand(slot, target.id, hero.id);
+      else if (hero.wardOrder) placeWard(state, hero, order);
+      else castTreeItem(state, hero, order);
+      halt(hero);
+      return;
+    }
+    const retarget = mode === 'cycloneTarget' && state.matchTime - order.checkedAt >= .18
+      && Math.hypot(order.aimX - target.x, order.aimY - target.y) >= APPROACH_RETARGET_DISTANCE;
+    if (!retarget && hero.waypoints.length && state.matchTime - order.checkedAt < APPROACH_CHECK_INTERVAL) return;
     const moved = Math.hypot(hero.x - order.checkX, hero.y - order.checkY);
     Object.assign(order, { checkedAt: state.matchTime, checkX: hero.x, checkY: hero.y });
-    if (moved >= 12) return;
-    const path = order.detours < 2 ? findTreeApproachPath(hero, order.target, order.range, state.trees) : [];
+    if (!retarget && hero.waypoints.length && moved >= 12) return;
+    const path = retarget || order.detours < 2 ? findTreeApproachPath(hero, target, range, state.trees) : [];
     if (!path.length) {
       halt(hero);
       return;
     }
-    order.detours++;
-    setTreeApproachPath(hero, path);
+    if (!retarget) order.detours++;
+    setApproachPath(hero, order, path);
   }
 
   function issueTpCommand(x, y, heroId = state.hero.id) {
@@ -389,7 +426,7 @@ export function createEngine({ random = Math.random, botEnabled = true, mode, bo
     for (const ward of state.wards) shift(ward, 'visionUntil');
     for (const unit of state.units) {
       for (const field of ['hitAt', 'lastDamageAt', 'respawnedAt', 'creepAggroReadyAt', 'grenadeReadyAt']) shift(unit, field);
-      shift(unit.treeOrder, 'checkedAt');
+      shift(unit.treeOrder ?? unit.wardOrder ?? unit.itemOrder, 'checkedAt');
       if (unit.type === 'neutral') {
         for (const field of ['outsideSince', 'healReadyAt', 'lightningReadyAt']) shift(unit, field);
       }
@@ -448,7 +485,8 @@ export function createEngine({ random = Math.random, botEnabled = true, mode, bo
       bot?.update(step);
       updateCouriers(state, step);
       for (const hero of heroes) {
-        if (hero.treeOrder && !isTreeOrderValid(hero, hero.treeOrder)) halt(hero);
+        const order = hero.treeOrder ?? hero.wardOrder ?? hero.itemOrder;
+        if (order && !isApproachValid(hero, order)) halt(hero);
       }
       const creepStarts = state.creeps.map((creep) => ({ creep, x: creep.x, y: creep.y }));
       updateCombat(state, step, random);
@@ -461,12 +499,8 @@ export function createEngine({ random = Math.random, botEnabled = true, mode, bo
       if (state.matchResult) break;
       for (const hero of heroes) {
         if (hero.tpChannel || (hero.team === 'dire' && state.sandbox.botFrozen)) continue;
-        if (hero.treeOrder) advanceTreeOrder(hero);
-        if (hero.wardOrder) {
-          const order = hero.wardOrder;
-          if (placeWard(state, hero, order) || getWardItem(hero, order.slot) !== order.item
-            || !hero.waypoints.length) halt(hero);
-        }
+        const order = hero.treeOrder ?? hero.wardOrder ?? hero.itemOrder;
+        if (order) advanceApproach(hero, order);
         for (const rune of state.runes) {
           if (rune) tryPickupRune(hero, rune);
         }

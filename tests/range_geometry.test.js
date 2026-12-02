@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { BLINK_OVERSHOOT_RANGE, BLINK_RANGE, ITEM_CAST_RANGE } from '../src/engine/config.js';
 import { laneToWorld } from '../src/engine/map.js';
 import { createEngine } from '../src/engine/engine.js';
 import { UI_LABELS } from '../src/ui/labels.js';
@@ -27,8 +28,8 @@ test('directional ranges track the hero position and current heading', () => {
 test('inventory ranges reflect placement, charge and blink mechanics', () => {
   const { state: { hero } } = createEngine();
   for (const [id, expected] of [
-    ['blink_dagger', [660, 530]], ['observer_ward', [260]], ['magic_stick', [660]],
-    ['magic_wand', [660]], ['tango', [115]], ['iron_branch', [160]],
+    ['blink_dagger', [BLINK_RANGE, BLINK_OVERSHOOT_RANGE]], ['observer_ward', [ITEM_CAST_RANGE.observer_ward]], ['magic_stick', [660]],
+    ['magic_wand', [660]], ['tango', [ITEM_CAST_RANGE.tango]], ['iron_branch', [ITEM_CAST_RANGE.iron_branch]],
   ]) {
     hero.inventory[0] = { id };
     assert.deepEqual(hoverRanges(hero, { itemIndex: 0 }).map(({ radius }) => radius), expected, id);

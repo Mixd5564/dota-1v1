@@ -1,8 +1,9 @@
-import { WORLD } from './config.js';
+import { ITEM_CAST_RANGE, WORLD } from './config.js';
 import { isGroundPointWalkable, laneToWorld, map, resolveCliffCollision, worldToLane } from './map.js';
+import { nearbyTrees } from './treeSpatial.js';
 
-export const TANGO_RANGE = 115;
-export const BRANCH_RANGE = 160;
+export const TANGO_RANGE = ITEM_CAST_RANGE.tango;
+export const BRANCH_RANGE = ITEM_CAST_RANGE.iron_branch;
 export const TREE_RESPAWN = 180;
 export const PLANTED_LIFETIME = 20;
 export const PLANTED_RADIUS = 12;
@@ -155,7 +156,10 @@ function firstTreeHit(unit, x, y, trees) {
   if (length <= 1e-14) return null;
   let hit;
   let earliest = 1;
-  for (const tree of trees) {
+  const margin = unit.radius;
+  const candidates = nearbyTrees(trees, Math.min(unit.x, x) - margin, Math.min(unit.y, y) - margin,
+    Math.max(unit.x, x) + margin, Math.max(unit.y, y) + margin);
+  for (const tree of candidates) {
     if (!tree.alive) continue;
     const radius = unit.radius + tree.radius;
     if (tree.x < Math.min(unit.x, x) - radius || tree.x > Math.max(unit.x, x) + radius
