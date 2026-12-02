@@ -315,8 +315,8 @@ test('Fear badge stays above both HP bars and clear of combat text in a close fi
 test('4.5.0 metadata, 63 protected hashes and engine isolation', () => {
   const pkg = JSON.parse(read('package.json')), lock = JSON.parse(read('package-lock.json'));
   assert.deepEqual([GAME_VERSION, pkg.version, lock.version, lock.packages[''].version, CHANGELOG[0].version],
-    Array(5).fill('4.5.0'));
-  assert.equal(CHANGELOG[0].type, 'minor');
+    Array(5).fill(GAME_VERSION));
+  assert.equal(CHANGELOG.find(({ version }) => version === '4.5.0')?.type, 'minor');
   assert.equal(pkg.author, 'Mixd');
   assert.match(read('index.html'), /<meta name="author" content="Mixd">/);
   assert.doesNotMatch(read('index.html').split('<body>')[1], /Mixd/i);

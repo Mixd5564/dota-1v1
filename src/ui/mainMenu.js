@@ -3,6 +3,7 @@ import { createChangelog } from './changelog.js';
 import { createMenuBackdrop } from './menuBackdrop.js';
 import { createRules } from './rules.js';
 import { bindFullscreenButton, FULLSCREEN_BUTTON } from './fullscreen.js';
+import { bindBotDifficulty, botDifficultyMarkup } from './botDifficultyMeta.js';
 import './mainMenu.css';
 
 const button = (id, label, primary = false) =>
@@ -20,17 +21,7 @@ export function createMainMenu(root, { onStart, onSettings, net, onSound = () =>
     <header><h1 id="menu-title">1v1 Mid</h1><div class="menu-utilities"><small>v${GAME_VERSION}</small>${FULLSCREEN_BUTTON}</div></header>
     <section data-page="home">${button('modes', 'Играть 1v1', true)}${button('rules', 'Правила')}${button('updates', 'Обновления')}${button('settings', 'Настройки')}</section>
     <section data-page="modes">${button('bot', 'Против бота')}${button('network', 'Против игрока', true)}${button('sandbox', 'Песочница')}</section>
-    <section data-page="bot"><fieldset><legend>Сложность бота</legend><div class="start-options">${[
-      ['easy', 'Лёгкий'],
-      ['medium', 'Средний'],
-      ['hard', 'Сложный'],
-      ['unfair', 'Нечестный'],
-    ]
-      .map(
-        ([value, label]) =>
-          `<label><input type="radio" name="difficulty" value="${value}" ${value === 'medium' ? 'checked' : ''}><span>${label}</span></label>`,
-      )
-      .join('')}</div></fieldset>
+    <section data-page="bot">${botDifficultyMarkup('difficulty')}
     ${winSelect('botWin')}<label><input name="skip" type="checkbox"> Пропустить прематч</label>${button('duel', 'Начать дуэль', true)}</section>
     <section data-page="network"><label>Никнейм<input name="nick" maxlength="32" autocomplete="nickname" placeholder="Имя игрока"></label>
     ${winSelect('roomWin')}${button('create', 'Создать комнату', true)}<label>Войти в комнату<input name="code" maxlength="6" placeholder="Код комнаты" autocapitalize="characters"></label>${button('join', 'Войти')}</section>
@@ -43,6 +34,7 @@ export function createMainMenu(root, { onStart, onSettings, net, onSound = () =>
   const overlay = root.querySelector('.start-menu'),
     form = overlay.querySelector('form'),
     inputs = form.elements;
+  bindBotDifficulty(form, 'difficulty');
   const action = (id) => form.querySelector('[data-action="' + id + '"]');
   bindFullscreenButton(form.querySelector('.fullscreen-toggle'));
   const soundButton = (target) => target.closest?.(':is(.start-menu, .rules-dialog) button:enabled');

@@ -609,6 +609,12 @@
 [data-interface="mobile"] .start-menu input:not([type]) { padding: 5px 7px; }
 [data-interface="mobile"] .room-slots div { padding: 5px; }
 [data-interface="mobile"] .start-menu fieldset { margin: 5px 0; }
+@media (max-height: 440px) {
+  [data-interface="mobile"] .start-menu form:has([data-page="bot"]:not([hidden])) { padding-block: 7px; }
+  [data-interface="mobile"] .start-menu [data-page="bot"] .bot-difficulty { gap: 5px; margin-block: 0; }
+  [data-interface="mobile"] .bot-difficulty legend { padding-bottom: 2px; }
+  [data-interface="mobile"] .bot-difficulty .start-options span { padding-block: 5px; }
+}
 [data-interface="mobile"] .match-end > section {
   display: grid;
   grid-template-rows: auto minmax(0, 1fr) auto;

@@ -1,12 +1,7 @@
 import { GAME_VERSION } from '../engine/config.js';
 import { createChangelog } from './changelog.js';
 
-const DIFFICULTY = {
-  easy: ['Лёгкий', 'Реагирует медленнее, ошибается при добивании и реже атакует способностями.'],
-  medium: ['Средний', 'Добивает крипов, подбирает видимые руны и использует предметы.'],
-  hard: ['Сложный', 'Учитывает снаряды при добивании, ставит варды и заранее выходит к рунам.'],
-  unfair: ['Нечестный', 'Реагирует быстрее, активнее уклоняется и сочетает Blink, Cyclone и Requiem.'],
-};
+import { bindBotDifficulty, botDifficultyMarkup } from './botDifficultyMeta.js';
 
 export function createStartMenu(root, { onStart, onSettings }) {
   root.insertAdjacentHTML('beforeend', `
@@ -21,15 +16,7 @@ export function createStartMenu(root, { onStart, onSettings }) {
           </div>
           <label class="start-prematch"><input type="checkbox" name="skipPrematch"> Пропустить прематч</label>
         </fieldset>
-        <fieldset>
-          <legend>Сложность бота</legend>
-          <div class="start-options">
-            ${Object.entries(DIFFICULTY).map(([id, [label]]) => `
-              <label><input type="radio" name="botDifficulty" value="${id}" ${id === 'medium' ? 'checked' : ''}>
-                <span>${label}</span></label>`).join('')}
-          </div>
-          <p class="difficulty-description" aria-live="polite"></p>
-        </fieldset>
+        ${botDifficultyMarkup('botDifficulty')}
         <footer>
           <button type="button" class="start-updates" aria-haspopup="dialog" aria-controls="game-changelog">Обновления · v${GAME_VERSION}</button>
           <button type="button" class="start-settings">Настройки</button>
@@ -40,15 +27,14 @@ export function createStartMenu(root, { onStart, onSettings }) {
   const changelog = createChangelog(root);
   const overlay = root.querySelector('.start-menu');
   const form = overlay.querySelector('form');
-  const description = form.querySelector('.difficulty-description');
+  bindBotDifficulty(form, 'botDifficulty');
   const start = form.querySelector('.start-match');
   const skip = form.querySelector('input[name="skipPrematch"]');
   const skipLabel = form.querySelector('.start-prematch');
   const selected = () => Object.fromEntries(new FormData(form));
   const describe = () => {
-    const { mode, botDifficulty } = selected();
+    const { mode } = selected();
     skipLabel.hidden = skip.disabled = mode !== 'duel';
-    description.textContent = DIFFICULTY[botDifficulty][1];
   };
   describe();
   form.addEventListener('change', describe);

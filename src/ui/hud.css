@@ -1221,7 +1221,22 @@ body:has(#hero-hud.game-ui-hidden) #world-overlay { visibility: hidden; }
 .start-options span { display: block; padding: 9px; text-align: center; }
 .start-options input:checked + span { border-color: #d6b16f; background: #534331; color: #ffe7b1; }
 .start-options input:focus-visible + span { outline: 2px solid #aad7ff; outline-offset: 2px; }
-.difficulty-description { margin: 0; color: var(--hud-muted); line-height: 1.4; }
+.difficulty-description {
+  display: grid;
+  border: 1px solid var(--hud-trim);
+  border-inline-start: 2px solid var(--hud-edge);
+  border-radius: 3px;
+  background: #100e0cb0;
+  padding: 8px 11px;
+  color: #ebdcc4;
+  font-size: 13px;
+  line-height: 1.4;
+}
+.difficulty-description p { grid-area: 1 / 1; margin: 0; }
+.difficulty-description [aria-hidden="true"] { visibility: hidden; }
+@media (max-height: 440px) {
+  .difficulty-description { padding: 6px 9px; font-size: 12px; }
+}
 .start-prematch:not([hidden]) { display: flex; align-items: center; gap: 6px; margin-top: 4px; cursor: pointer; }
 .start-prematch input { accent-color: #d6b16f; }
 .start-menu footer { margin-top: 22px; justify-content: flex-end; }
