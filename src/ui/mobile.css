@@ -237,12 +237,18 @@
 [data-interface="mobile"] .talent-row button { min-height: 39px; }
 [data-interface="mobile"] .talent-row kbd { display: none; }
 [data-interface="mobile"] .hero-effects {
-  inset: calc(var(--m-top) + 69px) 25% auto;
+  position: fixed;
+  inset: calc(var(--m-top) + 69px) auto auto 50%;
+  width: min(390px, 60vw);
+  transform: translateX(-50%);
   min-height: 0;
   justify-content: center;
-  gap: 2px;
+  gap: 4px;
 }
-[data-interface="mobile"] .effect-icon { width: 25px; height: 25px; }
+[data-interface="mobile"] .quick-pause:not([hidden]) ~ .hero-console .hero-effects {
+  top: calc(var(--m-top) + 133px);
+}
+[data-interface="mobile"] .effect-icon { width: 26px; height: 26px; pointer-events: none; }
 [data-interface="mobile"] .ability-grid > .ability[data-slot] {
   --m-slot: var(--m-button);
   position: fixed;

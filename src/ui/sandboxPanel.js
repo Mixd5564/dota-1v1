@@ -8,7 +8,8 @@ const ACTIONS = {
   sandboxMaxSouls: 'Макс. душ',
   sandboxRefresh: 'Сброс КД',
   sandboxToggleWtf: '-WTF',
-  sandboxSpawnRune: 'Спавн руны',
+  sandboxSpawnRune: 'Руна усиления',
+  sandboxSpawnWaterRunes: 'Руны воды',
   sandboxSpawnNeutrals: 'Спавн нейтралов',
   sandboxSkipPrematch: 'Пропустить прематч',
   sandboxToggleDayNight: 'День / Ночь',
@@ -51,7 +52,7 @@ export function createSandboxPanel(root, engine, onReset, isMobile = () => false
   });
   const buttons = Object.fromEntries(Object.keys(ACTIONS).map((action) => {
     const button = root.querySelector(`[data-sandbox="${action}"]`);
-    button.addEventListener('click', () => engine[action]());
+    button.addEventListener('click', () => action === 'sandboxSpawnWaterRunes' ? engine.sandboxSpawnRune('water') : engine[action]());
     return [action, button];
   }));
   panel.addEventListener('pointerdown', (event) => event.stopPropagation());
@@ -83,7 +84,7 @@ export function createSandboxPanel(root, engine, onReset, isMobile = () => false
       const { wtfMode, botFrozen } = engine.state.sandbox;
       const prematch = engine.state.matchTime < 0;
       buttons.sandboxSkipPrematch.hidden = !prematch;
-      buttons.sandboxSpawnRune.disabled = buttons.sandboxToggleDayNight.disabled = prematch;
+      buttons.sandboxSpawnRune.disabled = buttons.sandboxSpawnWaterRunes.disabled = buttons.sandboxToggleDayNight.disabled = prematch;
       buttons.sandboxToggleDayNight.setAttribute('aria-pressed', String(engine.state.dayNight.phase === 'night'));
       buttons.sandboxToggleWtf.textContent = `-WTF · ${wtfMode ? 'Вкл' : 'Выкл'}`;
       buttons.sandboxToggleFreezeBot.textContent = botFrozen ? 'Разморозить бота' : ACTIONS.sandboxToggleFreezeBot;

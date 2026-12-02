@@ -1,5 +1,5 @@
 import { ITEM_CAST_RANGE, WORLD } from './config.js';
-import { isGroundPointWalkable, laneToWorld, map, resolveCliffCollision, worldToLane } from './map.js';
+import { FOREST_END, FOREST_FLANK, isGroundPointWalkable, laneToWorld, map, resolveCliffCollision, worldToLane } from './map.js';
 import { nearbyTrees } from './treeSpatial.js';
 
 export const TANGO_RANGE = ITEM_CAST_RANGE.tango;
@@ -76,6 +76,29 @@ export function createTrees(seed = 2400) {
       }
     }
   }
+  function plantBoundary(along, across, index) {
+    const point = laneToWorld(along, across);
+    const biome = biomeAt(along);
+    const variant = along < 0 ? (index % 2 ? 'grove' : 'pine') : (index % 2 ? 'ashTree' : 'charredPine');
+    const tree = createTree(`boundary-tree-${trees.length + 1}`, point, 25, biome, variant);
+    tree.isBoundary = true;
+    trees.push(tree);
+  }
+  const corner = Math.min(WORLD.width, WORLD.height) * Math.SQRT1_2;
+  const flankLength = corner - FOREST_FLANK;
+  const steps = Math.ceil(flankLength / 62);
+  for (const side of [-1, 1]) {
+    for (const flank of [-1, 1]) {
+      for (let i = 0; i <= steps; i++) {
+        const along = (i + .5) * flankLength / (steps + .5);
+        plantBoundary(side * along, side * flank * (FOREST_FLANK + Math.sin(i * 5) * 5), i);
+      }
+    }
+    const capWidth = corner - FOREST_END;
+    for (const [i, across] of [-capWidth, 0, capWidth].entries()) {
+      plantBoundary(side * FOREST_END, side * across, i);
+    }
+  }
   for (const camp of map.camps) {
     for (const offset of [-24, 24]) {
       const point = laneToWorld(camp.along + offset * camp.side, camp.side * 231);
@@ -91,7 +114,7 @@ export function findTreeAt(trees, x, y, tolerance = 14) {
   let nearest;
   let best = Infinity;
   for (const tree of trees) {
-    if (!tree.alive) continue;
+    if (!tree.alive || tree.isBoundary) continue;
     const delta = Math.hypot(tree.x - x, tree.y - y);
     if (delta > tree.radius + tolerance || delta >= best) continue;
     nearest = tree;
@@ -120,7 +143,7 @@ export function plantTree(state, x, y) {
 }
 
 export function cutTree(tree, state) {
-  if (!tree?.alive) return false;
+  if (!tree?.alive || tree.isBoundary) return false;
   tree.alive = false;
   tree.respawnTimer = tree.isPlanted ? 0 : TREE_RESPAWN;
   if (state) state.treeRevision++;

@@ -6,12 +6,12 @@ import { getAttackPoint, getFrostAttackTimeFactor, magicDamage, syncAttackCooldo
 import { chooseCreepTarget } from './creeps.js';
 import { COURIER_BOUNTY, COURIER_RESPAWN_TIME } from './courier.js';
 import { checkMatchResult } from './gameState.js';
-import { addItemEffect, blockMagicDamage, delayBlinkOnDamage, ITEMS, updateItems } from './items.js';
+import { addItemEffect, blockMagicDamage, delayBlinkOnDamage, ITEMS, updateBasiliusAura, updateItems } from './items.js';
 import { awardGold, recordDamage, recordMatchEvent } from './matchStats.js';
 import { getElevation } from './map.js';
 import { aggroNeutralCamp, updateNeutral, updateNeutralAuras } from './neutrals.js';
 import { advanceDirectionalMove, clearPath, distanceBetween, followPath, moveUnit, resolveAlliedHeroCollision, setPath, turnToward } from './movement.js';
-import { getAttackDamage, getMoveSpeed, interruptRegeneration, physicalDamage, tickModifiers, toWorldSpeed, updateHeroRegeneration } from './modifiers.js';
+import { breakInvisibility, getAttackDamage, getMoveSpeed, interruptRegeneration, physicalDamage, restoreMana, tickModifiers, toWorldSpeed, updateHeroRegeneration } from './modifiers.js';
 import { addCombatText, rewardCreepDeath } from './progression.js';
 import { queueSound } from './soundEvents.js';
 import { canDeny, inRange, isEnemy, nearestEnemyIn, setAttackTarget } from './targeting.js';
@@ -44,6 +44,7 @@ function aimAndAttack(state, unit, target, dt, random) {
   unit.windupRemaining = null;
   // The caller subtracts this step once after acting.
   unit.cooldownRemaining = unit.attackCooldown * getFrostAttackTimeFactor(unit) + dt;
+  breakInvisibility(unit);
   const damage = attackDamageAgainst(unit, target);
   aggroNeutralCamp(state, target, unit);
   revealAttacker(state, unit, target);
@@ -114,7 +115,11 @@ function updateHero(state, hero, dt, random) {
   let target = state.entities[hero.attackTargetId];
   if (target?.alive && !isEntityVisible(state, hero.team, target)) {
     const last = hero.lastSeenAttackPoint;
-    if (last) {
+    if (isStructure(target)) {
+      clearPath(hero);
+      hero.targetX = hero.x;
+      hero.targetY = hero.y;
+    } else if (last) {
       hero.targetX = last.x;
       hero.targetY = last.y;
       setPath(hero, last.x, last.y);
@@ -255,6 +260,7 @@ function updateHealth(state, unit, dt) {
   if (unit.type === 'neutral') return;
   const base = state.map.bases.find(({ faction }) => faction === unit.team);
   if (unit.type !== 'hero') {
+    if (unit.alive && unit.modifiers.basilius) restoreMana(unit, unit.modifiers.basilius.manaRegen * dt);
     if (unit.alive && unit.hp < unit.maxHp && distanceBetween(unit, base) <= state.map.fountainRadius) {
       unit.hp = Math.min(unit.maxHp, unit.hp + unit.maxHp * FOUNTAIN_REJUVENATION.hpRate * dt);
     }
@@ -278,6 +284,14 @@ function dealDamage(state, attacker, target, damage) {
     if (damage > 0) target.lastDamageAt = state.matchTime;
     damage = mitigateBackdoor(state, target, damage);
   }
+  const shield = target.modifiers?.shield;
+  if (shield && damage > 0) {
+    const absorbed = Math.min(shield.barrier, damage);
+    shield.barrier -= absorbed;
+    damage -= absorbed;
+    if (shield.barrier <= EPSILON) delete target.modifiers.shield;
+    if (damage <= EPSILON) return;
+  }
   recordDamage(state, attacker, target, damage);
   target.hp -= damage;
   if (damage > 0) {
@@ -296,6 +310,7 @@ function dealDamage(state, attacker, target, damage) {
 
 function dealMagicDamage(state, attacker, target, damage) {
   if (!target.alive || isStructure(target) || target.modifiers?.cyclone) return 0;
+  damage *= 1 + (attacker?.spellAmp ?? 0);
   const remaining = blockMagicDamage(state, target, damage, magicDamage(target, damage));
   if (remaining <= 0) return 0;
   const hp = target.hp;
@@ -403,6 +418,7 @@ export function updateCombat(state, dt, random) {
   for (const text of state.combatTexts) text.age += dt;
   while (state.combatTexts[0]?.age >= COMBAT_TEXT_DURATION) state.combatTexts.shift();
 
+  updateBasiliusAura(state);
   for (const unit of state.units) {
     if (unit.type === 'hero') {
       const { tpSlot } = unit;

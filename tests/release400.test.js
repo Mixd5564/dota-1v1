@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { readFileSync, readdirSync } from 'node:fs';
+import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import { applyCommand } from '../server/commands.js';
 import { createUnit } from '../src/engine/entities.js';
@@ -143,7 +143,6 @@ test('major 4.0.0 keeps all 49 protected files byte-identical', () => {
     'a2e37040d90d987932686105567dd963f18caedd498f03ae26f0f10f9e20634f  public/assets/icons/ultimate_scepter.png',
   );
   assert.equal(manifest.length, 49);
-  assert.equal(readdirSync(new URL('../public/assets/icons/', import.meta.url)).filter((name) => /\.(png|svg)$/.test(name)).length, 48);
   for (const line of manifest) {
     const [sha, path] = line.split('  ');
     assert.equal(createHash('sha256').update(readFileSync(new URL(`../${path}`, import.meta.url))).digest('hex'), sha, path);

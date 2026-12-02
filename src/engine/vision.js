@@ -1,6 +1,7 @@
 import { TOWER, UNIT_VISION, WARD_VISION, WORLD } from './config.js';
 import { getElevation } from './map.js';
 import { SENTRY_TRUE_SIGHT } from './wards.js';
+import { RUNES } from './runes.js';
 import { isStructure } from './structures.js';
 import { TREE_CELL_SIZE as BIN_SIZE, treeCellKey, treeCells } from './treeSpatial.js';
 
@@ -82,7 +83,7 @@ function visitSources(state, team, visit) {
     const radius = unit.team === team ? unit.visionRadius ?? getVisionRadius(unit.type, state.dayNight?.phase)
       : isRevealed(state, unit, team) && state.units.some((ally) => ally.team === team && ally.alive
         && (ally.x - unit.x) ** 2 + (ally.y - unit.y) ** 2 <= (unit.attackRange ?? 0) ** 2
-        && !treesBlock(state.trees, ally.x, ally.y, unit.x, unit.y)) ? REVEAL_RADIUS : 0;
+        && !treesBlock(treeCells(state.trees), ally.x, ally.y, unit.x, unit.y)) ? REVEAL_RADIUS : 0;
     const flying = unit.flyingVision ?? unit.type === 'courier';
     if (radius && visit(unit.x, unit.y, radius, flying ? 2 : getElevation(unit.x, unit.y), flying, isStructure(unit))) return true;
   }
@@ -110,13 +111,19 @@ export function hasTrueSight(state, team, x, y) {
     && ward.expiresAt > state.matchTime + EPSILON && inRange(ward, SENTRY_TRUE_SIGHT));
 }
 
+export function isInvisible(unit) {
+  const effect = unit?.modifiers?.invis;
+  return Boolean(effect && effect.remaining <= RUNES.invis.duration + EPSILON);
+}
+
 export function isEntityVisible(state, team, entity) {
   if (!entity) return false;
-  if (entity.team === team || isStructure(entity)) return true;
+  if (entity.team === team) return true;
   const authoritative = state.serverVisibility && state.hero.team === team
     && (state.entities[entity.id] === entity || state.runes.includes(entity));
   if (entity.type === 'ward' && (entity.alive === false || entity.expiresAt <= state.matchTime + EPSILON
     || (!authoritative && !hasTrueSight(state, team, entity.x, entity.y)))) return false;
+  if (!authoritative && isInvisible(entity) && !hasTrueSight(state, team, entity.x, entity.y)) return false;
   return authoritative || isPointVisible(state, team, entity.x, entity.y);
 }
 

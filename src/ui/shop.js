@@ -1,5 +1,5 @@
 import { AGHANIM } from '../engine/config.js';
-import { canBuyItem, getAvailableItems, getItemPrice, hasPendingShard, isInBaseShop, ITEMS, UPGRADE_COMPONENTS } from '../engine/items.js';
+import { canBuyItem, getAvailableItems, getItemPrice, hasPendingShard, isInBaseShop, ITEMS, TREAD_COMPONENTS, UPGRADE_COMPONENTS } from '../engine/items.js';
 import { getQuickbuyComponents } from '../engine/quickbuy.js';
 import { WARD_ITEM } from '../engine/wards.js';
 import { attachIconFallbacks, getItemIcon, iconMarkup } from './icons.js';
@@ -7,18 +7,24 @@ import { escapeLabel } from './labels.js';
 
 const GROUPS = [
   ['base', 'Расходники', 'tp_scroll tango salve faerie_fire enchanted_mango blood_grenade bottle observer_ward ward_sentry infused_raindrops'],
-  ['base', 'Атрибуты', 'iron_branch gauntlets slippers mantle circlet staff_of_wizardry'],
-  ['base', 'Снаряжение', 'quelling_blade magic_stick wind_lace boots void_stone blink_dagger'],
-  ['upgrades', 'Артефакты', 'magic_wand wraith_band bracer null_talisman power_treads cyclone ultimate_scepter aghanims_shard'],
-  ['upgrades', 'Рецепты', 'recipe_magic_wand recipe_wraith_band recipe_bracer recipe_null_talisman recipe_euls'],
+  ['base', 'Атрибуты', 'iron_branch gauntlets slippers mantle circlet belt_of_strength boots_of_elves robe ogre_axe blade_of_alacrity staff_of_wizardry'],
+  ['base', 'Снаряжение', 'quelling_blade magic_stick wind_lace boots gloves void_stone blink_dagger'],
+  ['upgrades', 'Артефакты', 'magic_wand wraith_band bracer null_talisman power_treads phase_boots arcane_boots kaya sange yasha kaya_and_sange sange_and_yasha yasha_and_kaya cyclone ultimate_scepter aghanims_shard'],
+  ['upgrades', 'Рецепты', 'recipe_magic_wand recipe_wraith_band recipe_bracer recipe_null_talisman recipe_euls recipe_phase_boots recipe_arcane_boots recipe_kaya recipe_sange recipe_yasha'],
 ];
 const FILTERS = { all: 'Все', base: 'Базовые', upgrades: 'Улучшения' };
 const STAT_LABELS = { maxHp: 'макс. HP', maxMana: 'макс. маны', hpRegen: 'HP/с', attackDamage: 'урона', armor: 'брони',
   attackSpeed: 'скорости атаки', moveSpeed: 'скорости передвижения', manaRegen: 'маны/с' };
 
+const RATE_LABELS = { maxManaRate: 'макс. маны', moveSpeedRate: 'скорости передвижения',
+  spellAmp: 'урона заклинаний', manaRestoration: 'восстановления маны', healthRestoration: 'восстановления HP',
+  slowResistance: 'сопротивления замедлениям', manaCostReduction: 'к расходу маны', castSpeed: 'скорости каста' };
+const DISCOUNTED_ITEMS = new Set(['power_treads', 'phase_boots', 'arcane_boots',
+  'kaya_and_sange', 'sange_and_yasha', 'yasha_and_kaya']);
+
 export function itemStatsText({ stats } = {}) {
-  return Object.entries(stats ?? {}).map(([id, value]) => id === 'maxManaRate'
-    ? `+${value * 100}% макс. маны` : `+${value} ${STAT_LABELS[id]}`).join(', ');
+  return Object.entries(stats ?? {}).map(([id, value]) => RATE_LABELS[id]
+    ? `${id === 'manaCostReduction' ? '−' : '+'}${Math.round(value * 100)}% ${RATE_LABELS[id]}` : `+${value} ${STAT_LABELS[id]}`).join(', ');
 }
 
 export function itemDescriptionText(item) {
@@ -152,6 +158,7 @@ export function createShop(root, engine, fields) {
   });
 
   function recipePurchase(id, hero) {
+    if (DISCOUNTED_ITEMS.has(id)) return null;
     if (!ITEMS[UPGRADE_COMPONENTS[id]?.at(-1)]?.recipeFor) return null;
     return getQuickbuyComponents(id, getAvailableItems(hero, engine.state).filter((item) => item.id !== id));
   }
@@ -192,9 +199,16 @@ export function createShop(root, engine, fields) {
         <small>${item.cost}</small>${hasItem ? '<span aria-hidden="true">✓</span>' : ''}</button>`;
     };
     const item = ITEMS[selected];
+    const renderPart = ({ id, owned }) => node(id, owned);
+    const partNodes = selected === 'power_treads'
+      ? parts.slice(0, 2).map(renderPart).join('') + '<div class="shop-build-alternatives" aria-label="Любой один компонент атрибута">'
+        + parts.filter(({ id }) => Object.hasOwn(TREAD_COMPONENTS, id)).map(renderPart).join('') + '</div>'
+      : parts.map(renderPart).join('');
+    const upgrades = Object.entries(UPGRADE_COMPONENTS).filter(([, recipe]) => recipe.includes(selected));
     tree.innerHTML = `<div class="shop-build-parent">${node(selected, false)}<strong>${escapeLabel(item.name)}</strong></div>
       <div class="mobile-shop-description mobile-only">${escapeLabel(itemDescriptionText(item))}</div>
-      ${parts.length ? `<div class="shop-build-parts">${parts.map(({ id, owned }) => node(id, owned)).join('')}</div>` : ''}`;
+        ${parts.length ? `<div class="shop-build-parts">${partNodes}</div>` : ''}
+      ${upgrades.length ? `<div class="shop-build-upgrades"><small>Улучшается в</small>${upgrades.map(([id]) => node(id, false)).join('')}</div>` : ''}`;
     attachIconFallbacks(tree);
   }
 
@@ -216,7 +230,7 @@ export function createShop(root, engine, fields) {
         button.setAttribute('aria-disabled', String(Boolean(status)));
         fields['shop-shard-status'].textContent = status;
         price.textContent = status || ITEMS[id].cost;
-      } else price.textContent = id === 'power_treads' ? getItemPrice(hero, id, state) : ITEMS[id].cost;
+      } else price.textContent = DISCOUNTED_ITEMS.has(id) ? getItemPrice(hero, id, state) : ITEMS[id].cost;
     }
     drawTree(hero);
   }

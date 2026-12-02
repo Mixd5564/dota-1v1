@@ -39,6 +39,7 @@ export function createGameState({ mode = 'duel', botDifficulty = 'medium', skipP
     matchResult: null,
     matchStats: createMatchStats(),
     runes: Array(map.runeSpots.length).fill(null),
+    lastPowerRune: null,
     trees: createTrees(),
     treeRevision: 0,
     plantedTreeCount: 0,

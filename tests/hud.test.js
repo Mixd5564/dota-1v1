@@ -615,6 +615,8 @@ test('the economy dock exposes empty stash in the shop and highlights courier de
 
 test('3D renderer reuses combat cues and respects the enemy tower range setting', () => {
   const { state } = createEngine();
+  const { x, y } = state.entities.direT1;
+  state.wards.push({ x, y, team: 'radiant', expiresAt: 180 });
   const scene = new Scene();
   const draw = effects(scene);
   const drawRanges = createRangeIndicators(scene);

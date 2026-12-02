@@ -26,6 +26,7 @@ export const BACKDOOR_DELAY = 15;
 const OUTER_RADIUS_SQ = 900 ** 2;
 
 export function isStructureInvulnerable(state, unit) {
+  if (state.serverVisibility && unit?.invulnerable !== undefined) return unit.invulnerable;
   return unit?.type === 'fountain' || Boolean(unit?.requires?.some((kind) => state.entities[unit.team + kind]?.alive));
 }
 

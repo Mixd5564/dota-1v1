@@ -27,6 +27,7 @@ test('forest generation is deterministic and protects mid, stairs, river and lan
   }
   for (const tree of trees) {
     const { along, across } = worldToLane(tree.x, tree.y);
+    if (tree.isBoundary) continue;
     const crown = tree.radius * 2.15;
     assert.ok(Math.abs(across) > map.laneHalfWidth + crown);
     assert.ok(Math.abs(along) > map.riverHalfWidth + crown);

@@ -1,3 +1,4 @@
+import { getCooldown, getManaCost, restoreHealth } from './modifiers.js';
 import { AGHANIM, FEAST, hasActiveScepter, isWtfMode, ITEM_EFFECT_DURATION, NECROMASTERY, PRESENCE, RAZE, REQUIEM_LEVELS } from './config.js';
 import { getAttackPoint, syncAttackCooldown } from './attributes.js';
 import { isEnemy, setAttackTarget } from './targeting.js';
@@ -51,10 +52,10 @@ export function learnAbility(hero, key) {
 export function getAbilityStats(hero, slot) {
   const rank = hero.abilities[ABILITY_KEYS[slot]] ?? 0;
   const index = Math.max(0, rank - 1);
-  const { manaMultiplier = 1, cooldownMultiplier = 1 } = hero.modifiers.arcane ?? {};
-  const castScale = 1 / (1 + (hero.modifiers.feast ? getFeastCastSpeed(hero) : 0));
+  const cooldownMultiplier = getCooldown(hero, 1);
+  const castScale = 1 / (1 + (hero.modifiers.feast ? getFeastCastSpeed(hero) : 0) + (hero.castSpeed ?? 0));
   if (slot === 'D') return {
-    rank, maxRank: MAX_RANK.feast, castPoint: 0, mana: FEAST.mana * manaMultiplier,
+    rank, maxRank: MAX_RANK.feast, castPoint: 0, mana: getManaCost(hero, FEAST.mana),
     cooldown: FEAST.cooldown * cooldownMultiplier, souls: FEAST.souls, duration: FEAST.duration,
     attackSpeed: getFeastAttackSpeed(hero), castSpeed: getFeastCastSpeed(hero), bonusSouls: FEAST.bonusSouls,
   };
@@ -65,14 +66,14 @@ export function getAbilityStats(hero, slot) {
   if (slot === 'R') {
     const fearDuration = .7 + getTalentBonus(hero, 'fearPerWave');
     return {
-      rank, maxRank: 3, castPoint: 1.67 * castScale, mana: [150, 175, 200][index] * manaMultiplier,
+      rank, maxRank: 3, castPoint: 1.67 * castScale, mana: getManaCost(hero, [150, 175, 200][index]),
       cooldown: requiemCooldown(index, cooldownMultiplier, hasActiveScepter(hero)),
       cooldownMultiplier, damage: [80, 120, 160][index],
       fearDuration, fearCap: 2.15 * (fearDuration / .7),
     };
   }
   if (Object.hasOwn(RAZE.distances, slot)) return {
-    rank, maxRank: 4, castPoint: 0.55 * castScale, mana: 75 * manaMultiplier, cooldown: 10 * cooldownMultiplier,
+    rank, maxRank: 4, castPoint: 0.55 * castScale, mana: getManaCost(hero, 75), cooldown: 10 * cooldownMultiplier,
     damage: [90, 160, 230, 300][index] + getTalentBonus(hero, 'razeDamage'),
     stackDamage: [50, 60, 70, 80][index] + getTalentBonus(hero, 'razeStackDamage'),
     addsAttack: Boolean(getTalentBonus(hero, 'razeAttack')),
@@ -233,7 +234,7 @@ function advanceWave(state, wave, dt, dealMagicDamage) {
     wave.hitIds.add(target.id);
     const damage = dealMagicDamage(state, hero, target, wave.damage);
     if (wave.returning && damage > 0 && casterAlive && hero.alive && hero.hp < hero.maxHp) {
-      hero.hp = Math.min(hero.maxHp, hero.hp + damage * AGHANIM.scepter.returnHeal);
+      restoreHealth(hero, damage * AGHANIM.scepter.returnHeal);
       wave.healed = true;
     }
     if (state.matchResult) return true;

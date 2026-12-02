@@ -4,6 +4,7 @@ import { getElevation, laneToWorld } from './map.js';
 import { distanceBetween, moveUnit, resolveAlliedHeroCollision } from './movement.js';
 import { getMoveSpeed, toWorldSpeed } from './modifiers.js';
 import { isEnemy, nearestEnemyIn, setAttackTarget } from './targeting.js';
+import { isEntityVisible, isInvisible } from './vision.js';
 import { isStructureInvulnerable } from './structures.js';
 import { hasLineOfSight } from './vision.js';
 
@@ -70,10 +71,11 @@ export function drawCreepAggro(state, hero) {
 
 export function chooseCreepTarget(state, creep) {
   const forced = state.entities[creep.aggroTargetId];
-  if (state.matchTime < creep.aggroUntil - 1e-8 && isEnemy(creep, forced)) return forced;
+  const detectable = (unit) => !isInvisible(unit) || isEntityVisible(state, creep.team, unit);
+  if (state.matchTime < creep.aggroUntil - 1e-8 && isEnemy(creep, forced) && detectable(forced)) return forced;
   creep.aggroTargetId = null;
   return nearestEnemyIn(state.units, creep, DETECTION_RANGE, (unit) => unit.type !== 'courier' && unit.type !== 'neutral'
-    && !isStructureInvulnerable(state, unit)
+    && !isStructureInvulnerable(state, unit) && detectable(unit)
     && (getElevation(unit.x, unit.y) !== 2 || hasLineOfSight(creep, unit, state)));
 }
 

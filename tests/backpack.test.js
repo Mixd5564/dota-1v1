@@ -158,6 +158,7 @@ test('full inventories receive overflow in the backpack and use its components f
   assert.equal(getItemPrice(hero, 'power_treads', state), 900);
   assert.ok(game.pinQuickbuy('power_treads'));
   assert.ok(game.buyQuickbuy());
+  assert.ok(game.buyQuickbuy());
   assert.equal(hero.backpack[0].id, 'power_treads');
   assert.equal(hero.backpack[0].treadAttr, 'str');
 

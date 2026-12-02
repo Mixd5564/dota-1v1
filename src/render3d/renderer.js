@@ -2,7 +2,7 @@ import * as T from 'three';
 import { renderPixelRatio } from '../settings/graphicsPresets.js';
 import { createEnvironment } from './environment3d.js';
 import { map } from '../engine/map.js';
-import { isEntityVisible, isPointVisible } from '../engine/vision.js';
+import { isEntityVisible, isInvisible } from '../engine/vision.js';
 import { isHoverTarget } from '../engine/targeting.js';
 import { PLANTED_RADIUS } from '../engine/trees.js';
 import { terrainHeight } from './coords.js';
@@ -270,9 +270,9 @@ export function createRenderer(canvas, fog, camera) {
       const hovered = isHoverTarget(state.hero, target) && live.has(target) ? target : null;
       for (const [u, a] of actors)
         if (!live.has(u)) {
-          if (a.mesh.userData.tint) tintModel(a.mesh, null);
+          if (a.mesh.userData.tint || a.mesh.userData.translucent) tintModel(a.mesh, null);
           if (u.alive === false &&
-              (u.structure || u.team === state.hero.team || isPointVisible(state, state.hero.team, u.x, u.y))) {
+              isEntityVisible(state, team, u)) {
             a.deathTime ??= performance.now();
             const fade = (performance.now() - a.deathTime) / (u.structure === 'Ancient' ? 780 : 450);
             if (fade < 1) {
@@ -331,7 +331,10 @@ export function createRenderer(canvas, fog, camera) {
         }
         const hit = t - (u.hitAt ?? -Infinity) < .09;
         const tint = u === hovered ? (u.team === state.hero.team ? 'ally' : 'enemy') : hit ? 'hit' : null;
-        if (tint !== (a.mesh.userData.tint ?? null)) tintModel(a.mesh, tint);
+        const translucent = u.team === team && isInvisible(u);
+        if (tint !== (a.mesh.userData.tint ?? null) || translucent !== Boolean(a.mesh.userData.translucent)) {
+          tintModel(a.mesh, tint, translucent);
+        }
         animateActor(a, u, t);
         if (u.structure) animateTower(a.mesh, t, night);
         a.hit.position.copy(a.mesh.position);

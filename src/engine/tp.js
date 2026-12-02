@@ -1,5 +1,6 @@
 import { isWtfMode } from './config.js';
 import { resolveCliffCollision } from './map.js';
+import { breakInvisibility, getCooldown, getManaCost } from './modifiers.js';
 import { clearPath, distanceBetween } from './movement.js';
 import { queueSound, TP_CHANNEL_SOUND, TP_COMPLETE_SOUND } from './soundEvents.js';
 import { setAttackTarget } from './targeting.js';
@@ -24,7 +25,7 @@ export function getTpTargets(state, hero) {
 
 export function canCastTp(state, hero) {
   return Boolean(hero?.alive && !hero.modifiers.fear && !hero.tpChannel && hero.tpSlot.charges > 0
-    && (isWtfMode(state, hero) || (hero.tpSlot.cooldown === 0 && hero.mana >= TP_MANA)));
+    && (isWtfMode(state, hero) || (hero.tpSlot.cooldown === 0 && hero.mana >= getManaCost(hero, TP_MANA))));
 }
 
 export function startTp(state, hero, x, y) {
@@ -41,10 +42,11 @@ export function startTp(state, hero, x, y) {
     destination = resolveCliffCollision(target.x, target.y,
       target.x + Math.cos(angle) * landing, target.y + Math.sin(angle) * landing, hero.radius);
   }
+  breakInvisibility(hero);
   if (!isWtfMode(state, hero)) {
-    hero.mana -= TP_MANA;
+    hero.mana -= getManaCost(hero, TP_MANA);
     hero.tpSlot.charges--;
-    hero.tpSlot.cooldown = TP_COOLDOWN;
+    hero.tpSlot.cooldown = getCooldown(hero, TP_COOLDOWN);
   }
   hero.tpSlot.fullSellTimer = 0;
   hero.tpChannel = { destination, remaining: TP_DURATION };

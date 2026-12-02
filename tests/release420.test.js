@@ -190,10 +190,10 @@ function exhaustive(observer, target, trees) {
   });
 }
 
-test('grid LOS matches an exhaustive 588-tree reference including planted, cut and cell-boundary trees', () => {
+test('grid LOS matches an exhaustive tree reference including planted, cut and cell-boundary trees', () => {
   const { state } = fixture();
   state.trees = createTrees();
-  assert.equal(state.trees.length, 588);
+  assert.equal(state.trees.filter((tree) => !tree.isBoundary).length, 588);
   let seed = 420;
   const random = () => ((seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 4294967296);
   const check = (observer, target) => assert.equal(hasLineOfSight(observer, target, state),

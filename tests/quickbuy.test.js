@@ -4,9 +4,9 @@ import { createLaneMatch } from './laneMatch.js';
 import { getAvailableItems } from '../src/engine/items.js';
 import { getNextAffordableQuickbuyItem, getQuickbuyComponents } from '../src/engine/quickbuy.js';
 
-test('Quickbuy plans components by multiplicity and gates the final assembly price', () => {
-  assert.deepEqual(getQuickbuyComponents('power_treads', []), ['boots', 'power_treads']);
-  assert.deepEqual(getQuickbuyComponents('power_treads', [{ id: 'boots' }]), ['power_treads']);
+test('Quickbuy plans components by multiplicity and accounts for Power Treads alternatives', () => {
+  assert.deepEqual(getQuickbuyComponents('power_treads', []), ['boots', 'gloves', 'belt_of_strength']);
+  assert.deepEqual(getQuickbuyComponents('power_treads', [{ id: 'boots' }]), ['gloves', 'belt_of_strength']);
   assert.deepEqual(getQuickbuyComponents('magic_wand', ['iron_branch']), ['magic_stick', 'iron_branch', 'recipe_magic_wand']);
   assert.deepEqual(getQuickbuyComponents('magic_wand', ['magic_stick', 'iron_branch', 'iron_branch']), ['recipe_magic_wand']);
   assert.deepEqual(getQuickbuyComponents('magic_wand', ['magic_wand']), []);
@@ -14,8 +14,8 @@ test('Quickbuy plans components by multiplicity and gates the final assembly pri
   assert.deepEqual(getQuickbuyComponents('missing'), []);
   assert.equal(getNextAffordableQuickbuyItem('magic_wand', [], 50), 'iron_branch');
   assert.equal(getNextAffordableQuickbuyItem('magic_wand', [], 149, (item) => item !== 'iron_branch'), null);
-  assert.equal(getNextAffordableQuickbuyItem('power_treads', ['boots'], 899), null);
-  assert.equal(getNextAffordableQuickbuyItem('power_treads', ['boots'], 900), 'power_treads');
+  assert.equal(getNextAffordableQuickbuyItem('power_treads', ['boots'], 449), null);
+  assert.equal(getNextAffordableQuickbuyItem('power_treads', ['boots', 'robe'], 450), 'gloves');
 });
 
 test('Quickbuy assembles using inventory, stash and courier without double-paying or double-delivering', () => {

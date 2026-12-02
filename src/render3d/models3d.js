@@ -16,28 +16,38 @@ export const hoverColors = { ally: 0xc3ef65, enemy: 0xff6842 };
 const tintColors = { hit: 0xffc0a8, ...hoverColors };
 const fixedGlow = new Set(['Soul core', 'Soul seams', 'Ember mask', 'Ember mantle', 'Faction ring', 'Animated talons']);
 const tintMaterials = new WeakMap();
-function tintMaterial(original, tint) {
+function tintMaterial(original, tint, translucent) {
   let variants = tintMaterials.get(original);
   if (!variants) tintMaterials.set(original, variants = {});
-  if (!variants[tint]) {
-    const color = new T.Color(tintColors[tint]);
+  const key = `${tint}-${translucent}`;
+  if (!variants[key]) {
     const bright = original.clone();
-    bright.color?.lerp(color, tint === 'hit' ? .55 : .33);
-    bright.emissive?.copy(color).multiplyScalar(.26);
-    variants[tint] = bright;
+    if (tint) {
+      const color = new T.Color(tintColors[tint]);
+      bright.color?.lerp(color, tint === 'hit' ? .55 : .33);
+      bright.emissive?.copy(color).multiplyScalar(.26);
+    }
+    if (translucent) {
+      bright.transparent = true;
+      bright.opacity *= .42;
+      bright.depthWrite = false;
+    }
+    variants[key] = bright;
   }
-  return variants[tint];
+  return variants[key];
 }
 
-export function tintModel(root, tint) {
+export function tintModel(root, tint, translucent = false) {
   root.userData.tint = tint;
+  root.userData.translucent = translucent;
   root.traverse((part) => {
-    if (!part.isMesh || fixedGlow.has(part.name)) return;
+    if (!part.isMesh) return;
     const original = part.userData.originalMaterial ?? part.material;
-    if (tint) {
+    const partTint = fixedGlow.has(part.name) ? null : tint;
+    if (partTint || translucent) {
       part.userData.originalMaterial = original;
       part.material = Array.isArray(original)
-        ? original.map((material) => tintMaterial(material, tint)) : tintMaterial(original, tint);
+        ? original.map((material) => tintMaterial(material, partTint, translucent)) : tintMaterial(original, partTint, translucent);
     } else if (part.userData.originalMaterial) {
       part.material = original;
       delete part.userData.originalMaterial;
@@ -178,8 +188,9 @@ export function model(unit, key, useAsset = true, localSide = 'radiant') {
       color, emissive: color, emissiveIntensity: .65, roughness: .34, flatShading: true,
     }));
     crystal.material = materials.get(key);
+    if (unit.type === 'shield') add('halo', 0xffd98a, 0, 9, 0, 15, 15);
   }
-  if (useAsset && (!unit.structure || unit.structure === 'T1')) loadModel(key, heights[key]).then((asset) => {
+  if (useAsset && key !== 'rune' && (!unit.structure || unit.structure === 'T1')) loadModel(key, heights[key]).then((asset) => {
     if (asset) {
       if (root.userData.disposed) {
         disposeModel(asset);

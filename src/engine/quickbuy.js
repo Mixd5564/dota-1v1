@@ -1,20 +1,23 @@
-import { ITEMS, UPGRADE_COMPONENTS } from './items.js';
+import { getRecipeComponents, ITEMS, UPGRADE_COMPONENTS } from './items.js';
 
 export function getQuickbuyComponents(targetItemId, ownedItems = []) {
   if (!Object.hasOwn(ITEMS, targetItemId)) return [];
-  const recipe = UPGRADE_COMPONENTS[targetItemId];
-  // Pinning a standalone consumable or item requests one additional purchase.
-  if (!recipe) return [targetItemId];
-
   const ids = ownedItems.map((item) => typeof item === 'string' ? item : item?.id);
+  const recipe = getRecipeComponents(targetItemId, ids);
+  if (!recipe) return [targetItemId];
   if (ids.includes(targetItemId)) return [];
-  const missing = [];
-  for (const id of recipe) {
-    const index = ids.indexOf(id);
-    if (index >= 0) ids.splice(index, 1);
-    else missing.push(id);
+  function missingParts(parts) {
+    return parts.flatMap((id) => {
+      const index = ids.indexOf(id);
+      if (index >= 0) {
+        ids.splice(index, 1);
+        return [];
+      }
+      const subparts = getRecipeComponents(id, ids);
+      return subparts ? missingParts(subparts) : [id];
+    });
   }
-  return ITEMS[recipe.at(-1)].recipeFor ? missing : [...missing, targetItemId];
+  return missingParts(recipe);
 }
 
 export function getQuickbuyPrice(targetItemId, itemId) {

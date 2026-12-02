@@ -4,6 +4,7 @@ import { AGHANIM, ATTRIBUTE_STATS, BACKPACK_ACTIVATION_DELAY, BACKPACK_COOLDOWN_
 import { map } from './map.js';
 import { distanceBetween } from './movement.js';
 import { activateStoredRune, BOTTLE_CAPACITY } from './runes.js';
+import { breakInvisibility, getCooldown, getManaCost, restoreHealth, restoreMana } from './modifiers.js';
 import { queueSound } from './soundEvents.js';
 import { isEntityVisible } from './vision.js';
 import { getWardItem, getWardPlacementRange, SENTRY_ITEM, SENTRY_TRUE_SIGHT, takeWardStock, WARD_ITEM } from './wards.js';
@@ -12,6 +13,9 @@ import { BRANCH_RANGE, cutTree, PLANTED_LIFETIME, plantTree, TANGO_RANGE } from 
 import { syncAttackCooldown } from './attributes.js';
 import { FULL_SELL_TIME } from './sellback.js';
 import { getSoulLimit } from './talents.js';
+
+export const ARCANE_BOOTS_RADIUS = 684;
+const BASILIUS_AURA = Object.freeze({ permanent: true, manaRegen: 1 });
 
 export const ITEMS = {
   [AGHANIM.scepter.id]: { name: "Aghanim's Scepter", cost: 4200, attributes: { all: 10 },
@@ -50,7 +54,31 @@ export const ITEMS = {
     attributes: { all: 3 },
     description: 'До 20 зарядов, по 15 HP и маны за заряд. КД 13 с.' },
   power_treads: { name: 'Power Treads', cost: 1400, stats: { moveSpeed: 45, attackSpeed: 25 }, attributes: { str: 10, agi: 10, int: 10 }, treadAttr: 'str',
-    description: '+45 к скорости, −15% к интервалу атаки. Сила → Интеллект → Ловкость. Переключение сохраняет долю HP и маны.' },
+    description: 'Сила → Интеллект → Ловкость. Переключение сохраняет долю HP и маны.' },
+  phase_boots: { name: 'Phase Boots', cost: 1450, cooldown: 8, duration: 3,
+    stats: { moveSpeed: 45, attackDamage: 15, armor: 4 },
+    description: 'Ближний бой: +55 MS и +20% MS при Phase. Дальний бой: +45 MS и +10% MS при Phase. Активный эффект на 3 с ускоряет поворот и позволяет проходить сквозь юнитов. КД 8 с.' },
+  arcane_boots: { name: 'Arcane Boots', cost: 1500, cooldown: 50,
+    stats: { moveSpeed: 50, maxMana: 150, manaRegen: 0.25 },
+    description: 'Basilius Aura: +1 маны/с. Replenish Mana: 175 маны союзникам. Радиус обоих эффектов 684. КД 50 с.' },
+  gloves: { name: 'Gloves of Haste', cost: 450, stats: { attackSpeed: 20 } },
+  belt_of_strength: { name: 'Belt of Strength', cost: 450, attributes: { str: 6 } },
+  boots_of_elves: { name: 'Band of Elvenskin', cost: 450, attributes: { agi: 6 } },
+  robe: { name: 'Robe of the Magi', cost: 450, attributes: { int: 6 } },
+  ogre_axe: { name: 'Ogre Axe', cost: 1000, attributes: { str: 10 } },
+  blade_of_alacrity: { name: 'Blade of Alacrity', cost: 1000, attributes: { agi: 10 } },
+  kaya: { name: 'Kaya', cost: 2000, attributes: { int: 16 },
+    stats: { spellAmp: .12, manaRestoration: .30 } },
+  sange: { name: 'Sange', cost: 2000, attributes: { str: 16 },
+    stats: { slowResistance: .25, healthRestoration: .16 } },
+  yasha: { name: 'Yasha', cost: 2000, attributes: { agi: 16 },
+    stats: { attackSpeed: 15, moveSpeedRate: .10 } },
+  kaya_and_sange: { name: 'Kaya and Sange', cost: 4000, attributes: { int: 16, str: 16 },
+    stats: { spellAmp: .16, manaRestoration: .50, manaCostReduction: .25, slowResistance: .25, healthRestoration: .20 } },
+  sange_and_yasha: { name: 'Sange and Yasha', cost: 4000, attributes: { str: 16, agi: 16 },
+    stats: { slowResistance: .25, healthRestoration: .20, attackSpeed: 20, moveSpeedRate: .12 } },
+  yasha_and_kaya: { name: 'Yasha and Kaya', cost: 4000, attributes: { agi: 16, int: 16 },
+    stats: { spellAmp: .16, manaRestoration: .50, attackSpeed: 20, moveSpeedRate: .12, castSpeed: .25 } },
   infused_raindrops: { name: 'Infused Raindrops', cost: 225, charges: 6, cooldown: 7, stats: { manaRegen: 0.8 },
     description: '+0.8 маны/с. Блокирует до 120 магического урона от попадания ≥75. 6 зарядов, КД 7 с.' },
   blink_dagger: { name: 'Blink Dagger', cost: 2250, cooldown: BLINK_COOLDOWN, range: BLINK_RANGE,
@@ -108,12 +136,32 @@ const RECIPES = {
   bracer: ['recipe_bracer', 210, 'circlet', 'gauntlets'],
   null_talisman: ['recipe_null_talisman', 210, 'circlet', 'mantle'],
   cyclone: ['recipe_euls', 675, 'staff_of_wizardry', 'void_stone', 'wind_lace'],
+  kaya: ['recipe_kaya', 550, 'staff_of_wizardry', 'robe'],
+  sange: ['recipe_sange', 550, 'ogre_axe', 'belt_of_strength'],
+  yasha: ['recipe_yasha', 550, 'blade_of_alacrity', 'boots_of_elves'],
+  phase_boots: ['recipe_phase_boots', 950, 'boots'],
+  arcane_boots: ['recipe_arcane_boots', 1000, 'boots'],
 };
-export const UPGRADE_COMPONENTS = { power_treads: ['boots'] };
+export const TREAD_COMPONENTS = { belt_of_strength: 'str', boots_of_elves: 'agi', robe: 'int' };
+export const UPGRADE_COMPONENTS = {
+  power_treads: ['boots', 'gloves', ...Object.keys(TREAD_COMPONENTS)],
+  kaya_and_sange: ['kaya', 'sange'],
+  sange_and_yasha: ['sange', 'yasha'],
+  yasha_and_kaya: ['yasha', 'kaya'],
+};
+const DIRECT_RECIPE_PURCHASES = new Set(['phase_boots', 'arcane_boots']);
+const UNIQUE_STATS = new Set(['spellAmp', 'manaRestoration', 'manaCostReduction', 'slowResistance',
+  'healthRestoration', 'moveSpeedRate', 'castSpeed']);
 for (const [result, [id, cost, ...parts]] of Object.entries(RECIPES)) {
   ITEMS[id] = { name: `Рецепт: ${ITEMS[result].name}`, cost, recipeFor: result,
     description: `Нужен для сборки ${ITEMS[result].name}.` };
   UPGRADE_COMPONENTS[result] = [...parts, id];
+}
+
+export function getRecipeComponents(id, ownedIds) {
+  if (id !== 'power_treads') return UPGRADE_COMPONENTS[id];
+  const attributePart = Object.keys(TREAD_COMPONENTS).find((part) => ownedIds.includes(part)) ?? 'belt_of_strength';
+  return ['boots', 'gloves', attributePart];
 }
 
 export function isInBaseShop(hero) {
@@ -167,13 +215,13 @@ function purchasePlan(hero, itemId, state) {
     || (state?.mode === 'sandbox' && itemId === AGHANIM.shard.id)) && !isInBaseShop(hero);
   const pending = pendingItems(hero, state);
   const components = [];
-  const recipe = !Object.hasOwn(RECIPES, itemId) && UPGRADE_COMPONENTS[itemId];
-  if (recipe) {
+  const recipe = RECIPES[itemId];
+  if (!recipe || DIRECT_RECIPE_PURCHASES.has(itemId)) {
     const available = getAvailableItems(hero, state);
-    for (const id of recipe) {
+    const parts = getRecipeComponents(itemId, available.map((item) => item.id)) ?? [];
+    for (const id of (recipe ? parts.slice(0, -1) : parts)) {
       const index = available.findIndex((item) => item.id === id);
       if (index >= 0) components.push(...available.splice(index, 1));
-      else if (!components.length) break;
     }
   }
   const credit = components.reduce((sum, item) => sum + ITEMS[item.id].cost, 0);
@@ -187,7 +235,7 @@ export function getItemPrice(hero, itemId, state) {
 
 export function canBuyItem(hero, itemId, state) {
   if (!hero || !Object.hasOwn(ITEMS, itemId)) return false;
-  if (Object.hasOwn(RECIPES, itemId)) return false;
+  if (Object.hasOwn(RECIPES, itemId) && !DIRECT_RECIPE_PURCHASES.has(itemId)) return false;
   const { price, destination, remote, pending } = purchasePlan(hero, itemId, state);
   if (itemId === AGHANIM.shard.id) {
     return !(state?.matchTime < 0) && hero.gold >= price && !hero.hasAghsShard
@@ -200,7 +248,8 @@ export function canBuyItem(hero, itemId, state) {
     && (itemId !== 'bottle' || ![...hero.inventory, ...hero.backpack, ...pending].some((item) => item?.id === 'bottle'));
 }
 
-function inventoryStats(inventory) {
+function inventoryStats(hero) {
+  const { inventory } = hero;
   const bonuses = {};
   const points = { str: 0, agi: 0, int: 0 };
   for (const item of inventory) {
@@ -211,7 +260,10 @@ function inventoryStats(inventory) {
     if (item.id === 'enchanted_mango') bonuses.hpRegen = (bonuses.hpRegen ?? 0) + 0.4 * item.charges;
     for (const [key, value] of Object.entries(stats ?? {})) {
       const speedGroup = item.id === 'wind_lace' ? 'laceSpeed' : item.id === 'cyclone' ? 'cycloneSpeed' : 'bootsSpeed';
-      if (key === 'moveSpeed') bonuses[speedGroup] = Math.max(bonuses[speedGroup] ?? 0, value);
+      if (key === 'moveSpeed') {
+        const speed = item.id === 'phase_boots' && !hero.projectileSpeed ? 55 : value;
+        bonuses[speedGroup] = Math.max(bonuses[speedGroup] ?? 0, speed);
+      } else if (UNIQUE_STATS.has(key)) bonuses[key] = Math.max(bonuses[key] ?? 0, value);
       else bonuses[key] = (bonuses[key] ?? 0) + value;
     }
   }
@@ -226,15 +278,16 @@ function inventoryStats(inventory) {
 }
 
 function changeInventory(hero, change, keepRatio = false) {
-  const before = inventoryStats(hero.inventory);
+  const before = inventoryStats(hero);
   const { maxHp, maxMana } = hero;
   change();
-  const after = inventoryStats(hero.inventory);
+  const after = inventoryStats(hero);
   hero.maxMana = maxMana / (1 + (before.bonuses.maxManaRate ?? 0));
   for (const key of new Set([...Object.keys(before.bonuses), ...Object.keys(after.bonuses)])) {
     if (key === 'maxManaRate') continue;
     const delta = (after.bonuses[key] ?? 0) - (before.bonuses[key] ?? 0);
-    if (delta) hero[key === 'attackSpeed' ? 'attackSpeedBonus' : key] += delta;
+    const stat = key === 'attackSpeed' ? 'attackSpeedBonus' : key;
+    if (delta) hero[stat] = (hero[stat] ?? 0) + delta;
   }
   hero.maxManaRate = after.bonuses.maxManaRate ?? 0;
   hero.maxMana *= 1 + hero.maxManaRate;
@@ -257,8 +310,9 @@ function findAssembly(hero, storages, state, incoming, cargo = []) {
   if (incoming && !Object.values(UPGRADE_COMPONENTS).some((parts) => parts.includes(incoming.id))) return null;
   const available = storages.flat().concat(cargo).filter((item) => item && !isItemReserved(hero, item, state));
   if (incoming) available.push(incoming);
-  for (const result of Object.keys(RECIPES)) {
-    const required = UPGRADE_COMPONENTS[result];
+  const ids = available.map((item) => item.id);
+  for (const result of Object.keys(UPGRADE_COMPONENTS)) {
+    const required = getRecipeComponents(result, ids);
     if (incoming && !required.includes(incoming.id)) continue;
     const matched = [];
     for (const id of required) {
@@ -278,6 +332,7 @@ function assemble(hero, storages, state, incoming, cargo = []) {
   if (!craft) return false;
   const { result, matched, storage, slot } = craft;
   const stick = matched.find((item) => item.id === 'magic_stick');
+  const treadAttr = result === 'power_treads' && TREAD_COMPONENTS[matched[2].id];
   const backpackCooldown = storage === hero.inventory
     ? Math.max(...matched.map((item) => item.backpackCooldown ?? 0)) : 0;
   changeInventory(hero, () => {
@@ -293,9 +348,11 @@ function assemble(hero, storages, state, incoming, cargo = []) {
     }
     storage[slot] = { id: result, charges: stick?.charges ?? ITEMS[result].charges ?? null,
       fullSellTimer: Math.min(...matched.map((item) => item.fullSellTimer ?? 0)),
-      cooldown: stick?.cooldown ?? 0, backpackCooldown, storedRune: null, storedRuneTimer: 0 };
+      cooldown: stick?.cooldown ?? 0, backpackCooldown, storedRune: null, storedRuneTimer: 0,
+      ...(treadAttr && { treadAttr }) };
   });
   if (hero.quickbuyTarget === result) hero.quickbuyTarget = null;
+  assemble(hero, storages, state, undefined, cargo);
   return true;
 }
 
@@ -314,7 +371,7 @@ export function buyItem(hero, itemId, state) {
   if (itemId === 'blood_grenade' && state && hero.grenadeReadyAt > state.matchTime) {
     item.cooldown = hero.grenadeReadyAt - state.matchTime;
   }
-  if (treadAttr) item.treadAttr = treadAttr;
+  if (treadAttr) item.treadAttr = TREAD_COMPONENTS[components.find((part) => Object.hasOwn(TREAD_COMPONENTS, part.id))?.id] ?? treadAttr;
   if (assemble(hero, remote ? [hero.stash] : carriedItems(hero), state, item)) return true;
   const stack = !remote && itemId === TP_SCROLL ? hero.tpSlot : destination.storage[destination.slot];
   if (canStack(stack, itemId)) {
@@ -465,36 +522,54 @@ export function useItem(state, hero, slotIndex) {
   const item = hero.inventory[slotIndex];
   const wtf = isWtfMode(state, hero);
   if (!isItemEnabled(item) || (!wtf && item.cooldown > 0)) return false;
-  if (item.id === 'cyclone') return wtf || hero.mana >= ITEMS.cyclone.manaCost ? 'cycloneTarget' : false;
+  if (item.id === 'cyclone') return wtf || hero.mana >= getManaCost(hero, ITEMS.cyclone.manaCost) ? 'cycloneTarget' : false;
   if (hero.modifiers.fear || (hero.tpChannel && item.id !== 'power_treads')) return false;
   if (getWardItem(hero, slotIndex)) return 'wardPlacement';
   if (item.id === 'blood_grenade') return 'grenadePlacement';
   if (item.id === 'blink_dagger') return 'blinkPlacement';
   if (getTreeItem(state, hero, slotIndex)) return item.id === 'iron_branch' ? 'treePlacement' : 'treeTarget';
   if (item.id === 'power_treads') {
+    breakInvisibility(hero);
     item.fullSellTimer = 0;
     changeInventory(hero, () => { item.treadAttr = NEXT_TREAD[item.treadAttr]; }, true);
     queueSound(state, 'treads_toggle', hero);
     return true;
   }
-  if (item.id === 'infused_raindrops') return false;
+  if (item.id === 'phase_boots' || item.id === 'arcane_boots') {
+    breakInvisibility(hero);
+    item.fullSellTimer = 0;
+    item.cooldown = wtf ? 0 : getCooldown(hero, ITEMS[item.id].cooldown);
+    if (item.id === 'phase_boots') {
+      const { duration } = ITEMS.phase_boots;
+      hero.modifiers.phase = { remaining: duration, duration, moveSpeedRate: hero.projectileSpeed ? .10 : .20 };
+    } else {
+      for (const ally of state.units) {
+        if (!ally.alive || ally.team !== hero.team || !Number.isFinite(ally.maxMana)
+          || distanceBetween(ally, hero) > ARCANE_BOOTS_RADIUS) continue;
+        restoreMana(ally, 175);
+        addItemEffect(state, 'replenish_mana', ally, ally === hero);
+      }
+    }
+    return true;
+  }
+  if (item.id === 'infused_raindrops' || (!item.charges && !item.storedRune)) return false;
+  breakInvisibility(hero);
   if (item.id === 'bottle' && activateStoredRune(state, hero, item)) return true;
-  if (!item.charges) return false;
 
   const { buff, heal, mana, maxCharges, cooldown } = ITEMS[item.id];
   if (maxCharges) {
     item.fullSellTimer = 0;
     const amount = item.charges * 15;
-    hero.hp = Math.min(hero.maxHp, hero.hp + amount);
-    hero.mana = Math.min(hero.maxMana, hero.mana + amount);
+    restoreHealth(hero, amount);
+    restoreMana(hero, amount);
     item.charges = 0;
-    item.cooldown = wtf ? 0 : cooldown;
+    item.cooldown = wtf ? 0 : getCooldown(hero, cooldown);
     addItemEffect(state, 'stick_use', hero);
     return true;
   }
-  if (heal) hero.hp = Math.min(hero.maxHp, hero.hp + heal);
+  if (heal) restoreHealth(hero, heal);
   if (mana) {
-    hero.mana = Math.min(hero.maxMana, hero.mana + mana);
+    restoreMana(hero, mana);
     addItemEffect(state, 'mango', hero, false);
     queueSound(state, 'consume', hero);
   }
@@ -527,13 +602,15 @@ export function castTreeItem(state, hero, { slot, item, target }) {
     || distanceBetween(hero, target) > ITEMS[item.id].treeRange + 1e-7) return false;
   if (item.id === 'iron_branch') {
     if (!plantTree(state, target.x, target.y)) return false;
+    breakInvisibility(hero);
     item.fullSellTimer = 0;
     replaceItem(hero, slot, null);
     return true;
   }
   if (!cutTree(target, state)) return false;
+  breakInvisibility(hero);
   if (item.id === 'quelling_blade') {
-    item.cooldown = isWtfMode(state, hero) ? 0 : ITEMS[item.id].cooldown;
+    item.cooldown = isWtfMode(state, hero) ? 0 : getCooldown(hero, ITEMS[item.id].cooldown);
     item.fullSellTimer = 0;
   }
   else {
@@ -576,7 +653,7 @@ export function blockMagicDamage(state, target, incoming, damage) {
   if (slot < 0) return damage;
   const item = target.inventory[slot];
   item.fullSellTimer = 0;
-  item.cooldown = isWtfMode(state, target) ? 0 : ITEMS[item.id].cooldown;
+  item.cooldown = isWtfMode(state, target) ? 0 : getCooldown(target, ITEMS[item.id].cooldown);
   if (--item.charges === 0) replaceItem(target, slot, null);
   addItemEffect(state, 'raindrop_block', target);
   return Math.max(0, damage - 120);
@@ -587,6 +664,18 @@ export function delayBlinkOnDamage(state, target, attacker, damage) {
   if (isWtfMode(state, target)) return;
   for (const item of target.inventory) {
     if (item?.id === 'blink_dagger' && isItemEnabled(item)) item.cooldown = Math.max(BLINK_DAMAGE_LOCK, item.cooldown);
+  }
+}
+
+export function updateBasiliusAura(state) {
+  const sources = state.units.filter((unit) => unit.alive && unit.type === 'hero'
+    && unit.inventory.some((item) => item?.id === 'arcane_boots' && isItemEnabled(item)));
+  for (const hero of state.units) {
+    if (!Number.isFinite(hero.maxMana) || hero.team === 'neutral') continue;
+    if (hero.alive && sources.some((source) => source.team === hero.team
+      && distanceBetween(source, hero) <= ARCANE_BOOTS_RADIUS)) {
+      hero.modifiers.basilius = BASILIUS_AURA;
+    } else delete hero.modifiers.basilius;
   }
 }
 
@@ -605,11 +694,11 @@ export function updateItems(state, hero, dt) {
     if (item) item.cooldown = item.cooldown > dt * BACKPACK_COOLDOWN_RATE + 1e-8
       ? item.cooldown - dt * BACKPACK_COOLDOWN_RATE : 0;
   }
-  for (const item of hero.inventory) {
-    if (item?.id !== 'bottle' || !isItemEnabled(item)) continue;
-    if (hero.modifiers.fountainRejuvenation) item.charges = BOTTLE_CAPACITY;
+  for (const item of [...hero.inventory, ...hero.backpack]) {
+    if (item?.id !== 'bottle') continue;
+    if (isItemEnabled(item) && hero.modifiers.fountainRejuvenation) item.charges = BOTTLE_CAPACITY;
     if (!item.storedRune) continue;
     item.storedRuneTimer = Math.max(0, item.storedRuneTimer - dt);
-    if (item.storedRuneTimer <= 1e-8) activateStoredRune(state, hero, item);
+    if (hero.alive && item.storedRuneTimer <= 1e-8) activateStoredRune(state, hero, item);
   }
 }

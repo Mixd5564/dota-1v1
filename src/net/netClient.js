@@ -1,3 +1,4 @@
+import { getManaCost } from '../engine/modifiers.js';
 import { createEngine } from '../engine/engine.js';
 import { isItemEnabled } from '../engine/config.js';
 import { ITEMS } from '../engine/items.js';
@@ -129,7 +130,7 @@ function replica(send) {
     const hero = state.hero;
     const item = hero.inventory[slot];
     if (!hero.alive || hero.modifiers.cyclone || !isItemEnabled(item) || item.cooldown > 0) return false;
-    if (item.id === 'cyclone') return hero.mana >= ITEMS.cyclone.manaCost ? 'cycloneTarget' : false;
+    if (item.id === 'cyclone') return hero.mana >= getManaCost(hero, ITEMS.cyclone.manaCost) ? 'cycloneTarget' : false;
     if (hero.modifiers.fear || (hero.tpChannel && item.id !== 'power_treads')) return false;
     const aim = {
       observer_ward: 'wardPlacement',

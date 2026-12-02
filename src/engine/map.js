@@ -30,6 +30,8 @@ function createStairs(side) {
 
 export const radiantStairs = createStairs(-1);
 export const direStairs = createStairs(1);
+export const FOREST_FLANK = 545;
+export const FOREST_END = 3285;
 const baseApproach = 2180;
 const baseHighGround = 2280;
 const ancientDistance = 2790;
@@ -130,6 +132,10 @@ function isInside(point, box) {
 
 const wardCollisionBounds = collisionBounds(10);
 
+export function isInsideForestBoundary({ along, across }, radius = 0) {
+  return Math.abs(across) <= FOREST_FLANK - radius && Math.abs(along) <= FOREST_END - radius;
+}
+
 export function isGroundPointWalkable(x, y, radius = 10) {
   if (!Number.isFinite(x) || !Number.isFinite(y) || x < radius || y < radius
     || x > WORLD.width - radius || y > WORLD.height - radius) return false;
@@ -191,7 +197,7 @@ export function getBlinkDestination(hero, x, y) {
     const candidate = { x: clamp(hero.x + dx * scale, WORLD.width), y: clamp(hero.y + dy * scale, WORLD.height) };
     const requested = worldToLane(candidate.x, candidate.y);
     const open = closestOpenPoint(requested, bounds, hero.radius);
-    if (!open) continue;
+    if (!open || !isInsideForestBoundary(open, hero.radius + 25)) continue;
     const point = open === requested ? candidate : laneToWorld(open.along, open.across);
     if (Math.hypot(point.x - hero.x, point.y - hero.y) <= travel + EPSILON) return point;
   }

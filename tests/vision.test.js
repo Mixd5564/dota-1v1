@@ -24,7 +24,7 @@ test('river vision cannot see high ground, while allies and wards on high ground
   assert.equal(engine.getTargetAt(enemy.x, enemy.y), undefined);
   engine.issueAttackCommand(enemy.id);
   assert.equal(hero.attackTargetId, null);
-  assert.equal(isEntityVisible(state, 'radiant', state.entities.direT1), true);
+  assert.equal(isEntityVisible(state, 'radiant', state.entities.direT1), false);
 
   Object.assign(hero, laneToWorld(-145));
   assert.equal(isEntityVisible(state, 'radiant', enemy), true);

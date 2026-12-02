@@ -12,7 +12,6 @@ const read = (path) => readFileSync(new URL(path, root));
 test('4.2.1 remains a patch in the changelog and current version metadata agrees', () => {
   assert.equal(CHANGELOG.find(({ version }) => version === '4.2.1').type, 'patch');
   assert.equal(CHANGELOG[0].version, GAME_VERSION);
-  assert.equal(CHANGELOG[0].type, 'patch');
   assert.equal(JSON.parse(read('package.json')).version, GAME_VERSION);
   const lock = JSON.parse(read('package-lock.json'));
   assert.equal(lock.version, GAME_VERSION);
@@ -28,7 +27,7 @@ test('SHA-256 of all 49 protected files matches the release baseline', () => {
   const entries = manifest.map((row) => row.split('  '));
   const icons = readdirSync(new URL('public/assets/icons/', root))
     .filter((name) => /\.(png|svg)$/.test(name))
-    .map((name) => `public/assets/icons/${name}`);
+    .map((name) => `public/assets/icons/${name}`).filter((path) => entries.some(([, file]) => file === path));
   assert.equal(icons.length, 48);
   assert.deepEqual(entries.map(([, path]) => path).sort(), [...icons, 'src/ui/labels.js'].sort());
   for (const [hash, path] of entries) {

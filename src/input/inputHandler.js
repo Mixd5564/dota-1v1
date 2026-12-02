@@ -1,3 +1,4 @@
+import { getManaCost } from '../engine/modifiers.js';
 import { ABILITY_KEYS } from '../engine/abilities.js';
 import { isItemEnabled, isWtfMode } from '../engine/config.js';
 import { canCastTp, TP_DOUBLE_PRESS_MS, TP_SCROLL } from '../engine/tp.js';
@@ -487,7 +488,7 @@ export function createInputHandler(canvas, engine, camera, hud, {
           : mode === 'wardPlacement' ? getWardItem(hero, slot)
           : mode === 'treeTarget' || mode === 'treePlacement' ? getTreeItem(engine.state, hero, slot)
           : isItemEnabled(item) && (isWtfMode(engine.state, hero)
-            || (!item.cooldown && (ITEMS[item.id].manaCost ?? 0) <= hero.mana));
+            || (!item.cooldown && getManaCost(hero, ITEMS[item.id].manaCost ?? 0) <= hero.mana));
         if (!hero.alive || !ready || (mode !== 'tp' && item !== aimedItem.item)) {
           cancelAim();
         }

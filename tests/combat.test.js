@@ -103,6 +103,7 @@ test('a low-ground shot records the 25% miss roll at launch', () => {
 
 test('chases to attack range and attack-move resumes its waypoint after a kill', () => {
   const chase = setup();
+  chase.state.wards.push({ ...laneToWorld(600), team: 'radiant', expiresAt: 180 });
   chase.issueAttackCommand(chase.direT1.id);
   chase.update(4.5);
   const { radiantHero: hero, direT1: tower } = chase;

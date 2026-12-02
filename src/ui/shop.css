@@ -224,6 +224,18 @@
   gap: 3px;
   padding-top: 7px;
 }
+.shop-build-alternatives, .shop-build-upgrades {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+.shop-build-alternatives {
+  padding: 2px;
+  border: 1px dashed #96774f;
+  border-radius: 3px;
+}
+.shop-build-upgrades { margin-top: 6px; color: #dec8a3; }
 .shop-build-parts::before {
   content: '';
   position: absolute;

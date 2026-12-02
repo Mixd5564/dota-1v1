@@ -1,5 +1,6 @@
 import { isItemEnabled, ITEM_CAST_RANGE } from './config.js';
 import { isWardPointWalkable } from './map.js';
+import { breakInvisibility } from './modifiers.js';
 import { queueSound } from './soundEvents.js';
 
 export const WARD_ITEM = 'observer_ward';
@@ -50,6 +51,7 @@ export function getWardItem(hero, slot) {
 export function placeWard(state, hero, { slot, item, x, y }) {
   if (!hero.alive || !item || getWardItem(hero, slot) !== item || !isWardPointWalkable(x, y)
     || Math.hypot(hero.x - x, hero.y - y) > getWardPlacementRange(item.id) + EPSILON) return false;
+  breakInvisibility(hero);
   const sentry = item.id === SENTRY_ITEM;
   const id = `ward-${state.wardSequence = (state.wardSequence ?? 0) + 1}`;
   const ward = { id, type: 'ward', sentry, alive: true, hp: 2, maxHp: 2, radius: 17,

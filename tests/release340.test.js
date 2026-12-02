@@ -72,6 +72,7 @@ test('attack orders and incoming hits respect the chain including both T4s', () 
   const locked = () => objectives.filter((kind) => isStructureInvulnerable(engine.state, entities['dire' + kind]));
   const verify = (kind, allowed) => {
     const unit = entities['dire' + kind];
+    Object.assign(hero, { x: unit.x, y: unit.y });
     engine.issueStopCommand();
     engine.issueAttackCommand(unit.id);
     assert.equal(hero.attackTargetId, allowed ? unit.id : null);

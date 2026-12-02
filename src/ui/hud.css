@@ -1295,6 +1295,7 @@ body:has(#hero-hud.game-ui-hidden) #world-overlay { visibility: hidden; }
   background: #1b2129; color: var(--hud-text); cursor: pointer;
 }
 .quickbuy-components { display: flex; align-items: center; gap: 3px; min-height: 30px; }
+.quickbuy-target { flex: none; width: 25px; height: 20px; border: 1px solid #6d5a42; border-radius: 3px; }
 .quickbuy-item {
   position: relative; width: min(38px, 24%); min-width: 0; height: 32px; padding: 0;
   border: 1px solid #6d5a42; overflow: hidden; border-radius: 3px;

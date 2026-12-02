@@ -1,17 +1,20 @@
 import { HASTE_MOVE_SPEED, isItemEnabled, ITEM_EFFECT_DURATION } from './config.js';
 import { distanceBetween } from './movement.js';
+import { restoreHealth, restoreMana } from './modifiers.js';
 import { queueSound } from './soundEvents.js';
 
 export const RUNES = {
   water: { name: 'Вода', short: 'Вода', color: '#64eceb' },
-  dd: { name: 'Двойной урон', short: 'DD', color: '#6d9fff', duration: 45, effect: { attackBonus: 0.8 } },
+  dd: { name: 'Двойной урон', short: 'DD', color: '#6d9fff', duration: 45, effect: { attackBonus: 1 } },
   haste: { name: 'Ускорение', short: 'Haste', color: '#ff636d', duration: 22, effect: { fixedMoveSpeed: HASTE_MOVE_SPEED } },
   regen: { name: 'Регенерация', short: 'Regen', color: '#78ed85', duration: 30,
-    effect: { regeneration: { hpRate: 0.06, manaRate: 0.06 }, breakOnDamage: true } },
+    effect: { regeneration: { hpRate: 0.06, manaRate: 0.06 }, breakOnDamage: 'combat' } },
   arcane: { name: 'Волшебство', short: 'Arcane', color: '#d08bff', duration: 50,
     effect: { manaMultiplier: 0.7, cooldownMultiplier: 0.75 } },
+  shield: { name: 'Щит', short: 'Shield', color: '#99dcff', duration: 75 },
+  invis: { name: 'Невидимость', short: 'Invis', color: '#dbc3ff', duration: 45, fade: 2 },
 };
-const POWER_TYPES = ['dd', 'haste', 'regen', 'arcane'];
+export const POWER_TYPES = Object.keys(RUNES).filter((type) => type !== 'water');
 export const BOTTLE_CAPACITY = 3;
 const STORED_RUNE_DURATION = 90;
 export const RUNE_INTERVAL = 120;
@@ -47,26 +50,38 @@ export function activateStoredRune(state, hero, bottle) {
 }
 
 function applyPowerRune(hero, type) {
-  const { duration, effect } = RUNES[type];
-  hero.modifiers[type] = { remaining: duration, ...effect };
+  const { duration, effect, fade = 0 } = RUNES[type];
+  const modifier = { remaining: duration + fade, ...effect };
+  if (type === 'shield') modifier.barrier = modifier.capacity = hero.maxHp * 0.5;
+  hero.modifiers[type] = modifier;
 }
 
 function spawnRune(state, index, type, time) {
-  state.runes[index] = { ...state.map.runeSpots[index], id: `rune-${time}-${index}`, type };
+  state.runes[index] = { ...state.map.runeSpots[index], id: `rune-${time}-${index}-${type}`, type };
 }
 
-export function spawnPowerRune(state, random) {
-  spawnRune(state, Math.floor(random() * state.runes.length),
-    POWER_TYPES[Math.floor(random() * POWER_TYPES.length)], state.matchTime);
+export function spawnWaterRunes(state, time = state.matchTime) {
+  state.map.runeSpots.forEach((_, index) => spawnRune(state, index, 'water', time));
+  return true;
+}
+
+export function spawnPowerRune(state, random, time = state.matchTime) {
+  const spot = Math.floor(random() * state.map.runeSpots.length);
+  const choices = POWER_TYPES.filter((type) => type !== state.lastPowerRune);
+  const type = choices[Math.floor(random() * choices.length)];
+  state.runes.fill(null);
+  spawnRune(state, spot, type, time);
+  state.lastPowerRune = type;
+  return true;
 }
 
 export function updateRunes(state, random) {
   while (state.matchTime + RUNE_EPSILON >= state.nextRuneAt) {
     const time = state.nextRuneAt;
     if (scheduledRuneType(time) === 'water') {
-      state.map.runeSpots.forEach((_, index) => spawnRune(state, index, 'water', time));
+      spawnWaterRunes(state, time);
     } else {
-      spawnRune(state, Math.floor(random() * state.runes.length), POWER_TYPES[Math.floor(random() * POWER_TYPES.length)], time);
+      spawnPowerRune(state, random, time);
     }
     state.nextRuneAt += RUNE_INTERVAL;
   }
@@ -79,13 +94,12 @@ export function pickupRune(state, hero, rune) {
 
   const bottle = findBottle(hero);
   if (rune.type === 'water') {
-    if (bottle && bottle.charges < BOTTLE_CAPACITY) {
-      bottle.charges = Math.min(BOTTLE_CAPACITY, bottle.charges + 2);
-    } else {
-      hero.hp = Math.min(hero.maxHp, hero.hp + 40);
-      hero.mana = Math.min(hero.maxMana, hero.mana + 80);
-    }
-  } else if (bottle && !bottle.storedRune) {
+    if (bottle) bottle.charges = Math.max(2, bottle.charges);
+    restoreHealth(hero, 40);
+    restoreMana(hero, 80);
+  } else if (bottle) {
+    if (bottle.storedRune) activateStoredRune(state, hero, bottle);
+    bottle.charges = BOTTLE_CAPACITY;
     bottle.storedRune = rune.type;
     bottle.storedRuneTimer = STORED_RUNE_DURATION;
   } else {

@@ -215,13 +215,14 @@ test('Blink crosses cliffs, snaps blocked landings, clears orders and applies th
   item.cooldown = 0;
   engine.levelUpAbility(hero.id, 'raze');
   engine.castAbility(hero.id, 'Q');
-  const across = laneToWorld(200, 1000);
+  const across = laneToWorld(1200, 270);
   assert.equal(engine.issueBlinkCommand(0, across.x, across.y), true);
   near(Math.hypot(hero.x - end.x, hero.y - end.y), BLINK_OVERSHOOT_RANGE);
   assert.equal(hero.casting, null);
 
   item.cooldown = 0;
-  const cliff = laneToWorld(132, 800);
+  Object.assign(hero, end);
+  const cliff = laneToWorld(132, 270);
   assert.equal(engine.issueBlinkCommand(0, cliff.x, cliff.y), true);
   assert.ok(isWardPointWalkable(hero.x, hero.y));
   assert.ok(Math.abs(worldToLane(hero.x, hero.y).along - 132) >= 22 - 1e-7);

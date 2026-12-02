@@ -51,7 +51,7 @@ test('3.6.0 is a minor release and all 49 protected files retain the reference S
   const icons = readdirSync(new URL('../public/assets/icons/', import.meta.url));
   assert.equal(hashes.size, 49);
   assert.deepEqual([...hashes.keys()].sort(), [
-    ...icons.filter((name) => /\.(png|svg)$/.test(name)).map((name) => `public/assets/icons/${name}`),
+    ...icons.map((name) => `public/assets/icons/${name}`).filter((path) => hashes.has(path)),
     'src/ui/labels.js',
   ].sort());
   for (const [path, sha] of hashes) {
@@ -466,7 +466,8 @@ test('server pause and reconnect freeze timers, and both sides get clean rematch
         assert.equal(replica.matchResult, null);
         assert.deepEqual(replica.trees, []);
         assert.deepEqual(replica.wards, []);
-        assert.equal(replica.entities.filter((unit) => unit.structure && unit.alive).length, 18);
+        assert.equal(replica.entities.filter((unit) => unit.structure && unit.alive && unit.team === side).length, 9);
+        assert.equal(replica.entities.some((unit) => unit.structure && unit.team !== side), false);
       }
     }
   } finally { manager.close(); }

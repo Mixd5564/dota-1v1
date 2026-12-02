@@ -16,6 +16,6 @@ test('the next rune follows the water and power spawn schedule', () => {
     state.matchTime = time;
     updateRunes(state, () => 0);
     assert.equal(getNextRuneInfo(time).time, state.nextRuneAt);
-    if (time) assert.equal(state.runes[0].type, time < 360 ? 'water' : 'dd');
+    if (time) assert.equal(state.runes[0].type, time < 360 ? 'water' : time === 360 ? 'dd' : 'haste');
   }
 });

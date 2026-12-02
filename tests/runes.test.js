@@ -46,14 +46,13 @@ test('water spawns at 2 and 4 minutes on both river spots, then each power spawn
   assert.deepEqual(state.runes.map(({ type }) => type), ['water', 'water']);
   assert.notEqual(state.runes[0], first[0]);
   assert.notEqual(state.runes[1], first[1]);
-  const secondSpot = state.runes[1];
   game.update(120);
   assert.equal(state.runes[0].type, 'dd');
-  assert.equal(state.runes[1], secondSpot);
+  assert.equal(state.runes[1], null);
   const power = state.runes[0];
   game.update(120);
   assert.notEqual(state.runes[0], power);
-  assert.equal(state.runes[1], secondSpot);
+  assert.equal(state.runes[1], null);
 });
 
 test('a rune order paths to pickup at 70 px while ordinary movement picks up at 48 px', () => {
@@ -81,13 +80,13 @@ test('a rune order paths to pickup at 70 px while ordinary movement picks up at 
   assert.equal(game.state.runes[0], null);
 });
 
-test('DD adds 80% base attack damage, and Haste ignores Boots and slows', () => {
+test('DD adds 100% base attack damage, and Haste ignores Boots and slows', () => {
   const game = setup({ mode: 'sandbox' });
   const { hero } = game;
   game.buyItem(hero.id, 'iron_branch');
   game.buyItem(hero.id, 'boots');
   collect(game, 'dd');
-  near(getAttackDamage(hero), 53 + 52 * 0.8);
+  near(getAttackDamage(hero), 53 + 52);
   assert.equal(hero.modifiers.dd.remaining, 45);
   hero.modifiers.razeStack = { remaining: 7, slow: 0.3 };
   collect(game, 'haste');

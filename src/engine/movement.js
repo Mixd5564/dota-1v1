@@ -13,9 +13,10 @@ export function turnToward(hero, x, y, dt) {
   const heading = Math.atan2(y - hero.y, x - hero.x);
   const delta = heading - hero.angle;
   const turn = Math.atan2(Math.sin(delta), Math.cos(delta));
-  const turnTime = Math.abs(turn) / hero.turnRate;
+  const turnRate = hero.turnRate * (hero.modifiers?.phase ? 2 : 1);
+  const turnTime = Math.abs(turn) / turnRate;
   if (turnTime > dt) {
-    hero.angle += Math.sign(turn) * hero.turnRate * dt;
+    hero.angle += Math.sign(turn) * turnRate * dt;
     return 0;
   }
   hero.angle = heading;
@@ -42,7 +43,7 @@ export function moveUnit(unit, x, y, slide = true, trees) {
 }
 
 export function resolveAlliedHeroCollision(creep, hero, previousX, previousY) {
-  if (hero.modifiers?.cyclone) return false;
+  if (hero.modifiers?.cyclone || hero.modifiers?.phase) return false;
   const minimum = creep.radius + hero.radius;
   const distance = distanceBetween(creep, hero);
   if (distance >= minimum - 1e-7) {

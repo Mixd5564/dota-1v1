@@ -109,7 +109,7 @@ test('Tango survives damage, Faerie Fire heals and removes its bonus, and Salve 
   assert.equal(hero.inventory[0], null);
 });
 
-test('Bottle consumes charges for healing, gains two from Water and refills under the fountain aura', () => {
+test('Bottle consumes charges for healing, refills to two from Water and refills under the fountain aura', () => {
   const game = setup();
   const { hero, state, buyItem, useItem, issueStopCommand, update } = game;
   hero.gold = 675;
@@ -129,10 +129,7 @@ test('Bottle consumes charges for healing, gains two from Water and refills unde
   assert.equal(hero.modifiers.bottle, undefined);
   const { hp, mana } = hero;
   collect(game, 'water');
-  assert.equal(bottle.charges, 3);
-  assert.equal(hero.hp, hp);
-  assert.equal(hero.mana, mana);
-  collect(game, 'water');
+  assert.equal(bottle.charges, 2);
   near(hero.hp, hp + 40);
   near(hero.mana, mana + 80);
 
@@ -160,10 +157,10 @@ test('Bottle stores one power rune and activates it manually or automatically at
   assert.equal(bottle.storedRune, 'dd');
   assert.equal(bottle.storedRuneTimer, 90);
   collect(game, 'haste');
-  assert.equal(hero.modifiers.haste.remaining, 22);
-  assert.equal(bottle.storedRune, 'dd');
-  assert.equal(useItem(hero.id, 0), true);
   assert.equal(hero.modifiers.dd.remaining, 45);
+  assert.equal(bottle.storedRune, 'haste');
+  assert.equal(useItem(hero.id, 0), true);
+  assert.equal(hero.modifiers.haste.remaining, 22);
   assert.equal(bottle.storedRune, null);
   assert.equal(bottle.charges, 3);
   bottle.charges = 1;

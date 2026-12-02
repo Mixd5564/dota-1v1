@@ -182,8 +182,12 @@ test('both clients get the host’s win condition, synchronized objectives and t
       for (const player of [host, guest]) {
         const opening = await player.until('snapshot');
         assert.equal(opening.state.winCondition, winCondition);
-        assert.equal(opening.state.entities.filter(({ structure }) => structure).length, 18);
-        assert.ok(find(opening, 'direT2').invulnerable && find(opening, 'direT2').backdoorActive);
+        const { localSide } = opening.state;
+        const structures = opening.state.entities.filter(({ structure }) => structure);
+        assert.equal(structures.length, 9);
+        assert.ok(structures.every(({ team }) => team === localSide));
+        const tower = find(opening, localSide + 'T2');
+        assert.ok(tower.invulnerable && tower.backdoorActive);
       }
 
       const { state, issueStopCommand } = server.manager.rooms.get(code).match.engine;
@@ -195,7 +199,7 @@ test('both clients get the host’s win condition, synchronized objectives and t
       }
       if (winCondition === 'ancient') {
         const creep = state.creeps.find((unit) => unit.team === 'radiant');
-        Object.assign(creep, laneToWorld(1100), { moveSpeed: 0 });
+        Object.assign(creep, laneToWorld(1200), { moveSpeed: 0 });
         for (const [along, side] of [[2880, 'radiant'], [-2880, 'dire']]) {
           const hero = state.entities[side + 'Hero'];
           Object.assign(hero, laneToWorld(along), { hp: 3000, maxHp: 3000 });

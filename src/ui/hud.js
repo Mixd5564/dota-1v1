@@ -8,7 +8,7 @@ import { hasBackdoor, isStructure, isStructureInvulnerable, STRUCTURE_LABELS } f
 import { GLYPH_DURATION, GLYPH_COOLDOWN, canActivateGlyph, glyphCooldown } from '../engine/glyph.js';
 import { getAttackSpeed, getAttribute, getFrostAttackTimeFactor, getMagicResistanceBreakdown } from '../engine/attributes.js';
 import { ITEMS, getAttributeBonuses, getSellPrice, hasPendingShard, isInBaseShop, isItemReserved } from '../engine/items.js';
-import { getAttackDamage, getEffectiveArmor, getEffectiveHpRegen, getEffectiveManaRegen, getMoveSpeed } from '../engine/modifiers.js';
+import { getAttackDamage, getEffectiveArmor, getEffectiveHpRegen, getEffectiveManaRegen, getManaCost, getMoveSpeed } from '../engine/modifiers.js';
 import { distanceBetween } from '../engine/movement.js';
 import { NEUTRAL_VARIANTS } from '../engine/neutrals.js';
 import { getLevelProgress } from '../engine/progression.js';
@@ -68,7 +68,7 @@ function courierStatus(courier, hero) {
 function debugCoords({ x, y }) {
   return `${String(Math.round(x)).padStart(4)}  ${String(Math.round(y)).padStart(4)}`;
 }
-const RUNE_LABELS = { water: 'Water Rune', dd: 'Double Damage', haste: 'Haste', regen: 'Regeneration', arcane: 'Arcane' };
+const RUNE_LABELS = { water: 'Water Rune', dd: 'Double Damage', haste: 'Haste', regen: 'Regeneration', arcane: 'Arcane', shield: 'Shield', invis: 'Invisibility' };
 const SHIELD_ICON = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2 21 6v6c0 4-3.5 7.5-9 10-5.5-2.5-9-6-9-10V6z"/><path d="m8 12 3 3 5-6"/></svg>';
 const STAT_ICONS = {
   attackSpeed: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 13V6a1.5 1.5 0 0 1 3 0v5-7a1.5 1.5 0 0 1 3 0v7-6a1.5 1.5 0 0 1 3 0v7-4a1.5 1.5 0 0 1 3 0v8l-3 5H9l-5-7a1.5 1.5 0 0 1 2-2l1 1Z"/></svg>',
@@ -92,10 +92,14 @@ const EFFECTS = {
   backdoor: ['Защита от бэкдора', null, null, 'Урон снижен на 50%. Постройка восстанавливает до 90 HP/с, пока рядом нет вражеских линейных крипов.'],
   fountainSwipes: ['Нарастающий урон Фонтана', 'fountain', 5, 'Следующий выстрел наносит +3 урона за каждый стак.', true],
   fountainRejuvenation: ['Восстановление фонтана', 'fountain', FOUNTAIN_REJUVENATION.duration, '+5% макс. HP и +6% макс. маны в секунду.'],
-  dd: [RUNE_LABELS.dd, 'bottle_dd', RUNES.dd.duration, '+80% к базовому урону.'],
+  dd: [RUNE_LABELS.dd, 'bottle_dd', RUNES.dd.duration, '+100% к базовому урону.'],
   haste: [RUNE_LABELS.haste, 'bottle_haste', RUNES.haste.duration, `Скорость передвижения ${HASTE_MOVE_SPEED}. Замедления не действуют.`],
-  regen: [RUNE_LABELS.regen, 'bottle_regen', RUNES.regen.duration, '+6% макс. HP и маны в секунду. Урон героя или вышки прерывает эффект.'],
-  arcane: [RUNE_LABELS.arcane, 'bottle_arcane', RUNES.arcane.duration, '−30% к расходу маны и −25% ко времени перезарядки способностей.'],
+  regen: [RUNE_LABELS.regen, 'bottle_regen', RUNES.regen.duration, '+6% макс. HP и маны в секунду. Урон вражеского героя, крипа, нейтрала или башни прерывает эффект.'],
+  arcane: [RUNE_LABELS.arcane, 'bottle_arcane', RUNES.arcane.duration, '−30% к расходу маны и −25% ко времени перезарядки способностей и предметов.'],
+  shield: [RUNE_LABELS.shield, 'bottle_shield', RUNES.shield.duration, 'Барьер поглощает урон, пока сохраняется его прочность.'],
+  invis: [RUNE_LABELS.invis, 'bottle_invis', RUNES.invis.duration + RUNES.invis.fade, 'Невидимость активируется через 2 с. Атака и каст её снимают. True Sight раскрывает героя.'],
+  phase: ['Phase', 'phase_boots', ITEMS.phase_boots.duration, ITEMS.phase_boots.description],
+  basilius: ['Basilius Aura', 'arcane_boots', null, '+1 маны в секунду.'],
   bottle: ['Bottle', 'bottle_3', ITEMS.bottle.buff.remaining, '+40 HP и +22 маны в секунду.'],
   tango: [ITEMS.tango.name, 'tango', ITEMS.tango.buff.remaining, ITEMS.tango.description],
   salve: [ITEMS.salve.name, 'salve', ITEMS.salve.buff.remaining, ITEMS.salve.description],
@@ -108,14 +112,14 @@ const EFFECTS = {
   neutralFrost: ['Морозная атака', null, 1.5, '−25% скорости передвижения и −25 скорости атаки.', true],
   neutralSpeedAura: ['Аура скорости', null, null, '+12% скорости передвижения.'],
   neutralManaAura: ['Аура маны', null, null, '+2,5 маны в секунду.'],
-  presence: [ABILITY_LABELS.D, 'D', null, 'Броня снижена, пока герой в зоне вражеской ауры.', true],
+  presence: [ABILITY_LABELS.D, 'P', null, 'Броня снижена, пока герой в зоне вражеской ауры.', true],
 };
 
 function itemType(item) {
   if (item.recipeFor) return 'Свиток рецепта';
   if (item === ITEMS[AGHANIM.shard.id]) return 'Постоянное улучшение';
   const active = item.maxCharges || item.treadAttr || item.treeRange || item === ITEMS.blink_dagger
-    || item.manaCost || (item.charges && item !== ITEMS.infused_raindrops);
+    || item.manaCost || item === ITEMS.phase_boots || item === ITEMS.arcane_boots || (item.charges && item !== ITEMS.infused_raindrops);
   return active ? (item.stats || item.attributes ? 'Активный и пассивный' : 'Активный предмет') : 'Пассивный предмет';
 }
 
@@ -399,7 +403,7 @@ export function createHUD(root, engine, onRematch = () => {}, {
           <span class="tp-disc">${iconMarkup('tp_scroll')}<span class="tp-tint"></span><span class="cooldown" data-field="tp-cooldown"></span>
             ${castMarkup('TP')}</span>
           <kbd data-field="bind-tp"></kbd>
-          <small class="tp-mana">${TP_MANA}</small><small data-field="tp-count"></small>
+          <small class="tp-mana" data-field="tp-mana">${TP_MANA}</small><small data-field="tp-count"></small>
           <span class="ability-tooltip" id="tp-tip" role="tooltip"><strong>Town Portal Scroll</strong>
             <span>${ITEMS.tp_scroll.description}</span></span>
         </button>
@@ -527,7 +531,7 @@ export function createHUD(root, engine, onRematch = () => {}, {
     if (badge.hidden) return;
     const { type, remaining } = getNextRuneInfo(engine.state.matchTime);
     const time = formatMatchClock(Math.ceil(remaining)).replace(/^0(?=\d:)/, '');
-    setText(badge, `${type === 'water' ? 'Руна воды' : 'Активная руна'} · ${time}`);
+    setText(badge, `${type === 'water' ? 'Руна воды' : 'Руна усиления'} · ${time}`);
     const { phase, timeUntilSwitch } = engine.state.dayNight;
     setText(phaseBadge, `${phase === 'day' ? 'Ночь' : 'День'} через ${formatMatchClock(Math.ceil(timeUntilSwitch)).replace(/^0(?=\d:)/, '')}`);
   }
@@ -990,10 +994,11 @@ export function createHUD(root, engine, onRematch = () => {}, {
         badge.style.setProperty('--effect-progress', maxDuration && Number.isFinite(remaining)
           ? `${Math.min(100, 100 * remaining / maxDuration)}%` : '100%');
         fields[`time-${id}`].textContent = id === 'presence' ? `−${reduction}`
+          : id === 'shield' ? `${Math.ceil(effect.barrier)}`
           : effect?.stacks > 0 ? `×${effect.stacks}` : Number.isFinite(remaining)
             ? `${id === 'cyclone' || id === 'feast' ? remaining.toFixed(1) : Math.ceil(remaining)}с` : '';
         fields[`effect-remaining-${id}`].textContent = Number.isFinite(remaining)
-          ? `Осталось ${remaining.toFixed(1)} с` : '';
+          ? `Осталось ${remaining.toFixed(1)} с${id === 'shield' ? ` · ${Math.ceil(effect.barrier)} HP` : ''}` : '';
       }
       inventory.forEach((button, index) => {
         const item = hero.inventory[index];
@@ -1040,6 +1045,7 @@ export function createHUD(root, engine, onRematch = () => {}, {
       glyphButton.classList.toggle('active', fortifying);
       glyphButton.disabled = !canActivateGlyph(engine.state, player.team) || engine.paused || Boolean(engine.state.matchResult);
       tpButton.disabled = readOnly || !canCastTp(engine.state, hero);
+      setText(fields['tp-mana'], Number(getManaCost(hero, TP_MANA).toFixed(2)));
       const courier = engine.state.couriers[player.team];
       const cargo = courier.cargo.map((item) => `${getItemIcon(item)}/${item.charges}`).join(';');
       if (cargo !== lastCargo) {
@@ -1099,7 +1105,7 @@ export function createHUD(root, engine, onRematch = () => {}, {
           rank.innerHTML = '<i class="learned"></i>'.repeat(stats.rank) + '<i></i>'.repeat(stats.maxRank - stats.rank);
         }
         if (manaCost) {
-          setText(manaCost, wtf ? 0 : stats.mana);
+          setText(manaCost, wtf ? 0 : Number(stats.mana.toFixed(2)));
           setText(fields[`mana-tip-${slot}`], `${wtf ? 0 : stats.mana} маны`);
           setText(fields[`cooldown-tip-${slot}`], `${wtf ? 0 : stats.cooldown} с`);
         }

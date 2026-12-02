@@ -189,6 +189,12 @@ export function effects(scene) {
         sparks.spray(end, t, 0xb8a5ff, 12, 32, 46);
         continue;
       }
+      if (p.id === 'replenish_mana') {
+        fade(mark(p, 28 + t * 105, 0x58c9ff, ring, 4), 1 - t);
+        fade(mark(p, 20 + t * 65, 0xb9f1ff, arc, 7 + t * 32), 1 - t);
+        sparks.spray(p, t, 0x8ddaff, 23, 80, 68);
+        continue;
+      }
       if (p.id === 'neutral_heal' || p.id === 'neutral_frost') {
         const heal = p.id === 'neutral_heal', age = Math.max(0, t);
         const color = heal ? 0x7aff96 : 0xa3ddff;
@@ -268,6 +274,17 @@ export function effects(scene) {
     }
     for (const u of state.units) {
       if (!u.alive || !(liveUnits ? liveUnits.has(u) : isEntityVisible(state, state.hero.team, u))) continue;
+      const { dd, haste, regen, arcane, shield, phase } = u.modifiers;
+      const beat = .5 + .5 * Math.sin(state.matchTime * 8);
+      if (dd) fade(mark(u, u.radius + 9 + beat * 3, 0x6d9fff, ring, 6), .65);
+      if (regen) fade(mark(u, u.radius + 6, 0x78ed85, orb, 22), .18 + .12 * beat);
+      if (arcane) fade(mark(u, u.radius + 8, 0xd08bff, arc, 12 + beat * 6), .66).rotation.y = state.matchTime * 2;
+      if (haste || phase) trail(u, 5, 25 + beat * 15, haste ? 0xff6360 : 0xe4c279, 7);
+      if (shield) {
+        const strength = shield.barrier / shield.capacity;
+        fade(mark(u, u.radius + 8, 0x99dcff, shieldGeometry, 22), .12 + strength * .25).scale.y = 34;
+        fade(mark(u, u.radius + 9 + beat * 2, 0xffd98a, ring, 5), .55);
+      }
       if (u.modifiers.neutralFrost) fade(mark(u, u.radius + 3, 0x9ddaec, ring, 5), .7);
       if (u.variant === 'koboldForeman' && u.modifiers.neutralSpeedAura) {
         fade(mark(u, 24 + Math.sin(state.matchTime * 4) * 2, 0xffcf5a), .81);

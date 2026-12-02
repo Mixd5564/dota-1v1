@@ -15,7 +15,8 @@ import { clearPath, setPath } from './movement.js';
 import { grantXp } from './progression.js';
 import { awardGold } from './matchStats.js';
 import { getNextAffordableQuickbuyItem, getQuickbuyComponents, isQuickbuyStepReady } from './quickbuy.js';
-import { findRuneAt, pickupRune, spawnPowerRune, updateRunes } from './runes.js';
+import { breakInvisibility, getCooldown, getManaCost } from './modifiers.js';
+import { findRuneAt, pickupRune, spawnPowerRune, spawnWaterRunes, updateRunes } from './runes.js';
 import { queueSound } from './soundEvents.js';
 import { updateSellTimers } from './sellback.js';
 import { isStructureInvulnerable, updateBackdoor } from './structures.js';
@@ -118,6 +119,7 @@ export function createEngine({ random = Math.random, botEnabled = true, mode, bo
       }
       return false;
     }
+    breakInvisibility(unit);
     if (slot === 'D') {
       activateFeast(state, unit, cast);
       return true;
@@ -244,7 +246,8 @@ export function createEngine({ random = Math.random, botEnabled = true, mode, bo
     });
     halt(hero);
     hero.holdPosition = false;
-    const cooldown = isWtfMode(state, hero) ? 0 : spec.cooldown;
+    breakInvisibility(hero);
+    const cooldown = isWtfMode(state, hero) ? 0 : getCooldown(hero, spec.cooldown);
     hero.grenadeReadyAt = state.matchTime + cooldown;
     for (const item of [...hero.inventory, ...hero.backpack]) if (item?.id === 'blood_grenade') item.cooldown = cooldown;
     consumeItemCharge(hero, slot);
@@ -268,10 +271,11 @@ export function createEngine({ random = Math.random, botEnabled = true, mode, bo
         slot, item: hero.inventory[slot], target, range: spec.range, mode: 'cycloneTarget',
       });
     }
+    breakInvisibility(hero);
     hero.inventory[slot].fullSellTimer = 0;
     if (!isWtfMode(state, hero)) {
-      hero.mana -= spec.manaCost;
-      hero.inventory[slot].cooldown = spec.cooldown;
+      hero.mana -= getManaCost(hero, spec.manaCost);
+      hero.inventory[slot].cooldown = getCooldown(hero, spec.cooldown);
     }
     const effects = target === hero ? ['razeStack', 'blood_grenade', 'fear', 'requiemSlow', 'neutralFrost'] : ['tango', 'salve', 'bottle'];
     if (target === hero) target.cooldownRemaining /= getFrostAttackTimeFactor(hero);
@@ -296,6 +300,7 @@ export function createEngine({ random = Math.random, botEnabled = true, mode, bo
     if (!hero?.alive || hero.tpChannel || item?.id !== 'blink_dagger' || !isItemEnabled(item) || item.cooldown > 0) return false;
     const destination = getBlinkDestination(hero, x, y);
     if (!destination) return false;
+    breakInvisibility(hero);
     const origin = { x: hero.x, y: hero.y, team: hero.team };
     halt(hero);
     const dx = destination.x - hero.x;
@@ -305,7 +310,7 @@ export function createEngine({ random = Math.random, botEnabled = true, mode, bo
     hero.teleportSequence = (hero.teleportSequence ?? 0) + 1;
     hero.x = hero.targetX = destination.x;
     hero.y = hero.targetY = destination.y;
-    item.cooldown = isWtfMode(state, hero) ? 0 : BLINK_COOLDOWN;
+    item.cooldown = isWtfMode(state, hero) ? 0 : getCooldown(hero, BLINK_COOLDOWN);
     item.fullSellTimer = 0;
     addItemEffect(state, 'blink', origin, false, true);
     addItemEffect(state, 'blink', hero, false);
@@ -318,7 +323,7 @@ export function createEngine({ random = Math.random, botEnabled = true, mode, bo
     const item = getTreeItem(state, hero, slot);
     if (!hero?.alive || hero.tpChannel || item?.id !== itemId) return false;
     const target = item.id === 'iron_branch' ? point : state.trees.find((tree) => tree.id === treeId && tree.alive);
-    if (!target || (item.id === 'iron_branch' && !canPlantTree(state, target.x, target.y))) return false;
+    if (!target || target.isBoundary || (item.id === 'iron_branch' && !canPlantTree(state, target.x, target.y))) return false;
     if (target.isPlanted && !isPointVisible(state, hero.team, target.x, target.y)) return false;
     const range = ITEMS[item.id].treeRange;
     const order = { slot, item, target, range };
@@ -547,7 +552,8 @@ export function createEngine({ random = Math.random, botEnabled = true, mode, bo
       }
       return state.sandbox.wtfMode;
     }),
-    sandboxSpawnRune: sandboxAction(() => state.matchTime >= 0 && spawnPowerRune(state, random)),
+    sandboxSpawnRune: sandboxAction((type) => state.matchTime >= 0
+      && (type === 'water' ? spawnWaterRunes(state) : spawnPowerRune(state, random))),
     sandboxSpawnNeutrals: sandboxAction(() => spawnNeutralCamps(state, random)),
     sandboxJumpTo: (id) => {
       if (state.mode !== 'sandbox' || paused) return false;

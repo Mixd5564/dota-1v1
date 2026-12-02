@@ -123,7 +123,7 @@ const courtyard = `
 `;
 
 export function makeTerrain(scene, mask) {
-  const textures = Object.fromEntries(['turf', 'ash', 'stone', 'water'].map((kind) =>
+  const textures = Object.fromEntries(['turf', 'ash', 'stone', 'water', 'limestone', 'basalt'].map((kind) =>
     [kind, makeSurfaceTextures(mask.ownerDocument, kind)]));
   const fog = new T.CanvasTexture(mask);
   fog.minFilter = fog.magFilter = T.LinearFilter;
@@ -209,7 +209,7 @@ export function makeTerrain(scene, mask) {
     mount(geo, mat, name);
   }
 
-  function block({ along, across, length, width, base, height, tint }) {
+  function block({ along, across, length, width, base, height, tint, tileSize }) {
     const bevel = .5;
     const l = length / 2 - bevel, w = width / 2 - bevel;
     const shape = new T.Shape();
@@ -222,10 +222,18 @@ export function makeTerrain(scene, mask) {
     });
     const positions = geo.getAttribute('position');
     const uv = geo.getAttribute('uv');
+    const normals = geo.getAttribute('normal');
     const colors = new Float32Array(positions.count * 3);
     const color = new T.Color(tint);
     for (let i = 0; i < positions.count; i++) {
-      uv.setXY(i, (positions.getX(i) + across) / 47, (positions.getY(i) + along + positions.getZ(i) * .72) / 47);
+      const x = positions.getX(i) + across, y = positions.getY(i) + along, z = positions.getZ(i);
+      if (tileSize) {
+        const topFace = Math.abs(normals.getZ(i)) > .65;
+        const acrossFace = Math.abs(normals.getX(i)) > Math.abs(normals.getY(i));
+        const u = !topFace && acrossFace ? y : x;
+        const v = topFace ? y : z + base;
+        uv.setXY(i, u / tileSize, v / tileSize);
+      } else uv.setXY(i, x / 47, (y + z * .72) / 47);
       color.toArray(colors, i * 3);
     }
     geo.setAttribute('color', new T.BufferAttribute(colors, 3));
@@ -242,19 +250,19 @@ export function makeTerrain(scene, mask) {
 
   function cliff(side, left, right, mat, boundary = bank, low = -10, high = top, name = 'River cliff') {
     const positions = [], uv = [], colors = [], indices = [];
-    const segments = Math.ceil((right - left) / 31);
-    const palette = side < 0 ? [0x514d3b, 0x827b62, 0x6b674f, 0x9b9472]
-      : [0x3e373e, 0x64555a, 0x4c484f, 0x726368];
+    const segments = Math.ceil((right - left) / 35);
+    const palette = side < 0 ? [0xbfc6b3, 0xd9d7c6, 0xb9cbb6, 0xe7e4d7]
+      : [0x86828d, 0xa39ba7, 0x8f8797, 0xc3acaa];
     for (let col = 0; col <= segments; col++) {
       const across = left + (right - left) * col / segments
         + (col === 0 || col === segments ? 0 : Math.sin(col * 8.59) * 7);
       for (let row = 0; row <= 4; row++) {
         const detail = Math.sin(col * 4.23 + row * 7.7);
-        const y = low + (high - low) * row / 4 + (row === 0 || row === 4 ? 0 : detail * 3.5);
-        const inset = row === 0 || row === 4 || col === 0 || col === segments ? 0 : 2 + detail * 3.25;
+        const y = low + (high - low) * row / 4 + (row === 0 || row === 4 ? 0 : detail * 4.5);
+        const inset = row === 0 || row === 4 || col === 0 || col === segments ? 0 : 4 + detail * (side < 0 ? 6 : 8);
         const point = laneToWorld(side * (boundary - inset), across);
         positions.push(point.x, y, point.y);
-        uv.push(across / 62, y / 45);
+        uv.push(across / 96, y / 96);
         const tint = new T.Color(palette[Math.floor((detail + 1) * 1.99)]);
         colors.push(...tint.multiplyScalar(.83 + row * .045).toArray());
         if (row && col) {
@@ -269,26 +277,55 @@ export function makeTerrain(scene, mask) {
     geo.setAttribute('uv', new T.Float32BufferAttribute(uv, 2));
     geo.setAttribute('color', new T.Float32BufferAttribute(colors, 3));
     geo.computeVertexNormals();
-    mount(geo, mat, name, { castShadow: true });
+    const blocks = [geo.toNonIndexed()];
+    geo.dispose();
+    const courseHeight = (high - low) * .32;
+    const columns = Math.ceil((right - left) / (side < 0 ? 63 : 76));
+    const stride = (right - left) / columns;
+    const colorAt = (i) => palette[i % palette.length];
+    for (let row = 0; row < 2; row++) {
+      let start = left;
+      for (let col = 0; start < right - 1; col++) {
+        const shift = row ? -.38 : 0;
+        const end = Math.min(right, left + stride * (col + 1 + shift) + Math.sin(col * 5 + row) * 8);
+        const width = end - start;
+        if (width > 3) blocks.push(block({
+          along: side * (boundary + 4 + Math.sin(col * 4 + row) * 3),
+          across: (start + end) / 2, length: side < 0 ? 25 : 31, width: width - 2,
+          base: low + courseHeight * row, height: courseHeight - 1.7, tint: colorAt(col + row), tileSize: 96,
+        }));
+        start = end;
+      }
+    }
+    for (let col = 0; col < columns; col++) {
+      blocks.push(block({
+        along: side * (boundary + 6), across: left + stride * (col + .5),
+        length: side < 0 ? 29 : 36, width: stride - 1.8, base: high - 4,
+        height: side < 0 ? 6 : 7 + col % 2, tint: colorAt(col + 1), tileSize: 96,
+      }));
+    }
+    masonryBatch(blocks, mat, name, false);
   }
 
   floor(-bank, bank, -extent, extent, -10, surface(0x557268, 'riverbed', textures.stone), 'Riverbed');
   floor(-bank, bank, -extent, extent, 0, surface(0x328c9b, 'water', textures.water), 'River');
   const masonry = surface(0xffffff, 'masonry', textures.stone, { vertexColors: true });
-  const rockFace = surface(0xffffff, 'cliff', textures.stone, { vertexColors: true });
   for (const s of [-1, 1]) {
+    const rockFace = surface(0xffffff, 'cliff', s < 0 ? textures.limestone : textures.basalt, { vertexColors: true });
     const { riverAlong, highAlong, halfWidth: w } = s < 0 ? map.radiantStairs : map.direStairs;
     const biome = s < 0 ? 'radiant' : 'dire';
     const land = surface(0xffffff, biome, s < 0 ? textures.turf : textures.ash);
     for (const [l, r] of [[-extent, -w], [w, extent]]) {
       floor(riverAlong, s * map.baseApproach, l, r, top, land, biome + ' bank');
-      cliff(s, l, r, rockFace);
+      const span = extent - bank;
+      cliff(s, Math.max(l, -span), Math.min(r, span), rockFace);
     }
     floor(highAlong, s * map.baseApproach, -w, w, top, land, biome + ' mid');
     const base = map.baseRamps[s < 0 ? 0 : 1];
     for (const [l, r] of [[-extent, -base.halfWidth], [base.halfWidth, extent]]) {
       floor(base.riverAlong, s * extent, l, r, upper, land, biome + ' base flank');
-      cliff(s, l, r, rockFace, map.baseApproach, top, upper, biome + ' base cliff');
+      const span = extent - map.baseApproach;
+      cliff(s, Math.max(l, -span), Math.min(r, span), rockFace, map.baseApproach, top, upper, biome + ' base cliff');
     }
     const court = surface(s < 0 ? 0xa39c7c : 0x645266, biome + 'court', textures.stone);
     floor(base.highAlong, s * extent, -base.halfWidth, base.halfWidth, upper, court, biome + ' base court');
