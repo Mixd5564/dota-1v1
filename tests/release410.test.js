@@ -208,29 +208,34 @@ test('foreman and priest auras apply in range, heal once per half second and con
   assert.equal(injured.modifiers.neutralManaAura, undefined);
 });
 
-test('ghost waits for an attack, fires Frost and reduces actual attack speed and movement for 1.5 s', () => {
+test('ghost aggroes on approach, fires Frost and reduces actual attack speed and movement for 1.5 s', () => {
   const game = setup();
   const { state, state: { hero } } = game;
   game.sandboxSpawnNeutrals();
   const ghost = variants(state, dire).find((unit) => unit.variant === 'ghost');
-  position(game, hero, { x: ghost.x - 65, y: ghost.y });
-  game.update(.45);
+  position(game, hero, laneToWorld(540, 0));
+  game.update(.05);
   assert.equal(ghost.aggroTargetId, null);
   assert.ok(state.projectiles.every(({ team }) => team !== 'neutral'));
+  position(game, hero, { x: ghost.x - 65, y: ghost.y });
+  game.update(.05);
+  assert.equal(ghost.aggroTargetId, hero.id);
   game.issueAttackCommand(ghost.id);
   assert.equal(hero.attackTargetId, ghost.id);
   const speed = getAttackSpeed(hero), move = getMoveSpeed(hero);
   for (let i = 0; i < 80 && !hero.modifiers.neutralFrost; i++) game.update(.025);
-  close(hero.modifiers.neutralFrost.remaining, 1.5);
+  const frostRemaining = hero.modifiers.neutralFrost.remaining;
+  assert.ok(frostRemaining > 1.475 && frostRemaining <= 1.5);
   close(getMoveSpeed(hero), move * .75);
   close(getAttackSpeed(hero), speed - 25);
   assert.ok(state.itemEffects.some(({ id }) => id === 'neutral_frost'));
   hero.moveSpeed = 110;
   assert.equal(getMoveSpeed(hero), 100);
   ghost.aggroTargetId = null;
+  position(game, hero, laneToWorld(540, 0));
   state.projectiles.length = 0;
   game.issueStopCommand(hero.id);
-  game.update(1.499);
+  game.update(frostRemaining - .001);
   assert.ok(hero.modifiers.neutralFrost);
   game.update(.001);
   assert.equal(hero.modifiers.neutralFrost, undefined);
@@ -406,7 +411,7 @@ test('the bot takes the lane and the courier delivers across the new grove witho
   for (let second = 0; second < 31; second++) {
     game.update(1);
     delivered ||= hero.inventory.some((item) => item?.id === 'quelling_blade');
-    assert.ok(state.neutrals.every((unit) => unit.aggroTargetId === null));
+    assert.ok(state.neutrals.every((unit) => unit.aggroTargetId !== state.couriers.radiant.id));
   }
   assert.equal(delivered, true);
   assert.ok(worldToLane(direHero.x, direHero.y).along <= 660);

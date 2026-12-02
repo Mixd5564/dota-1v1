@@ -199,6 +199,8 @@ test('Cyclone dispels by allegiance, interrupts casts, grants invulnerability an
   assert.ok(600 - foe.hp > magicDamage(foe, 50 + 2 * 80));
   game.sandboxRefresh();
   for (const id of ['razeStack', 'fear', 'requiemSlow', 'blood_grenade']) hero.modifiers[id] = { remaining: 7 };
+  assert.equal(game.issueCycloneCommand(slot('cyclone'), null), false);
+  delete hero.modifiers.fear;
   assert.ok(game.issueCycloneCommand(slot('cyclone'), null));
   assert.deepEqual(Object.keys(hero.modifiers), ['cyclone']);
 });

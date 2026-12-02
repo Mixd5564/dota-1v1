@@ -340,11 +340,11 @@ test('hard anticipates an incoming last hit and easy stays in lane when runes sp
     place(engine, bot, laneToWorld(240));
     bot.mana = bot.manaRegen = 0;
     state.projectiles.push({
-      ...laneToWorld(50), targetId: creep.id, attackerId: state.entities.direT1.id, speed: 115, damage: 75,
+      ...laneToWorld(27), targetId: creep.id, attackerId: state.entities.direT1.id, speed: 115, damage: 75,
     });
     engine.update(BOT_THINK_INTERVALS[botDifficulty]);
     assert.equal(creep.hp, 100, 'the incoming shot has not landed');
-    assert.equal(bot.attackTargetId, botDifficulty === 'hard' ? creep.id : null);
+    assert.equal(bot.attackTargetId, botDifficulty === 'easy' ? null : creep.id);
 
     engine.resetMatch();
     state.nextWaveAt = Infinity;

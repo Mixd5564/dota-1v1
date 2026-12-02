@@ -176,7 +176,7 @@
 [data-interface="mobile"] .hero-console { --hud-growth: 0px; }
 [data-interface="mobile"] :is(.hero-identity, .inspection-label,
   .ability-hotkey, .inventory-layout kbd, .glyph-button kbd, .courier-button kbd,
-  .hero-effects .ability-tooltip, .resource > small) { display: none; }
+  .hero-effects .ability-tooltip) { display: none; }
 [data-interface="mobile"] .hero-actions::before {
   content: '';
   position: fixed;
@@ -197,6 +197,16 @@
   height: 12px;
   margin: 0;
   font-size: 10px;
+  grid-template-columns: minmax(0, 1fr) 5.2ch;
+}
+[data-interface="mobile"] .resource > small {
+  position: relative;
+  inset: auto;
+  width: auto;
+  height: auto;
+  margin-right: 4px;
+  font-size: 9px;
+  transform: none;
 }
 [data-interface="mobile"] .resource.health { top: calc(var(--m-top) + 33px); }
 [data-interface="mobile"] .resource.mana { top: calc(var(--m-top) + 47px); }

@@ -6,7 +6,7 @@ import { getItemIcon, iconMarkup } from './icons.js';
 import { UI_LABELS, escapeLabel } from './labels.js';
 import { formatMatchClock } from './matchClock.js';
 
-const DIFFICULTY = { easy: 'лёгкий', medium: 'средний', hard: 'сложный' };
+const DIFFICULTY = { easy: 'лёгкий', medium: 'средний', hard: 'сложный', unfair: 'нечестный' };
 const ROLE = { player: 'Свет', bot: 'Тьма' };
 const EVENTS = {
   first_blood: 'Первая кровь', hero_kill: 'Убийство героя',

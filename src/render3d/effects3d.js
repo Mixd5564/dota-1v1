@@ -17,6 +17,7 @@ import { getArmorReduction } from '../engine/modifiers.js';
 import { VISUAL_DURATION } from '../engine/visualEvents.js';
 import { TP_DURATION } from '../engine/tp.js';
 import { isCourierFlying } from '../engine/courier.js';
+import { createRequiemVfx, fearSymbol } from './requiemVfx.js';
 const ring = new T.TorusGeometry(1, 0.026, 5, 64).rotateX(Math.PI / 2);
 const shieldGeometry = new T.IcosahedronGeometry(1, 1);
 const orb = new T.IcosahedronGeometry(1),
@@ -115,6 +116,7 @@ export function effects(scene) {
     return mesh;
   });
   const sparks = particles(scene);
+  const requiem = createRequiemVfx(scene);
   const soulOrbit = new T.InstancedMesh(orb, new T.MeshBasicMaterial({ color: 0xff9447 }), 64);
   const soulPose = new T.Object3D();
   soulOrbit.count = 0;
@@ -137,6 +139,7 @@ export function effects(scene) {
   function draw(state, mouse, hover, pulse, ward, blink, tp, inspected, itemAim, hoveredSentry, liveUnits, camera) {
     let count = 0, scars = 0;
     soulOrbit.count = 0;
+    requiem.begin(state.matchTime, detail.layers);
     sparks.begin();
     flash.intensity = 0;
     function mark(p, r, color, geometry = ring, h = 2) {
@@ -248,13 +251,12 @@ export function effects(scene) {
       sparks.spray(p, t, 0xe43148, 28, 72, 115);
     }
     for (const p of state.soulWaves) if (nearby(p) && visible(p)) {
-      const length = Math.min(38, 17 + p.distance / 2);
-      fade(trail(p, 8, length, p.returning ? 0x8c3d5c : 0x3c0c25, 21), .76);
-      const head = fade(mark(p, 6, p.returning ? 0xee8192 : 0xc13e45, shard, 24), .9);
-      head.rotation.set(0, -p.angle, -.45);
-      head.scale.set(9, 12, 4);
-      if (detail.layers > 1) fade(trail(p, 2.2, length * .82, 0xe35c47, 28), .63);
+      requiem.draw(p);
+      if (detail.layers > 1 && p.returning && p.distance < 30) {
+        sparks.spray(p, p.distance / 30, 0xf45cba, 4, 17, 26);
+      }
     }
+    requiem.flush();
     if (!state.itemEffects.some(({ id }) => id === 'ancient_collapse')) collapseStart = undefined;
     for (const p of state.itemEffects) {
       const owner = state.entities[p.unitId];
@@ -408,13 +410,22 @@ export function effects(scene) {
         continue;
       }
       if (p.id === 'requiem') {
-        fade(mark(p, 15 + t * 100, 0xff4864), 1 - t);
+        fade(mark(p, 23 + t * 130, 0x230b24, disc, 3), remaining * .72);
+        fade(mark(p, 28 + t * 144, 0xfb3c47), remaining * .94);
+        sparks.spray(p, t, 0xfb6036, 43, 145, 75);
+        continue;
+      }
+      if (p.id === 'requiem_collapse') {
+        fade(mark(p, 88 - 56 * t, 0x260b29, disc, 3), remaining * .86);
+        fade(mark(p, 18 + t * 90, 0xe54375), remaining);
+        column(p, 12 + 22 * remaining, 89, 0xe62855, remaining);
+        sparks.spray(p, t, 0xff443d, 32, 90, 92);
         continue;
       }
       if (p.id === 'requiem_heal') {
-        fade(mark(p, 18 + t * 58, 0x71ffa2, ring, 13 + t * 24), 1 - t);
-        fade(mark(p, 11 + t * 42, 0xff3654, ring, 5), 1 - t);
-        sparks.spray(p, t, 0xa2ffbd, 18, 38, 70);
+        const point = owner?.alive && isEntityVisible(state, state.hero.team, owner) ? owner : p;
+        fade(mark(point, 18 + t * 58, 0x71ffa2, ring, 13 + t * 24), remaining);
+        sparks.spray(point, t, 0xa2ffbd, 22, 38, 70);
         continue;
       }
       const color = RUNES[p.id]?.color || (p.id === 'blink' ? 0x46f4ee : p.id === 'raindrop_block' ? 0x79bcff : 0x82f79b);
@@ -552,12 +563,31 @@ export function effects(scene) {
       }
       if (u.casting?.slot === 'R') {
         const t = 1 - u.casting.remaining / u.casting.castPoint;
-        fade(mark(u, 28 + 12 * t, 0xc81135, disc), .2 + .6 * t);
+        fade(mark(u, 49 + 21 * t, 0x270c26, disc, 4), .36 + .46 * t);
+        ornaments(u, 45 + 17 * t, -state.matchTime * 2.3, detail.ornaments, 0xc53a61, .44 + t * .46);
+        fade(mark(u, 51 + 14 * t, 0xdb2948), .47 + t * .42);
         for (let i = 0; i <= detail.layers; i++) {
-          const funnel = fade(mark(u, 17 + 8 * i + t * 9, i ? 0xa52b43 : 0xff4a43, arc, 8 + i * 7), .45 + .3 * t);
-          funnel.rotation.y = state.matchTime * (5 + t * 8) * (i % 2 ? -1 : 1);
+          const phase = ((state.matchTime + 100) * (1.2 + t) + i / (detail.layers + 1)) % 1;
+          const angle = phase * Math.PI * 3 + i * 2;
+          const radius = 65 * (1 - phase) + 3;
+          scratch.x = u.x + Math.cos(angle) * radius;
+          scratch.y = u.y + Math.sin(angle) * radius;
+          const mote = fade(mark(scratch, 8 - phase * 4, i % 2 ? 0x281321 : 0xfb4b39, orb, 7 + phase * 34), .72);
+          mote.scale.x *= 2.2;
+          mote.rotation.y = -angle + Math.PI / 2;
         }
         sparks.spray(u, t, 0xe7314d, 38, 105, 70, true);
+      }
+      if (u.modifiers.fear) {
+        const clock = state.matchTime;
+        const height = 115 + beat * 5;
+        fade(mark(u, u.radius + 14, 0x401342, disc, 3), .45);
+        for (let i = 0; i <= detail.layers; i++) {
+          fade(mark(u, u.radius + 17 - i * 4, i % 2 ? 0xe94e76 : 0x9b408d, arc, 6 + i * 13), .7 - i * .1)
+            .rotation.y = clock * (i % 2 ? -6 : 5) + i * 1.8;
+        }
+        fade(mark(u, 11 + beat * 2, 0xfb7caf, fearSymbol, height), .88).rotation.x = -.35;
+        sparks.spray(u, ((clock + 100) * 1.8) % 1, 0xc85b9d, 14, u.radius + 13, 61);
       }
       if (u.kind === 'melee' && u.cooldownRemaining > u.attackCooldown - .16) {
         const swing = Math.max(0, u.attackCooldown - u.cooldownRemaining) / .16;
@@ -566,9 +596,10 @@ export function effects(scene) {
       }
       if (u.type === 'courier') {
         const flightAge = state.matchTime - (u.flightStartedAt ?? -Infinity);
-        if (isCourierFlying(u) && flightAge < .95) {
-          trail(u, 4, 24 + 21 * (1 - flightAge), factionColor[u.team], 21 + flightAge * 49);
-          sparks.spray(u, flightAge, goldLight, 13, 31, 74);
+        if (isCourierFlying(u) && (flightAge < .95 || state.matchTime < (u.boostUntil ?? -Infinity))) {
+          const burst = Math.min(1, flightAge);
+          trail(u, 4, 45 - 21 * burst, factionColor[u.team], 21 + burst * 49);
+          sparks.spray(u, Math.min(burst, (state.matchTime + 100) % 1), goldLight, 13, 31, 74);
         }
         if (isCourierFlying(u)) fade(mark(u, 20, 0x151321, disc, 1.6), .32);
       }
@@ -682,6 +713,7 @@ export function effects(scene) {
         { ...state.hero, x: x + 24, modifiers: {
           cyclone: { remaining: 1 }, feast: { duration: 8, remaining: 7 }, neutralFrost: {},
           dd: {}, regen: {}, arcane: {}, shield: { barrier: 100, capacity: 200 }, invulnerable: {},
+          fear: { remaining: 1, duration: 2.15 },
         }, casting: { slot: 'R', remaining: .5, castPoint: 1 } },
       ],
       razeBursts: [0, -30, 30].map((offset) => ({ x: x + offset, y, radius: 80, age: .09, duration: .9 })),
@@ -691,7 +723,7 @@ export function effects(scene) {
       projectiles: ['hero', 'fountain', 'tower', 'lane_ranged', 'blood_grenade', 'neutral_frost', 'neutral_axe'].map((kind) => ({
         ...point, kind, angle: 0, flightDistance: 100, remainingDistance: 50,
       })),
-      itemEffects: ['requiem', 'requiem_heal', 'feast', 'blood_grenade', 'neutral_lightning',
+      itemEffects: ['requiem', 'requiem_heal', 'requiem_collapse', 'feast', 'blood_grenade', 'neutral_lightning',
         'neutral_frost', 'neutral_heal', 'heal', 'level_up', 'tp_arrive', 'soul_gain', 'structure_destroyed',
         'projectile_impact', 'courier_delivery', ...Object.keys(RUNES)].map((id) => ({
         ...point, id, unitId: state.hero.id, endX: x + 50, endY: y, radius: 32, kind: 'tower',
@@ -705,6 +737,7 @@ export function effects(scene) {
   draw.clear = () => {
     collapseStart = undefined;
     soulOrbit.count = 0;
+    requiem.begin(0, detail.layers);
     for (const mesh of pool) mesh.visible = false;
     for (const scar of scorchPool) scar.visible = false;
     lastCount = lastScars = 0;

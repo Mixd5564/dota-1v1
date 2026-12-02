@@ -20,7 +20,7 @@ const BASILIUS_AURA = Object.freeze({ permanent: true, manaRegen: 1 });
 export const ITEMS = {
   [AGHANIM.scepter.id]: { name: "Aghanim's Scepter", cost: 4200, attributes: { all: 10 },
     stats: { maxHp: 175, maxMana: 175 },
-    description: `Necromastery: +${AGHANIM.scepter.souls} к лимиту душ. Requiem of Souls: −${AGHANIM.scepter.cooldown} с КД. Возвратные волны наносят ${AGHANIM.scepter.returnDamage * 100}% урона и исцеляют героя на ${AGHANIM.scepter.returnHeal * 100}% фактически нанесённого урона.` },
+    description: `Necromastery: +${AGHANIM.scepter.souls} к лимиту душ. Requiem of Souls: −${AGHANIM.scepter.cooldown} с КД. Волны возвращаются к точке каста, наносят ${AGHANIM.scepter.returnDamage * 100}% урона и исцеляют владельца на величину урона по вражеским героям.` },
   [AGHANIM.shard.id]: { name: "Aghanim's Shard", cost: 1400,
     description: `Shadowraze: −${AGHANIM.shard.razeCooldown} с КД при попадании по вражескому герою, −${AGHANIM.shard.slowPerStack * 100}% скорости передвижения цели за каждый стак.` },
   [TP_SCROLL]: { name: 'Town Portal Scroll', cost: 100, charges: 1,
@@ -40,6 +40,9 @@ export const ITEMS = {
   bottle: { name: 'Bottle', short: 'BT', cost: 675, charges: BOTTLE_CAPACITY,
     description: 'Хранит руну силы. Заряд даёт +40 HP/с и +22 MP/с на 2.7 с. Урон вражеского героя или вышки прерывает восстановление.',
     buff: { remaining: 2.7, regeneration: { hpRegen: 40, manaRegen: 22 }, breakOnDamage: true } },
+  clarity: { name: 'Clarity', short: 'CL', cost: 50, charges: 1, stackable: true,
+    description: '+6 маны в секунду на 25 с. Урон вражеского героя или башни прерывает восстановление.',
+    buff: { remaining: 25, regeneration: { manaRegen: 6 }, breakOnDamage: true } },
   boots: { name: 'Boots of Speed', short: 'BS', cost: 500,
     description: '+45 к скорости передвижения. Бонус нескольких пар не складывается.',
     stats: { moveSpeed: 45 } },
@@ -210,9 +213,9 @@ function findDestination(storages, itemId, components, charges) {
   return null;
 }
 
-function purchasePlan(hero, itemId, state) {
+function purchasePlan(hero, itemId, state, delivery) {
   const remote = (state?.mode === 'duel' || state?.mode === 'multiplayer'
-    || (state?.mode === 'sandbox' && itemId === AGHANIM.shard.id)) && !isInBaseShop(hero);
+    || delivery || (state?.mode === 'sandbox' && itemId === AGHANIM.shard.id)) && !isInBaseShop(hero);
   const pending = pendingItems(hero, state);
   const components = [];
   const recipe = RECIPES[itemId];
@@ -233,10 +236,10 @@ export function getItemPrice(hero, itemId, state) {
   return purchasePlan(hero, itemId, state).price;
 }
 
-export function canBuyItem(hero, itemId, state) {
+export function canBuyItem(hero, itemId, state, delivery = false) {
   if (!hero || !Object.hasOwn(ITEMS, itemId)) return false;
   if (Object.hasOwn(RECIPES, itemId) && !DIRECT_RECIPE_PURCHASES.has(itemId)) return false;
-  const { price, destination, remote, pending } = purchasePlan(hero, itemId, state);
+  const { price, destination, remote, pending } = purchasePlan(hero, itemId, state, delivery);
   if (itemId === AGHANIM.shard.id) {
     return !(state?.matchTime < 0) && hero.gold >= price && !hero.hasAghsShard
       && !pending.some((item) => item?.id === itemId) && (!remote || Boolean(destination));
@@ -356,10 +359,10 @@ function assemble(hero, storages, state, incoming, cargo = []) {
   return true;
 }
 
-export function buyItem(hero, itemId, state) {
-  if (!canBuyItem(hero, itemId, state)) return false;
+export function buyItem(hero, itemId, state, delivery = false) {
+  if (!canBuyItem(hero, itemId, state, delivery)) return false;
   if (itemId === WARD_ITEM && !takeWardStock(state, hero.team)) return false;
-  const { remote, components, price, destination } = purchasePlan(hero, itemId, state);
+  const { remote, components, price, destination } = purchasePlan(hero, itemId, state, delivery);
   const { charges = null, treadAttr } = ITEMS[itemId];
   hero.gold -= price;
   if (!remote && itemId === AGHANIM.shard.id) {
@@ -518,12 +521,12 @@ export function moveItem(state, hero, from, to) {
 }
 
 export function useItem(state, hero, slotIndex) {
-  if (!hero?.alive || hero.modifiers.cyclone || !Number.isInteger(slotIndex)) return false;
+  if (!hero?.alive || hero.modifiers.cyclone || hero.modifiers.fear || !Number.isInteger(slotIndex)) return false;
   const item = hero.inventory[slotIndex];
   const wtf = isWtfMode(state, hero);
   if (!isItemEnabled(item) || (!wtf && item.cooldown > 0)) return false;
   if (item.id === 'cyclone') return wtf || hero.mana >= getManaCost(hero, ITEMS.cyclone.manaCost) ? 'cycloneTarget' : false;
-  if (hero.modifiers.fear || (hero.tpChannel && item.id !== 'power_treads')) return false;
+  if (hero.tpChannel && item.id !== 'power_treads') return false;
   if (getWardItem(hero, slotIndex)) return 'wardPlacement';
   if (item.id === 'blood_grenade') return 'grenadePlacement';
   if (item.id === 'blink_dagger') return 'blinkPlacement';

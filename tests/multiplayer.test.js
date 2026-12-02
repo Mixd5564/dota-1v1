@@ -142,12 +142,28 @@ test('both WebSocket clients receive authoritative Aghanim upgrades, return wave
     setup(220);
     player.cmd('castAbility', 'R');
     await both((msg) => msg.state.soulWaves.some(({ returning }) => returning), 8000);
+    const [wave] = game.state.soulWaves.filter(({ returning }) => returning);
+    assert.ok(wave);
+    const origin = { x: wave.originX, y: wave.originY };
+    Object.assign(hero, laneToWorld(0, sign * 26));
+    game.issueStopCommand(hero.id);
+    enemy.modifiers = {};
+    Object.assign(enemy, { x: wave.x + Math.cos(wave.angle) * 112, y: wave.y + Math.sin(wave.angle) * 112 });
+    game.issueStopCommand(enemy.id);
     const returns = await both((msg) => msg.state.itemEffects.some(({ id, team: effectTeam }) =>
       id === 'requiem_heal' && effectTeam === team));
     for (const msg of returns) {
       assert.ok(find(msg, team).hp > 300);
       assert.ok(find(msg, team).abilityCooldowns.R < 60 && find(msg, team).abilityCooldowns.R > 56);
       assert.ok(find(msg, enemyTeam).hp < 230);
+      assert.ok(find(msg, enemyTeam).fearRemaining > 0);
+      assert.equal(find(msg, enemyTeam).fearTotal, .7);
+    }
+    const collapses = await both((msg) => msg.state.itemEffects.some(({ id, team: effectTeam }) =>
+      id === 'requiem_collapse' && effectTeam === team));
+    for (const msg of collapses) {
+      const effect = msg.state.itemEffects.find(({ id, team: side }) => id === 'requiem_collapse' && side === team);
+      assert.deepEqual({ x: effect.x, y: effect.y }, origin);
     }
   }
 });

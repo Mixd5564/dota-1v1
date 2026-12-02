@@ -55,6 +55,10 @@ export function fogFilter(state, side, knownTrees = new Map(), knownCamps = new 
       packId,
       outsideSince,
       returning,
+      proximityBlockId,
+      reaggroAt,
+      deaggroId,
+      deaggroUntil,
       healReadyAt,
       lightningReadyAt,
       ...view
@@ -92,9 +96,9 @@ export function fogFilter(state, side, knownTrees = new Map(), knownCamps = new 
     }
     if (unit.team === side && unit.stash) view.stash = unit.stash.map(encodeOrder);
     if (unit.team === side && unit.cargo) view.cargo = unit.cargo.map(encodeOrder);
-    if (view.modifiers?.fear) {
-      const { x, y, ...fear } = view.modifiers.fear;
-      view.modifiers = { ...view.modifiers, fear };
+    if (unit.type === 'hero') {
+      view.fearRemaining = unit.modifiers.fear?.remaining ?? 0;
+      view.fearTotal = unit.modifiers.fear?.duration ?? 0;
     }
     for (const key of ['cyclone', 'blood_grenade']) {
       if (view.modifiers?.[key]?.attackerId && !knownId(view.modifiers[key].attackerId)) {
@@ -157,7 +161,7 @@ export function fogFilter(state, side, knownTrees = new Map(), knownCamps = new 
     razeBursts: state.razeBursts.filter(point),
     soulWaves: state.soulWaves
       .filter(point)
-      .map(({ x, y, angle, distance, returning }) => ({ x, y, angle, distance, returning: Boolean(returning) })),
+      .map(({ x, y, angle, distance, returning, canReturn }) => ({ x, y, angle, distance, returning: Boolean(returning), canReturn })),
     combatTexts: state.combatTexts.filter((p) => isPointVisible(state, side, p.x, p.originY ?? p.y)),
     moveMarkers: state.moveMarkers.filter(marker => marker.team === side),
     soundEvents: state.soundEvents

@@ -65,7 +65,8 @@ const SVG_ICONS = {
   speed: tile('#c7b78e', '#4c544d', boot),
   tower: tile('#c9b181', '#424956', emblem('M17 49h30m-25 0 3-27-6-4v-8h8v6h10v-6h8v8l-6 4 3 27M31 49V36h3v13')),
   creep: tile('#b3c18b', '#485041', shield + blade),
-  fear: tile('#d3a7f4', '#452b59', emblem('M12 30q20-25 40 0-20 23-40 0Zm20-7v14m-9 10 5 5m13-5-5 5')),
+  clarity: tile('#b9ecff', '#294e84', emblem('M25 12h14v9l8 13-5 17H22l-5-17 8-13Zm7 14-7 12h7l-2 7 11-13h-8Z')),
+  fear: tile('#ffadba', '#582148', '<path d="M32 9 46 20l5 13-8 9-4 12-7-6-7 6-4-12-8-9 5-13Z" fill="#ec91bc" stroke="#ffd2db" stroke-width="2"/><path d="m19 28 11 5-4 6-7-5zm26 0-11 5 4 6 7-5zM32 37l4 7h-8z" fill="#3c182d"/>'),
   gold: tile('#e7ba66', '#614b2a', '<circle cx="32" cy="32" r="18" fill="url(#metal)" stroke="#ffe5a5" stroke-width="2"/><path d="m32 21 9 11-9 11-9-11z" fill="none" stroke="#735225" stroke-width="2"/>'),
 };
 

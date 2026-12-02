@@ -4,20 +4,33 @@ import { isPointVisible } from '../engine/vision.js';
 import { ICONS } from '../ui/icons.js';
 const TEXT_COLORS = { gold: '#ffda74', damage: '#ff9a86', deny: '#92e8ff', camp_stack: '#ffe099' };
 const DAMAGE_OFFSETS = [[0, 0], [-18, -11], [18, -11], [-28, -23], [28, -23], [0, -35], [-20, -44], [20, -44]];
+const FEAR_OFFSETS = [...DAMAGE_OFFSETS, [-64, -7], [64, -7], [0, -58], [0, -76]];
 const HERO_BAR_WIDTH = 56;
 const HERO_BADGE = 18;
 const HERO_PLATE_WIDTH = HERO_BAR_WIDTH + 2 * HERO_BADGE + 4;
+const FEAR_PLATE_HEIGHT = 17;
 const FRIEND = { accent: '#6abad0', panel: '#17433d', health: '#81d59b' };
 const ENEMY = { accent: '#dc6876', panel: '#492633', health: '#ef7886' };
 
 export function overlay(canvas) {
   const damageOffsets = new WeakMap();
   const occupied = [];
+  const fearPlates = [];
+  const heroPlatesOnScreen = [];
   const screenPoint = {};
   const ctx = canvas.getContext('2d');
   const portrait = canvas.ownerDocument.createElement('img');
   portrait.src = ICONS.portrait;
   const heroPlates = new WeakMap();
+  const fearFill = canvas.ownerDocument.createElement('canvas');
+  fearFill.width = HERO_PLATE_WIDTH - 6;
+  fearFill.height = 4;
+  const fill = fearFill.getContext('2d');
+  const gradient = fill.createLinearGradient(0, 0, fearFill.width, 0);
+  gradient.addColorStop(0, '#aa50da');
+  gradient.addColorStop(1, '#f35470');
+  fill.fillStyle = gradient;
+  fill.fillRect(0, 0, fearFill.width, fearFill.height);
   let pixelRatio = 1;
   function bar(context, x, y, width, height, filledWidth, color) {
     context.fillStyle = '#182028';
@@ -82,6 +95,29 @@ export function overlay(canvas) {
     ctx.drawImage(plate.sprite, Math.round(x - HERO_PLATE_WIDTH / 2), Math.round(y - HERO_BADGE),
       plate.sprite.width / pixelRatio, plate.sprite.height / pixelRatio);
   }
+  function drawFearPlate(fear, left, top) {
+    let y = top - FEAR_PLATE_HEIGHT - 2;
+    const intersects = (plate) => Math.abs(left - plate.x) < HERO_PLATE_WIDTH && y < plate.bottom
+      && y + FEAR_PLATE_HEIGHT > plate.y;
+    for (let plate; (plate = heroPlatesOnScreen.find(intersects) ?? fearPlates.find(intersects));) {
+      y = plate.y - FEAR_PLATE_HEIGHT - 2;
+    }
+    ctx.fillStyle = '#100a18';
+    ctx.fillRect(left, y, HERO_PLATE_WIDTH, FEAR_PLATE_HEIGHT);
+    fearPlates.push({ x: left, y, bottom: y + FEAR_PLATE_HEIGHT });
+    ctx.fillStyle = '#3e214b';
+    ctx.fillRect(left + 3, y + 11, fearFill.width, 4);
+    const amount = Math.min(fearFill.width, Math.ceil(fearFill.width * fear.remaining / fear.duration));
+    if (amount > 0) ctx.drawImage(fearFill, 0, 0, amount, 4, left + 3, y + 11, amount, 4);
+    ctx.fillStyle = '#fff1fd';
+    ctx.font = 'bold 10px sans-serif';
+    ctx.fillText('СТРАХ', left + HERO_PLATE_WIDTH / 2, y + 9);
+    ctx.font = 'bold 13px sans-serif';
+  }
+  function clearsFearPlates(x, y, halfWidth) {
+    return fearPlates.every((plate) => x + halfWidth < plate.x || x - halfWidth > plate.x + HERO_PLATE_WIDTH
+      || y + 3 < plate.y || y - 14 > plate.bottom);
+  }
   return {
     resize(w, h, dpr) {
       pixelRatio = dpr;
@@ -91,6 +127,8 @@ export function overlay(canvas) {
     },
     draw(state, camera, actors) {
       ctx.clearRect(0, 0, camera.width, camera.height);
+      fearPlates.length = 0;
+      heroPlatesOnScreen.length = 0;
       ctx.textAlign = 'center';
       ctx.font = 'bold 13px sans-serif';
       for (const [u, actor] of actors) {
@@ -106,8 +144,10 @@ export function overlay(canvas) {
           const w = hero ? HERO_PLATE_WIDTH : u.type === 'creep' || u.type === 'neutral' ? 30 : 56,
             left = Math.round(x - w / 2),
             top = Math.round(y) - (hero ? HERO_BADGE : 0);
-          if (hero) drawHeroPlate(u, state.hero.team, x, y);
-          else {
+          if (hero) {
+            drawHeroPlate(u, state.hero.team, x, y);
+            heroPlatesOnScreen.push({ x: left, y: top, bottom: top + HERO_BADGE, fear: u.modifiers.fear });
+          } else {
             bar(ctx, left, top, w, 5, barWidth(u.hp, u.maxHp, w), u.type === 'neutral' ? '#dcba6f'
               : u.team !== state.hero.team ? ENEMY.health : FRIEND.health);
           }
@@ -124,6 +164,9 @@ export function overlay(canvas) {
           if (reduction) ctx.fillText('−' + reduction, left - 12, top + 6);
         }
       }
+      for (const plate of heroPlatesOnScreen) {
+        if (plate.fear?.remaining > 0) drawFearPlate(plate.fear, plate.x, plate.y);
+      }
       occupied.length = 0;
       ctx.strokeStyle = '#141219';
       ctx.lineWidth = 3.5;
@@ -134,18 +177,23 @@ export function overlay(canvas) {
         const height = damage ? 39 + t.age * 30 : 45 + t.age * 40;
         const p = camera.worldToScreen(t.x, t.y, height, screenPoint);
         if (p.x < -90 || p.x > camera.width + 90 || p.y < -25 || p.y > camera.height + 65) continue;
-        if (damage) {
+        if (damage || fearPlates.length) {
           const halfWidth = ctx.measureText(t.text).width / 2 + 3;
-          let offset = damageOffsets.get(t);
-          if (!offset) {
-            offset = DAMAGE_OFFSETS.find(([dx, dy]) => occupied.every((other) =>
-              Math.abs(p.x + dx - other.x) >= halfWidth + other.halfWidth
-                || Math.abs(p.y + dy - other.y) >= 14)) ?? DAMAGE_OFFSETS.at(-1);
-            damageOffsets.set(t, offset);
+          if (damage || !clearsFearPlates(p.x, p.y, halfWidth)) {
+            let offset = damageOffsets.get(t);
+            if (!offset || !clearsFearPlates(p.x + offset[0], p.y + offset[1], halfWidth)) {
+              const choices = fearPlates.length ? FEAR_OFFSETS : DAMAGE_OFFSETS;
+              offset = choices.find(([dx, dy]) => clearsFearPlates(p.x + dx, p.y + dy, halfWidth) && occupied.every((other) =>
+                Math.abs(p.x + dx - other.x) >= halfWidth + other.halfWidth
+                  || Math.abs(p.y + dy - other.y) >= 14));
+              if (!offset && fearPlates.length) continue;
+              offset ??= DAMAGE_OFFSETS.at(-1);
+              damageOffsets.set(t, offset);
+            }
+            p.x += offset[0];
+            p.y += offset[1];
+            occupied.push({ x: p.x, y: p.y, halfWidth });
           }
-          p.x += offset[0];
-          p.y += offset[1];
-          occupied.push({ x: p.x, y: p.y, halfWidth });
         }
         ctx.globalAlpha = Math.max(0, Math.min(1, (COMBAT_TEXT_DURATION - t.age) / .25));
         ctx.fillStyle = TEXT_COLORS[t.kind] || '#fff';

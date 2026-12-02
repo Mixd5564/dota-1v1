@@ -219,6 +219,32 @@ export function resolveTreeCollision(unit, x, y, trees, slide) {
   return { x: point.x + (endX - point.x) * travel, y: point.y + (endY - point.y) * travel };
 }
 
+export function treeDetour(unit, waypoint, trees) {
+  const { x, y, radius } = unit;
+  const heading = Math.atan2(waypoint.y - y, waypoint.x - x);
+  const distance = Math.min(42, Math.hypot(waypoint.x - x, waypoint.y - y));
+  const hit = firstTreeHit(unit, x + Math.cos(heading) * distance, y + Math.sin(heading) * distance, trees);
+  if (!hit) return null;
+  const { tree } = hit;
+  const bearing = Math.atan2(y - tree.y, x - tree.x);
+  const clearance = radius + tree.radius + 22;
+  let best, cost = Infinity;
+  for (const turn of [-1.12, 1.12, -.65, .65]) {
+    const candidateX = tree.x + Math.cos(bearing + turn) * clearance;
+    const candidateY = tree.y + Math.sin(bearing + turn) * clearance;
+    if (!isGroundPointWalkable(candidateX, candidateY, radius)
+      || firstTreeHit(unit, candidateX, candidateY, trees)) continue;
+    const edge = resolveCliffCollision(x, y, candidateX, candidateY, radius, false);
+    if (Math.hypot(edge.x - candidateX, edge.y - candidateY) > 1e-7) continue;
+    const length = Math.hypot(candidateX - x, candidateY - y) * .5
+      + Math.hypot(candidateX - waypoint.x, candidateY - waypoint.y);
+    if (length >= cost) continue;
+    best = { x: candidateX, y: candidateY };
+    cost = length;
+  }
+  return best;
+}
+
 // Find reachable casting ground without forcing the hero to reach the tree's trunk.
 export function findTreeApproachPath(hero, target, range, trees) {
   const spacing = 24;

@@ -45,6 +45,7 @@ const schemas = {
   triggerGlyph: [],
   commandCourierDeliver: [],
   commandCourierReturn: [],
+  commandCourierBoost: [],
 };
 export function applyCommand(engine, side, name, args) {
   if (!Object.hasOwn(schemas, name) || !Array.isArray(args)) return;
@@ -71,6 +72,7 @@ export function applyCommand(engine, side, name, args) {
     case 'triggerGlyph':
     case 'commandCourierDeliver':
     case 'commandCourierReturn':
+    case 'commandCourierBoost':
       return engine[name](side);
     default:
       return engine[name](...args, hero);

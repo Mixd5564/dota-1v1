@@ -5,6 +5,7 @@ import {
 import { AGHANIM, BACKPACK_ACTIVATION_DELAY, BACKPACK_SIZE, FEAST, FOUNTAIN_REJUVENATION, GLYPH, GAME_VERSION, hasActiveScepter,
   HASTE_MOVE_SPEED, INVENTORY_SIZE, isWtfMode, NECROMASTERY, WIN_CONDITIONS } from '../engine/config.js';
 import { hasBackdoor, isStructure, isStructureInvulnerable, STRUCTURE_LABELS } from '../engine/structures.js';
+import { canBoostCourier } from '../engine/courier.js';
 import { GLYPH_DURATION, GLYPH_COOLDOWN, canActivateGlyph, glyphCooldown } from '../engine/glyph.js';
 import { getAttackSpeed, getAttribute, getFrostAttackTimeFactor, getMagicResistanceBreakdown } from '../engine/attributes.js';
 import { ITEMS, getAttributeBonuses, getSellPrice, hasPendingShard, isInBaseShop, isItemReserved } from '../engine/items.js';
@@ -32,6 +33,7 @@ import { MOBILE_ICONS } from './mobileIcons.js';
 import { castSectorPath, getCastProgress } from './castProgress.js';
 
 const DEBUG_INTERVAL_MS = 100;
+export const formatRegen = (rate) => `${rate >= 0 ? '+' : ''}${rate.toFixed(1)}`;
 const SOUL_STAGES = NECROMASTERY.damageLevels.map((level) => ({ level, damage: soulDamagePerSoul({ level }) }));
 const AGHANIM_ITEMS = [AGHANIM.scepter.id, AGHANIM.shard.id];
 const AGHANIM_EMBLEM = `
@@ -104,7 +106,8 @@ const EFFECTS = {
   tango: [ITEMS.tango.name, 'tango', ITEMS.tango.buff.remaining, ITEMS.tango.description],
   salve: [ITEMS.salve.name, 'salve', ITEMS.salve.buff.remaining, ITEMS.salve.description],
   razeStack: [ABILITY_LABELS.Q, 'Q', 7, 'Замедляет и усиливает следующие попадания разлома.', true],
-  fear: ['Страх', 'fear', null, `Герой бежит от точки применения ${UI_LABELS.ultR}.`, true],
+  fear: ['Страх', 'fear', null, 'Герой теряет управление и бежит к своему Фонтану.', true],
+  clarity: [ITEMS.clarity.name, 'clarity', ITEMS.clarity.buff.remaining, ITEMS.clarity.description],
   requiemSlow: [ABILITY_LABELS.R, 'R', 2.5, 'Скорость передвижения снижена на 25%.', true],
   feast: [FEAST.name, 'feast', FEAST.duration, FEAST.description],
   cyclone: ['Cyclone', 'cyclone', 2.5, 'Герой поднят в воздух и неуязвим.', true],
@@ -439,6 +442,7 @@ export function createHUD(root, engine, onRematch = () => {}, {
             <span class="courier-mobile mobile-only">${MOBILE_ICONS.courier}<span>Курьер</span></span><kbd data-field="bind-courier"></kbd>
           </button>
           <button type="button" class="courier-return" title="Вернуть курьера на базу" aria-label="Вернуть курьера на базу">↩</button>
+          <button type="button" class="courier-boost" title="Ускорить курьера" aria-label="Ускорить курьера">»</button>
         </div>
         <div class="courier-cargo" aria-label="Груз курьера" hidden></div>
       </section>
@@ -672,6 +676,7 @@ export function createHUD(root, engine, onRematch = () => {}, {
   const glyphButton = root.querySelector('.glyph-button');
   bindPress(glyphButton, () => engine.triggerGlyph(engine.state.hero.team), isMobile);
   const courierButton = root.querySelector('.courier-button');
+  const courierBoost = root.querySelector('.courier-boost');
   const courierHealth = root.querySelector('.courier-health');
   const courierHealthFill = courierHealth.querySelector('i');
   const cargoList = root.querySelector('.courier-cargo');
@@ -695,6 +700,7 @@ export function createHUD(root, engine, onRematch = () => {}, {
   let lastCourierHp;
   let lastCourierMaxHp;
   root.querySelector('.courier-return').addEventListener('click', () => engine.commandCourierReturn(engine.state.hero.team));
+  courierBoost.addEventListener('click', () => engine.commandCourierBoost(engine.state.hero.team));
   bindPress(courierButton, () => engine.commandCourierDeliver(engine.state.hero.team), isMobile);
   root.querySelector('.match-menu').addEventListener('click', onMenu);
   rematch.addEventListener('click', () => {
@@ -996,7 +1002,7 @@ export function createHUD(root, engine, onRematch = () => {}, {
         fields[`time-${id}`].textContent = id === 'presence' ? `−${reduction}`
           : id === 'shield' ? `${Math.ceil(effect.barrier)}`
           : effect?.stacks > 0 ? `×${effect.stacks}` : Number.isFinite(remaining)
-            ? `${id === 'cyclone' || id === 'feast' ? remaining.toFixed(1) : Math.ceil(remaining)}с` : '';
+            ? `${id === 'cyclone' || id === 'feast' || id === 'fear' ? remaining.toFixed(1) : Math.ceil(remaining)}с` : '';
         fields[`effect-remaining-${id}`].textContent = Number.isFinite(remaining)
           ? `Осталось ${remaining.toFixed(1)} с${id === 'shield' ? ` · ${Math.ceil(effect.barrier)} HP` : ''}` : '';
       }
@@ -1067,6 +1073,7 @@ export function createHUD(root, engine, onRematch = () => {}, {
         courierHealth.setAttribute('aria-valuemax', courier.maxHp);
       }
       courierButton.disabled = !courier.alive || !player.alive;
+      courierBoost.disabled = !canBoostCourier(state, courier);
       courierButton.classList.toggle('active', courier.alive && (hasStash || courier.status !== 'idle_base'));
       if (shopOpen) {
         fields['shop-destination'].textContent = engine.state.mode === 'sandbox' || isInBaseShop(player)
@@ -1082,9 +1089,9 @@ export function createHUD(root, engine, onRematch = () => {}, {
         health.style.setProperty('--hp-segment', `${250 / unit.maxHp * 100}%`);
       }
       resource(resources[1], unit.mana ?? 0, unit.maxMana ?? 1, unit.maxMana ? `${Math.ceil(unit.mana)} / ${Math.ceil(unit.maxMana)}` : '');
-      setText(fields['hp-regen'], isHero ? `+${getEffectiveHpRegen(hero).toFixed(1)}/с` : '');
+      setText(fields['hp-regen'], isHero ? formatRegen(getEffectiveHpRegen(hero)) : '');
       const manaRegen = isHero ? getEffectiveManaRegen(hero) : unit.modifiers.neutralManaAura?.manaPerSecond ?? 0;
-      setText(fields['mana-regen'], `+${manaRegen.toFixed(1)}/с`);
+      setText(fields['mana-regen'], formatRegen(manaRegen));
       const wtf = isWtfMode(engine.state, hero);
       for (const { slot, wrapper, icon, upgrade, timer, rank, tooltip, manaCost } of slots) {
         const stats = getAbilityStats(hero, slot);

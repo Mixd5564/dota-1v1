@@ -167,6 +167,8 @@ test('old return waves still damage on the way home and cannot heal a dead or re
   game.update(castPoint + 1.2);
   assert.equal(soulWaves[0]?.returning, true);
   near(1000 - foe.hp, magicDamage(foe, damage));
+  delete foe.modifiers.fear;
+  place(game, foe, 0, 220);
   hero.hp = 0;
   game.update(tick);
   assert.equal(hero.alive, false);
@@ -208,7 +210,10 @@ test('Cyclone suspends creep collision, cancels TP and leaves a post-landing Sce
   assert.equal(foe.modifiers.cyclone, undefined);
   assert.equal(resolveAlliedHeroCollision(creep, foe, creep.x, creep.y), true);
   near(foe.hp, 1000 - magicDamage(foe, ITEMS.cyclone.landingDamage));
-  game.update(2.4);
+  game.update(1.15);
+  delete foe.modifiers.fear;
+  place(game, foe, 0, 40);
+  game.update(1.25);
   const damage = getAbilityStats(hero, 'R').damage;
   near(hero.hp, 250 + magicDamage(foe, damage * .4));
   near(foe.hp, 1000 - magicDamage(foe, ITEMS.cyclone.landingDamage + damage * 1.4));

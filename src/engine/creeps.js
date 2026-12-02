@@ -1,15 +1,15 @@
 import { LANE_CREEP_MOVE_SPEED } from './config.js';
 import { createUnit } from './entities.js';
-import { getElevation, laneToWorld } from './map.js';
+import { laneToWorld } from './map.js';
 import { distanceBetween, moveUnit, resolveAlliedHeroCollision } from './movement.js';
 import { getMoveSpeed, toWorldSpeed } from './modifiers.js';
-import { isEnemy, nearestEnemyIn, setAttackTarget } from './targeting.js';
-import { isEntityVisible, isInvisible } from './vision.js';
-import { isStructureInvulnerable } from './structures.js';
-import { hasLineOfSight } from './vision.js';
+import { inRange, isEnemy, setAttackTarget } from './targeting.js';
+import { hasLineOfSight, isEntityVisible, isInvisible } from './vision.js';
+import { isStructure, isStructureInvulnerable } from './structures.js';
 
 const WAVE_INTERVAL = 30;
-const DETECTION_RANGE = 300;
+export const CREEP_AGGRO_RANGE = 285;
+const CHASE_RANGE = 440;
 const AGGRO_DURATION = 2.3;
 const AGGRO_COOLDOWN = 3;
 const CREEP_STATS = {
@@ -61,7 +61,7 @@ export function updateWaves(state, dt) {
 export function drawCreepAggro(state, hero) {
   if (state.matchTime < hero.creepAggroReadyAt - 1e-8) return;
   for (const creep of state.creeps) {
-    if (!isEnemy(hero, creep) || distanceBetween(hero, creep) > DETECTION_RANGE) continue;
+    if (!isEnemy(hero, creep) || distanceBetween(hero, creep) > CREEP_AGGRO_RANGE + 1e-8) continue;
     creep.aggroTargetId = hero.id;
     creep.aggroUntil = state.matchTime + AGGRO_DURATION;
     setAttackTarget(creep, hero.id);
@@ -69,17 +69,72 @@ export function drawCreepAggro(state, hero) {
   }
 }
 
-export function chooseCreepTarget(state, creep) {
-  const forced = state.entities[creep.aggroTargetId];
-  const detectable = (unit) => !isInvisible(unit) || isEntityVisible(state, creep.team, unit);
-  if (state.matchTime < creep.aggroUntil - 1e-8 && isEnemy(creep, forced) && detectable(forced)) return forced;
-  creep.aggroTargetId = null;
-  return nearestEnemyIn(state.units, creep, DETECTION_RANGE, (unit) => unit.type !== 'courier' && unit.type !== 'neutral'
-    && !isStructureInvulnerable(state, unit) && detectable(unit)
-    && (getElevation(unit.x, unit.y) !== 2 || hasLineOfSight(creep, unit, state)));
+function canSee(state, creep, unit) {
+  return (!isInvisible(unit) && hasLineOfSight(creep, unit, state)) || isEntityVisible(state, creep.team, unit);
 }
 
-export function separateCreeps(creeps, dt, entities) {
+function nearbyCreepTarget(state, creep, excludedId) {
+  let best, bestPriority = Infinity, bestDistance = Infinity;
+  for (const unit of state.units) {
+    if (!isEnemy(creep, unit) || unit.id === excludedId || unit.modifiers?.cyclone) continue;
+    const distance = (creep.x - unit.x) ** 2 + (creep.y - unit.y) ** 2;
+    if (distance > CREEP_AGGRO_RANGE ** 2 + 1e-6) continue;
+    const victim = state.entities[unit.attackTargetId];
+    let priority;
+    if (unit.type === 'hero' || unit.type === 'creep') {
+      priority = 3;
+      if (victim?.alive && victim.team === creep.team && inRange(unit, victim)) {
+        if (victim.type === 'hero') priority = unit.type === 'hero' ? 0 : 1;
+        if (victim.type === 'creep') priority = 2;
+      }
+    } else if (isStructure(unit) && unit.type !== 'fountain' && !isStructureInvulnerable(state, unit)) {
+      priority = unit.type === 'tower' ? 4 : unit.structure === 'Ancient' ? 6 : 5;
+    } else continue;
+    if (priority > bestPriority || (priority === bestPriority && distance >= bestDistance)
+      || !canSee(state, creep, unit)) continue;
+    best = unit;
+    bestPriority = priority;
+    bestDistance = distance;
+  }
+  return best;
+}
+
+export function chooseCreepTarget(state, creep) {
+  const forced = state.entities[creep.aggroTargetId];
+  if (state.matchTime < creep.aggroUntil - 1e-8 && isEnemy(creep, forced) && !forced.modifiers?.cyclone
+    && distanceBetween(creep, forced) <= CHASE_RANGE && canSee(state, creep, forced)) return forced;
+  creep.aggroTargetId = null;
+  const excluded = state.matchTime < creep.deaggroUntil ? creep.deaggroId : null;
+  const candidate = nearbyCreepTarget(state, creep, excluded);
+  const victim = state.entities[candidate?.attackTargetId];
+  const defendingHero = victim?.alive && victim.type === 'hero' && victim.team === creep.team
+    && inRange(candidate, victim);
+  const current = state.entities[creep.attackTargetId];
+  // Keep the wave in combat with its engaged target until it loses contact or a hero needs defense.
+  if (!defendingHero && current?.type === 'creep' && current.id !== excluded && isEnemy(creep, current)
+    && !current.modifiers?.cyclone && distanceBetween(creep, current) <= CHASE_RANGE && canSee(state, creep, current)) {
+    return current;
+  }
+  return candidate;
+}
+
+export function dropCreepAggro(state, hero) {
+  let dropped = false;
+  for (const creep of state.creeps) {
+    if (!isEnemy(creep, hero) || !creep.alive
+      || (creep.aggroTargetId !== hero.id && creep.attackTargetId !== hero.id)) continue;
+    const alternative = nearbyCreepTarget(state, creep, hero.id);
+    if (!alternative) continue;
+    creep.deaggroId = hero.id;
+    creep.deaggroUntil = Math.max(state.matchTime + 1, creep.aggroUntil ?? 0);
+    creep.aggroTargetId = null;
+    setAttackTarget(creep, alternative.id);
+    dropped = true;
+  }
+  return dropped;
+}
+
+export function separateCreeps(creeps, dt, entities, trees) {
   for (let i = 0; i < creeps.length; i++) {
     const a = creeps[i];
     if (!a.alive) continue;
@@ -94,18 +149,18 @@ export function separateCreeps(creeps, dt, entities) {
       const push = Math.max(0, minimum - distance) * Math.min(0.5, 10 * dt);
       const x = distance ? dx / distance * push : push;
       const y = distance ? dy / distance * push : 0;
-      moveUnit(a, a.x - x, a.y - y);
-      moveUnit(b, b.x + x, b.y + y);
+      moveUnit(a, a.x - x, a.y - y, false, trees);
+      moveUnit(b, b.x + x, b.y + y, false, trees);
     }
   }
   for (const creep of creeps) {
     const hero = entities?.[`${creep.team}Hero`];
-    if (creep.alive && hero?.alive) resolveAlliedHeroCollision(creep, hero, creep.x, creep.y);
+    if (creep.alive && hero?.alive) resolveAlliedHeroCollision(creep, hero, creep.x, creep.y, trees);
   }
 }
 
 // Pathing and all collision corrections share one displacement limit per simulation step.
-export function limitCreepDisplacement(creep, startX, startY, dt) {
+export function limitCreepDisplacement(creep, startX, startY, dt, trees) {
   const dx = creep.x - startX;
   const dy = creep.y - startY;
   const distance = Math.hypot(dx, dy);
@@ -116,7 +171,7 @@ export function limitCreepDisplacement(creep, startX, startY, dt) {
   creep.x = startX;
   creep.y = startY;
   // Resolve cliffs again because the shorter segment may take a different route.
-  moveUnit(creep, startX + dx * ratio, startY + dy * ratio);
+  moveUnit(creep, startX + dx * ratio, startY + dy * ratio, false, trees);
   creep.pathDestination = null;
 }
 

@@ -400,11 +400,12 @@ export function animateActorModel(rig, unit, time, speed, stride, attack, cast, 
   if (rig.core) {
     const souls = Math.min(1, (unit.souls ?? 0) / (NECROMASTERY.limit + AGHANIM.scepter.souls));
     const charge = cast === 'R' ? Math.max(progress, souls) : souls;
+    const gathering = cast === 'R' ? progress ** 2 : 0;
     const feast = Boolean(unit.modifiers?.feast);
     const pulse = .9 + .1 * Math.sin(time * (3 + charge * 4));
     rig.core.scale.setScalar((4 + charge * 3.5) * pulse);
     rig.core.rotation.y = time * (1 + charge * 2);
-    rig.core.material.emissiveIntensity = (.55 + charge * 2.7 + (feast ? 4.1 : 0)) * pulse;
+    rig.core.material.emissiveIntensity = (.55 + charge * 2.7 + gathering * 3.2 + (feast ? 4.1 : 0)) * pulse;
     rig.core.material.emissive.setHex(feast ? 0xff9b37 : 0xff3d12);
     rig.eyes.material.emissive.setHex(feast ? 0xffbc53 : 0xff3820);
     rig.eyes.material.emissiveIntensity = (.6 + charge * 2.6 + (feast ? 1.9 : 0)) * pulse;

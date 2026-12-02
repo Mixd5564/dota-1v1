@@ -9,9 +9,22 @@ export const COURIER_RESPAWN_TIME = 60;
 export const COURIER_BOUNTY = 50;
 const DELIVERY_RANGE = 90;
 const EPSILON = 1e-8;
+export const COURIER_BOOST_DURATION = 3;
+export const COURIER_BOOST_COOLDOWN = 45;
 
 export function isCourierFlying(courier) {
   return courier.status === 'delivering' || courier.status === 'returning';
+}
+
+export function canBoostCourier(state, courier) {
+  return Boolean(courier?.alive && isCourierFlying(courier) && state.matchTime >= (courier.boostReadyAt ?? -Infinity));
+}
+
+export function boostCourier(state, courier) {
+  if (!canBoostCourier(state, courier)) return false;
+  courier.boostUntil = state.matchTime + COURIER_BOOST_DURATION;
+  courier.boostReadyAt = state.matchTime + COURIER_BOOST_COOLDOWN;
+  return true;
 }
 
 export function createCourier(base) {
@@ -47,10 +60,11 @@ export function commandCourierDeliver(state, team) {
   return true;
 }
 
-function flyTo(courier, target, dt) {
+function flyTo(state, courier, target, dt) {
   const distance = distanceBetween(courier, target);
   if (distance > EPSILON) courier.angle = Math.atan2(target.y - courier.y, target.x - courier.x);
-  const step = toWorldSpeed(getMoveSpeed(courier)) * dt;
+  const boost = (courier.boostUntil ?? -Infinity) > state.matchTime ? 1.65 : 1;
+  const step = toWorldSpeed(getMoveSpeed(courier)) * dt * boost;
   if (distance <= step + EPSILON) {
     courier.x = target.x;
     courier.y = target.y;
@@ -63,6 +77,7 @@ function flyTo(courier, target, dt) {
 
 export function updateCouriers(state, dt) {
   for (const courier of Object.values(state.couriers)) {
+    if (courier.team === 'dire' && state.sandbox.botFrozen) continue;
     const hero = state.entities[`${courier.team}Hero`];
     if (!courier.alive) {
       courier.respawnTimer = Math.max(0, courier.respawnTimer - dt);
@@ -78,7 +93,7 @@ export function updateCouriers(state, dt) {
       if (!hero.alive) {
         courier.status = 'returning';
       } else {
-        if (distanceBetween(courier, hero) > DELIVERY_RANGE) flyTo(courier, hero, dt);
+        if (distanceBetween(courier, hero) > DELIVERY_RANGE) flyTo(state, courier, hero, dt);
         if (distanceBetween(courier, hero) <= DELIVERY_RANGE) {
           const count = courier.cargo.length;
           courier.cargo = deliverCargo(hero, courier.cargo, state);
@@ -86,7 +101,7 @@ export function updateCouriers(state, dt) {
           courier.status = 'returning';
         }
       }
-    } else if (courier.status === 'returning' && flyTo(courier, courier.base, dt)) {
+    } else if (courier.status === 'returning' && flyTo(state, courier, courier.base, dt)) {
       courier.status = 'idle_base';
       if (courier.fetchAtBase && hero.alive) depart(state, courier, hero);
       courier.fetchAtBase = false;

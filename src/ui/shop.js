@@ -6,7 +6,7 @@ import { attachIconFallbacks, getItemIcon, iconMarkup } from './icons.js';
 import { escapeLabel } from './labels.js';
 
 const GROUPS = [
-  ['base', 'Расходники', 'tp_scroll tango salve faerie_fire enchanted_mango blood_grenade bottle observer_ward ward_sentry infused_raindrops'],
+  ['base', 'Расходники', 'tp_scroll tango salve clarity faerie_fire enchanted_mango blood_grenade bottle observer_ward ward_sentry infused_raindrops'],
   ['base', 'Атрибуты', 'iron_branch gauntlets slippers mantle circlet belt_of_strength boots_of_elves robe ogre_axe blade_of_alacrity staff_of_wizardry'],
   ['base', 'Снаряжение', 'quelling_blade magic_stick wind_lace boots gloves void_stone blink_dagger'],
   ['upgrades', 'Артефакты', 'magic_wand wraith_band bracer null_talisman power_treads phase_boots arcane_boots kaya sange yasha kaya_and_sange sange_and_yasha yasha_and_kaya cyclone ultimate_scepter aghanims_shard'],

@@ -119,7 +119,7 @@ test('Scepter applies flat and attribute stats, caps souls correctly and follows
   assert.equal(getAbilityStats(hero, 'R').cooldown, cooldown);
 });
 
-test('Requiem hits again on return, follows the caster and heals for actual post-resistance damage', () => {
+test('Requiem hits again on return, closes at the cast point and heals for actual post-resistance damage', () => {
   const game = setup();
   const { hero, entities, soulWaves, itemEffects } = game.state;
   const enemy = entities.direHero;
@@ -140,15 +140,20 @@ test('Requiem hits again on return, follows the caster and heals for actual post
   assert.ok(distanceBetween(hero, soulWaves[0]) > WAVE_RANGE - 10);
   near(before - enemy.hp, magicDamage(enemy, damage));
   near(hero.hp, 300);
+  const origin = { x: hero.x, y: hero.y };
   place(game, hero, -90);
-  game.update(1.22);
+  let healing = false;
+  for (let frame = 0; frame < 13; frame++) {
+    game.update(.1);
+    healing ||= itemEffects.some((effect) => effect.id === 'requiem_heal' && distanceBetween(effect, hero) < 1e-6);
+  }
   const returnedDamage = magicDamage(enemy, damage * .4);
   near(before - enemy.hp, magicDamage(enemy, damage) + returnedDamage);
   near(hero.hp, 300 + returnedDamage);
-  assert.equal(soulWaves.length, 1, 'wave continues to the moving caster');
-  game.update(.2);
   assert.equal(soulWaves.length, 0);
-  assert.ok(itemEffects.some((effect) => effect.id === 'requiem_heal' && distanceBetween(effect, hero) < 1e-6));
+  assert.ok(healing);
+  const collapse = itemEffects.find((effect) => effect.id === 'requiem_collapse');
+  assert.ok(distanceBetween(collapse, origin) < 1e-6);
 });
 
 test('Shard is available at 0:00, is absorbed with a full inventory and cannot be purchased twice', () => {

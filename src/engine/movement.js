@@ -1,7 +1,7 @@
 import { WORLD } from './config.js';
 import { buildPath, resolveCliffCollision } from './map.js';
 import { getMoveSpeed, toWorldSpeed } from './modifiers.js';
-import { resolveTreeCollision } from './trees.js';
+import { resolveTreeCollision, treeDetour } from './trees.js';
 
 export function distanceBetween(a, b) {
   return Math.hypot(b.x - a.x, b.y - a.y);
@@ -42,7 +42,7 @@ export function moveUnit(unit, x, y, slide = true, trees) {
   return Math.hypot(unit.x - x, unit.y - y) <= 1e-7;
 }
 
-export function resolveAlliedHeroCollision(creep, hero, previousX, previousY) {
+export function resolveAlliedHeroCollision(creep, hero, previousX, previousY, trees) {
   if (hero.modifiers?.cyclone || hero.modifiers?.phase) return false;
   const minimum = creep.radius + hero.radius;
   const distance = distanceBetween(creep, hero);
@@ -62,7 +62,7 @@ export function resolveAlliedHeroCollision(creep, hero, previousX, previousY) {
   creep.y = previousY;
   for (const direction of [side, -side, 0]) {
     const candidate = angle + slide * direction;
-    const reached = moveUnit(creep, hero.x + Math.cos(candidate) * minimum, hero.y + Math.sin(candidate) * minimum);
+    const reached = moveUnit(creep, hero.x + Math.cos(candidate) * minimum, hero.y + Math.sin(candidate) * minimum, false, trees);
     if (reached) {
       if (direction && slide > 0) creep.heroBlockSide = direction;
       return true;
@@ -74,7 +74,7 @@ export function resolveAlliedHeroCollision(creep, hero, previousX, previousY) {
   for (let step = 1; step <= 12; step++) {
     for (const direction of [side, -side]) {
       const candidate = angle + direction * step * Math.PI / 12;
-      moveUnit(creep, hero.x + Math.cos(candidate) * minimum, hero.y + Math.sin(candidate) * minimum);
+      moveUnit(creep, hero.x + Math.cos(candidate) * minimum, hero.y + Math.sin(candidate) * minimum, false, trees);
       if (distanceBetween(creep, hero) >= minimum - 1e-7) return true;
       creep.x = previousX;
       creep.y = previousY;
@@ -142,7 +142,8 @@ export function followPath(unit, x, y, dt, stoppingDistance = 0, repathDistance 
   if (distanceBetween(unit, waypoint) <= 1e-7) {
     unit.waypoints.shift();
   } else if (!unobstructed) {
-    // Separation can shift a creep off the segment it was following.
-    setPath(unit, x, y, stoppingDistance);
+    const detour = trees?.length && treeDetour(unit, waypoint, trees);
+    if (detour) unit.waypoints.unshift(detour);
+    else setPath(unit, x, y, stoppingDistance);
   }
 }

@@ -105,6 +105,8 @@ test('a tree order routes around a dense copse that blocks direct sliding', () =
 test('the bot uses a ready Tango or Salve when an earlier slot is inactive', () => {
   const game = setup(true);
   const { direHero } = game;
+  Object.assign(direHero, game.state.couriers.dire.base);
+  game.issueStopCommand(direHero.id);
   game.update(.01);
   const tango = direHero.inventory[0];
   tango.backpackCooldown = 6;

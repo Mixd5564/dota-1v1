@@ -71,7 +71,7 @@
   font-size: 10px;
 }
 .courier-row {
-  grid-template-columns: 23px 30px 24px;
+  grid-template-columns: 23px 30px 24px 24px;
   gap: 3px;
   position: relative;
 }
@@ -92,7 +92,8 @@
   display: grid;
 }
 .courier-button,
-.courier-return {
+.courier-return,
+.courier-boost {
   border: 1px solid var(--hud-trim);
   border-radius: 50%;
   height: 24px;

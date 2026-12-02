@@ -4,9 +4,9 @@ import { getFrostAttackTimeFactor, syncAttackCooldown } from './attributes.js';
 import { createBot } from './bot.js';
 import { checkMatchResult, createGameState } from './gameState.js';
 import { respawnHero, updateCombat } from './combat.js';
-import { commandCourierDeliver, updateCouriers } from './courier.js';
+import { boostCourier, commandCourierDeliver, updateCouriers } from './courier.js';
 import { toggleDayNight, updateDayNight } from './dayNight.js';
-import { drawCreepAggro, limitCreepDisplacement, removeDeadCreeps, separateCreeps, updateWaves } from './creeps.js';
+import { drawCreepAggro, dropCreepAggro, limitCreepDisplacement, removeDeadCreeps, separateCreeps, updateWaves } from './creeps.js';
 import { aggroNeutralCamp, removeDeadNeutrals, spawnNeutralCamps, updateNeutralSpawns } from './neutrals.js';
 import { activateGlyph, refillGlyph, updateFortification } from './glyph.js';
 import { addItemEffect, buyItem, canBuyItem, castTreeItem, consumeItemCharge, getAvailableItems, getTreeItem, ITEMS, moveItem, sellItem, useItem } from './items.js';
@@ -130,9 +130,9 @@ export function createEngine({ random = Math.random, botEnabled = true, mode, bo
     return true;
   }
 
-  function buy(heroId, itemId) {
+  function buy(heroId, itemId, delivery = false) {
     const unit = getHero(heroId);
-    const bought = buyItem(unit, itemId, state);
+    const bought = buyItem(unit, itemId, state, delivery);
     if (bought && unit.quickbuyTarget === itemId) unit.quickbuyTarget = null;
     if (unit && (state.mode === 'multiplayer' || unit.team === 'radiant') && Object.hasOwn(ITEMS, itemId)) queueSound(state, bought ? 'buy' : 'error', unit);
     return bought;
@@ -170,9 +170,10 @@ export function createEngine({ random = Math.random, botEnabled = true, mode, bo
       || !isEntityVisible(state, unit.team, target)) return;
     if (target.team === unit.team) {
       if (!allowAlly || (!mobileDeny && target.type !== 'creep')) return;
-      const dropped = target.type === 'creep' && dropTowerAggro(state, unit);
+      const towerDropped = target.type === 'creep' && dropTowerAggro(state, unit);
+      const creepDropped = target.type === 'creep' && dropCreepAggro(state, unit);
       if (!canDeny(unit, target, mobileDeny)) {
-        if (dropped) halt(unit);
+        if (towerDropped || creepDropped) halt(unit);
         return;
       }
     } else if (target.type === 'hero') {
@@ -432,7 +433,8 @@ export function createEngine({ random = Math.random, botEnabled = true, mode, bo
     for (const ward of state.wards) shift(ward, 'visionUntil');
     for (const unit of state.units) {
       for (const field of ['hitAt', 'lastDamageAt', 'respawnedAt', 'creepAggroReadyAt', 'grenadeReadyAt',
-        'flightStartedAt', 'fortifiedHitAt', 'backdoorHitAt']) shift(unit, field);
+        'flightStartedAt', 'boostUntil', 'boostReadyAt', 'fortifiedHitAt', 'backdoorHitAt',
+        'aggroUntil', 'deaggroUntil', 'reaggroAt']) shift(unit, field);
       shift(unit.treeOrder ?? unit.wardOrder ?? unit.itemOrder, 'checkedAt');
       if (unit.type === 'neutral') {
         for (const field of ['outsideSince', 'healReadyAt', 'lightningReadyAt']) shift(unit, field);
@@ -499,13 +501,13 @@ export function createEngine({ random = Math.random, botEnabled = true, mode, bo
       updateCombat(state, step, random);
       removeDeadCreeps(state);
       removeDeadNeutrals(state);
-      if (!state.matchResult) separateCreeps(state.creeps, step, state.entities);
+      if (!state.matchResult) separateCreeps(state.creeps, step, state.entities, state.trees);
       for (const { creep, x, y } of creepStarts) {
-        if (creep.alive) limitCreepDisplacement(creep, x, y, step);
+        if (creep.alive) limitCreepDisplacement(creep, x, y, step, state.trees);
       }
       if (state.matchResult) break;
       for (const hero of heroes) {
-        if (hero.tpChannel || (hero.team === 'dire' && state.sandbox.botFrozen)) continue;
+        if (hero.tpChannel || hero.modifiers.fear || (hero.team === 'dire' && state.sandbox.botFrozen)) continue;
         const order = hero.treeOrder ?? hero.wardOrder ?? hero.itemOrder;
         if (order) advanceApproach(hero, order);
         for (const rune of state.runes) {
@@ -518,6 +520,7 @@ export function createEngine({ random = Math.random, botEnabled = true, mode, bo
   const commands = {
     state, update, resetMatch, startNewMatch: resetMatch, getTargetAt, issueRuneCommand, issueStopCommand, issueHoldCommand, issueAttackCommand,
     issueTpCommand, issueTpToFountain,
+    commandCourierBoost: (team = 'radiant') => !paused && !state.matchResult && boostCourier(state, state.couriers[team]),
     commandCourierReturn(team = 'radiant') {
       const courier = state.couriers[team];
       if (!paused && !state.matchResult && courier?.alive && courier.status !== 'idle_base') {
@@ -581,8 +584,10 @@ export function createEngine({ random = Math.random, botEnabled = true, mode, bo
     sandboxToggleFreezeBot: sandboxAction(() => {
       state.sandbox.botFrozen = !state.sandbox.botFrozen;
       if (state.sandbox.botFrozen) {
-        finishTp(state, state.entities.direHero);
-        halt(state.entities.direHero);
+        const hero = state.entities.direHero;
+        finishTp(state, hero);
+        halt(hero);
+        hero.casting = null;
       }
       return state.sandbox.botFrozen;
     }),

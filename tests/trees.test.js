@@ -161,6 +161,8 @@ test('a planted tree stops directional hero movement and leaves the creep route 
 test('the bot walks to the closest living tree before applying Tango', () => {
   const game = makeGame(true);
   const { state, state: { entities: { direHero } } } = game;
+  Object.assign(direHero, state.couriers.dire.base);
+  game.issueStopCommand(direHero.id);
   game.update(.01);
   Object.assign(direHero, laneToWorld(300));
   game.issueStopCommand(direHero.id);

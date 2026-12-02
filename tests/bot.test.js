@@ -72,6 +72,8 @@ test('Dire last-hits an enemy creep before denying its own creep', () => {
 test('Dire uses both healing items when hurt and saves the next charge while each buff is active', () => {
   const game = setup({ mode: 'sandbox' });
   const { bot } = game;
+  Object.assign(bot, game.state.couriers.dire.base);
+  game.issueStopCommand(bot.id);
   game.update(.01);
   assert.ok(game.buyItem(bot.id, 'salve'));
   assert.ok(game.buyItem(bot.id, 'salve'));

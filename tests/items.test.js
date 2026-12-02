@@ -223,28 +223,39 @@ test('the first winning kill stops later projectiles in the same tick', () => {
   assert.equal(state.projectiles.length, 1);
 });
 
-test('Dire buys the starting build, uses items and sells a Branch to finish its build', () => {
+test('Dire pays for its starter items at the fountain and uses available healing in lane', () => {
   const { hero, dire, issueStopCommand, resetMatch, state, update } = setup({ botEnabled: true });
+  Object.assign(dire, state.couriers.dire.base);
+  issueStopCommand(dire.id);
   update(0.01);
   assert.deepEqual(dire.inventory.map((item) => item?.id ?? null), ['tango', 'faerie_fire', 'iron_branch', 'iron_branch', null, null]);
   near(dire.gold, 345.015);
   dire.gold = 1700;
-  update(0.2);
-  assert.deepEqual(dire.inventory.map((item) => item.id), ['tango', 'faerie_fire', 'wraith_band', 'iron_branch', 'bottle', 'boots']);
-  Object.assign(hero, laneToWorld(105));
-  const tree = state.trees.find((candidate) => candidate.biome === 'dire');
+  for (let frame = 0; frame < 36 && !dire.inventory.some((item) => item?.id === 'bottle'); frame++) {
+    Object.assign(dire, state.couriers.dire.base);
+    issueStopCommand(dire.id);
+    update(.05);
+  }
+  const bottle = dire.inventory.find((item) => item?.id === 'bottle');
+  assert.ok(bottle);
+  Object.assign(hero, laneToWorld(-1100));
   const lane = laneToWorld(280);
-  Object.assign(dire, { x: (lane.x + tree.x) / 2, y: (lane.y + tree.y) / 2 });
+  const tree = state.trees.filter((candidate) => candidate.biome === 'dire')
+    .sort((a, b) => Math.hypot(a.x - lane.x, a.y - lane.y) - Math.hypot(b.x - lane.x, b.y - lane.y))[0];
+  const angle = Math.atan2(lane.y - tree.y, lane.x - tree.x);
+  Object.assign(dire, { x: tree.x + Math.cos(angle) * 55, y: tree.y + Math.sin(angle) * 55 });
   issueStopCommand();
   issueStopCommand(dire.id);
+  delete dire.modifiers.fountainRejuvenation;
   dire.hp = dire.maxHp * 0.22;
   dire.mana = dire.maxMana * 0.4;
-  update(0.2);
+  update(0.4);
   assert.equal(dire.inventory[1], null);
   assert.equal(dire.inventory[0].charges, 2);
-  assert.equal(dire.inventory[4].charges, 2);
+  assert.equal(bottle.charges, 2);
   assert.ok(dire.modifiers.tango && dire.modifiers.bottle);
   resetMatch();
   update(0.01);
-  assert.equal(state.entities.direHero.inventory[0].id, 'tango');
+  const restarted = state.entities.direHero;
+  assert.ok([...restarted.inventory, ...state.couriers.dire.cargo].some((item) => item?.id === 'tango'));
 });

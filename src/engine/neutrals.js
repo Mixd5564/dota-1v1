@@ -3,7 +3,7 @@ import { laneToWorld, worldToLane } from './map.js';
 import { distanceBetween, followPath } from './movement.js';
 import { inRange, setAttackTarget } from './targeting.js';
 import { queueSound } from './soundEvents.js';
-import { isEntityVisible, isPointVisible } from './vision.js';
+import { hasLineOfSight, isEntityVisible, isInvisible, isPointVisible } from './vision.js';
 
 export const NEUTRAL_VARIANTS = {
   kobold: { label: 'Кобольд', hp: 240, gold: [6, 8], xp: 14, damage: 11 },
@@ -37,6 +37,8 @@ const EPSILON = 1e-8;
 const AURA_RADIUS = 900;
 const LEASH_RADIUS = 1000;
 const LEASH_TIME = 7;
+const PROXIMITY_AGGRO = 96;
+const RETURN_GRACE = 1.4;
 const HEAL_INTERVAL = 0.5;
 const LIGHTNING_COOLDOWN = 4;
 const LIGHTNING_MANA = 50;
@@ -99,6 +101,7 @@ function spawnCamp(state, camp, random) {
       maxHp: hp, mana, maxMana: mana, goldBounty: min + Math.floor(random() * (max - min + 1)), xpBounty: xp,
       attackDamage: damage, attackRange: range ?? 72, attackCooldown: 1.65, attackPoint: .33,
       projectileSpeed: range ? 730 : 0, moveSpeed: 315, turnRate: 9, radius: 15, armor: 0,
+      visionRadius: LEASH_RADIUS,
       waypoints: [], pathDestination: null, aggroTargetId: null, outsideSince: null, returning: false,
       healReadyAt: state.matchTime, lightningReadyAt: state.matchTime,
     });
@@ -208,20 +211,38 @@ function chainLightning(state, caster, target, dealMagicDamage) {
 }
 
 export function updateNeutral(state, unit, dt, attack, dealMagicDamage) {
-  if (unit.variant === 'trollPriest') healCamp(state, unit);
   const camp = state.map.camps.find(({ id }) => id === unit.campId);
+  if (!unit.returning && !unit.aggroTargetId && state.matchTime >= (unit.reaggroAt ?? -Infinity)) {
+    let nearest, range = PROXIMITY_AGGRO;
+    for (const id of ['radiantHero', 'direHero']) {
+      const hero = state.entities[id];
+      if (!hero.alive || isInvisible(hero) || hero.modifiers.cyclone) continue;
+      const distance = distanceBetween(unit, hero);
+      if (id === unit.proximityBlockId) {
+        if (distance <= PROXIMITY_AGGRO + 32) continue;
+        unit.proximityBlockId = null;
+      }
+      if (distance <= range && hasLineOfSight(unit, hero, state)) {
+        nearest = hero;
+        range = distance;
+      }
+    }
+    if (nearest) aggroNeutralCamp(state, unit, nearest);
+  }
   const target = state.entities[unit.aggroTargetId];
   const inside = isInsideCamp(camp, unit.x, unit.y);
   if (unit.aggroTargetId) {
     if (inside) unit.outsideSince = null;
     else unit.outsideSince ??= state.matchTime;
-    if (!target?.alive || distanceBetween(camp, target) > LEASH_RADIUS
+    if (!target?.alive || isInvisible(target) || distanceBetween(camp, target) > LEASH_RADIUS
       || (unit.outsideSince != null && state.matchTime - unit.outsideSince >= LEASH_TIME - EPSILON)) {
+      unit.proximityBlockId = unit.aggroTargetId;
       unit.aggroTargetId = null;
       unit.outsideSince = null;
       unit.returning = true;
     }
   }
+  if (!unit.returning && unit.variant === 'trollPriest') healCamp(state, unit);
   if (unit.aggroTargetId) {
     if (unit.variant === 'harpyStormcrafter') chainLightning(state, unit, target, dealMagicDamage);
     if (target.alive && !target.modifiers.cyclone) {
@@ -239,7 +260,10 @@ export function updateNeutral(state, unit, dt, attack, dealMagicDamage) {
   setAttackTarget(unit);
   if (!unit.returning) return;
   followPath(unit, unit.home.x, unit.home.y, dt, 0, 0, state.trees);
-  if (distanceBetween(unit, unit.home) <= 1e-7) unit.returning = false;
+  if (distanceBetween(unit, unit.home) <= 1e-7) {
+    unit.returning = false;
+    unit.reaggroAt = state.matchTime + RETURN_GRACE;
+  }
 }
 
 export function removeDeadNeutrals(state) {

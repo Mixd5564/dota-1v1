@@ -6,6 +6,8 @@ export const VISUAL_DURATION = Object.freeze({
   structure_destroyed: 1.1,
   courier_delivery: .65,
   projectile_impact: .38,
+  requiem_collapse: .75,
+  requiem_heal: .52,
 });
 
 export function queueVisual(state, id, point, details) {

@@ -111,6 +111,7 @@ function replica(send) {
     'issueTpToFountain',
     'commandCourierDeliver',
     'commandCourierReturn',
+    'commandCourierBoost',
     'triggerGlyph',
     'clearQuickbuy',
   ])

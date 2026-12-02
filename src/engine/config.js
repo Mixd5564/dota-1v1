@@ -1,5 +1,5 @@
 export const GLYPH = { buildingDuration: 7, creepDuration: 3, maxCharges: 2, initialCharges: 1, rechargeTime: 360 };
-export const GAME_VERSION = '4.4.0';
+export const GAME_VERSION = '4.5.0';
 export const FEAST = {
   name: 'Feast of Souls', mana: 75, souls: 5, cooldown: 16, duration: 8,
   attackSpeed: [40, 50, 60, 70], castSpeed: .20, bonusSouls: 1,
@@ -13,7 +13,8 @@ export const NECROMASTERY = {
   heroSouls: 3,
   deathLossFraction: 0.4,
 };
-export const BOT_THINK_INTERVALS = { easy: 0.45, medium: 0.18, hard: 0.12 };
+export const BOT_THINK_INTERVALS = { easy: 0.45, medium: 0.18, hard: 0.12, unfair: 0.08 };
+export const REQUIEM_FEAR = Object.freeze({ perWave: .7, cap: 2.15 });
 export const SANDBOX_RESPAWN_TIME = 3;
 
 export function isWtfMode(state, hero) {

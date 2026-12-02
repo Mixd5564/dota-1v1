@@ -113,7 +113,7 @@ test('network snapshots and cached world plates track both visible heroes as the
   }
   const drawnLevels = [], drawnPortraits = [], plates = [];
   const portrait = { complete: true, naturalWidth: 100, naturalHeight: 50 };
-  const context = { setTransform() {}, clearRect() {}, fillRect() {},
+  const context = { setTransform() {}, clearRect() {}, fillRect() {}, createLinearGradient: () => ({ addColorStop() {} }),
     fillText(text) { drawnLevels.push(text); }, drawImage(image) { drawnPortraits.push(image.src); } };
   const canvas = {
     ownerDocument: { createElement: (type) => type === 'img' ? portrait : { getContext: () => context } },

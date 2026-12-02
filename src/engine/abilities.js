@@ -1,5 +1,5 @@
 import { getCooldown, getManaCost, restoreHealth } from './modifiers.js';
-import { AGHANIM, FEAST, hasActiveScepter, isWtfMode, ITEM_EFFECT_DURATION, NECROMASTERY, PRESENCE, RAZE, REQUIEM_LEVELS } from './config.js';
+import { AGHANIM, FEAST, hasActiveScepter, isWtfMode, ITEM_EFFECT_DURATION, NECROMASTERY, PRESENCE, RAZE, REQUIEM_FEAR, REQUIEM_LEVELS } from './config.js';
 import { getAttackPoint, syncAttackCooldown } from './attributes.js';
 import { isEnemy, setAttackTarget } from './targeting.js';
 import { queueSound } from './soundEvents.js';
@@ -65,12 +65,11 @@ export function getAbilityStats(hero, slot) {
     armorReduction: PRESENCE.reductions[rank], affectsBuildings: Boolean(getTalentBonus(hero, 'presenceBuildings')),
   };
   if (slot === 'R') {
-    const fearDuration = .7 + getTalentBonus(hero, 'fearPerWave');
     return {
       rank, maxRank: 3, castPoint: 1.67 * castScale, mana: getManaCost(hero, [150, 175, 200][index]),
       cooldown: requiemCooldown(index, cooldownMultiplier, hasActiveScepter(hero)),
       cooldownMultiplier, damage: [80, 120, 160][index],
-      fearDuration, fearCap: 2.15 * (fearDuration / .7),
+      fearDuration: REQUIEM_FEAR.perWave, fearCap: REQUIEM_FEAR.cap,
     };
   }
   if (Object.hasOwn(RAZE.distances, slot)) return {
@@ -192,23 +191,25 @@ function releaseRequiem(state, hero, cast) {
   queueSound(state, 'requiem_release', hero);
   addItemEffect(state, 'requiem', hero, false);
   const canReturn = hasActiveScepter(hero);
+  const castEffects = { collapsed: false, healed: false };
+  const slowDuration = 2.5 + getTalentBonus(hero, 'requiemSlowDuration');
   for (const angle of requiemAngles(hero, cast)) {
     state.soulWaves.push({
       x: hero.x, y: hero.y, angle, distance: 0, radius: WAVE_RADIUS,
       casterId: hero.id, damage: cast.damage, hitIds: new Set(), canReturn,
       casterDeaths: state.matchStats[hero.team].deaths,
-      originX: hero.x, originY: hero.y, fearDuration: cast.fearDuration, fearCap: cast.fearCap,
+      originX: hero.x, originY: hero.y, slowDuration, castEffects,
     });
   }
 }
 
-function fearHero(state, target, wave) {
+function fearHero(state, target) {
   const previous = target.modifiers.fear?.remaining ?? 0;
-  target.modifiers.fear = {
-    remaining: Math.min(wave.fearCap, previous + wave.fearDuration), duration: wave.fearCap,
-    x: wave.originX, y: wave.originY, angle: wave.angle,
-  };
+  const duration = Math.min(REQUIEM_FEAR.cap, previous + REQUIEM_FEAR.perWave);
+  target.modifiers.fear = { remaining: duration, duration };
+  if (previous > 0) return;
   target.casting = target.faceTarget = target.runeTargetId = target.wardOrder = target.treeOrder = target.itemOrder = null;
+  target.joystick = null;
   target.lastSeenAttackPoint = target.windupRemaining = null;
   target.holdPosition = target.directionalMove = false;
   setAttackTarget(target);
@@ -221,28 +222,33 @@ function fearHero(state, target, wave) {
 function advanceWave(state, wave, dt, dealMagicDamage) {
   const hero = state.entities[wave.casterId];
   const casterAlive = hero.alive && wave.casterDeaths === state.matchStats[hero.team].deaths;
-  const homeX = casterAlive ? hero.x : wave.originX;
-  const homeY = casterAlive ? hero.y : wave.originY;
+  const { originX: homeX, originY: homeY } = wave;
   const remaining = wave.returning ? Math.hypot(homeX - wave.x, homeY - wave.y) : WAVE_RANGE - wave.distance;
-  if (wave.returning) wave.angle = Math.atan2(homeY - wave.y, homeX - wave.x);
   const distance = Math.min(WAVE_SPEED * dt, remaining);
   const dx = Math.cos(wave.angle);
   const dy = Math.sin(wave.angle);
   for (const target of state.units) {
-    if (!canHit(hero, target) || wave.hitIds.has(target.id)) continue;
+    if (!canHit(hero, target) || target.modifiers?.cyclone || wave.hitIds.has(target.id)) continue;
     const x = target.x - wave.x;
     const y = target.y - wave.y;
     if (!inWave(x, y, dx, dy, distance, wave.radius)) continue;
     wave.hitIds.add(target.id);
     const damage = dealMagicDamage(state, hero, target, wave.damage);
-    if (wave.returning && damage > 0 && casterAlive && hero.alive && hero.hp < hero.maxHp) {
+    if (wave.returning && target.type === 'hero' && damage > 0 && casterAlive && hero.alive && hero.hp < hero.maxHp) {
       restoreHealth(hero, damage * AGHANIM.scepter.returnHeal);
-      wave.healed = true;
+      wave.castEffects ??= {};
+      if (!wave.castEffects.healed) {
+        wave.castEffects.healed = true;
+        queueVisual(state, 'requiem_heal', hero, { unitId: hero.id });
+      }
     }
     if (state.matchResult) return true;
-    if (!wave.returning && target.alive) {
-      target.modifiers.requiemSlow = { remaining: 2.5, slow: 0.25 };
-      if (target.type === 'hero' && wave.fearDuration) fearHero(state, target, wave);
+    if (target.alive) {
+      if (!wave.returning || target.type === 'hero') {
+        const duration = wave.slowDuration ?? 2.5;
+        target.modifiers.requiemSlow = { remaining: duration, duration, slow: .25 };
+      }
+      if (target.type === 'hero') fearHero(state, target);
     }
   }
   wave.x += dx * distance;
@@ -250,9 +256,13 @@ function advanceWave(state, wave, dt, dealMagicDamage) {
   wave.distance += distance;
   if (distance < remaining - EPSILON) return true;
   if (wave.returning) {
-    if (wave.healed && casterAlive && hero.alive && !state.itemEffects.some(
-      (effect) => effect.id === 'requiem_heal' && effect.unitId === hero.id && effect.expiresAt > state.matchTime,
-    )) addItemEffect(state, 'requiem_heal', hero, false);
+    wave.x = homeX;
+    wave.y = homeY;
+    wave.castEffects ??= {};
+    if (!wave.castEffects.collapsed) {
+      wave.castEffects.collapsed = true;
+      queueVisual(state, 'requiem_collapse', { x: homeX, y: homeY, team: hero.team });
+    }
     return false;
   }
   if (!wave.canReturn) return false;

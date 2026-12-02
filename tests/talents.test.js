@@ -136,7 +136,7 @@ test(`${UI_LABELS.innate} talent grants two damage per soul without changing the
 });
 
 for (const talented of [false, true]) {
-  test(`${UI_LABELS.ultR} fear duration and cap ${talented ? 'with' : 'without'} talent`, () => {
+  test(`${UI_LABELS.ultR} keeps a fixed fear cap and extends the slow ${talented ? 'with' : 'without'} talent`, () => {
     for (const waves of [1, 6]) {
       const { game, hero, rival } = setup();
       hero.level = 20;
@@ -150,15 +150,17 @@ for (const talented of [false, true]) {
       assert.ok(game.castAbility(hero.id, 'R'));
       game.update(1.67);
       game.update(1 / 120);
-      near(rival.modifiers.fear.remaining, waves === 1 ? (talented ? .9 : .7) : (talented ? 2.15 * .9 / .7 : 2.15));
-      const x = rival.x;
+      near(rival.modifiers.fear.remaining, waves === 1 ? .7 : 2.15);
+      near(rival.modifiers.requiemSlow.duration, talented ? 3.5 : 2.5);
+      const fountain = game.state.entities.direFountain;
+      const distance = Math.hypot(rival.x - fountain.x, rival.y - fountain.y);
       assert.equal(game.castAbility(rival.id, 'Q'), false);
       assert.equal(game.issueTpToFountain(rival.id), false);
       game.issueMoveCommand(hero.x, hero.y, rival.id);
       game.issueAttackCommand(hero.id, false, rival.id);
       assert.equal(rival.attackTargetId, null);
       game.update(.1);
-      assert.ok(rival.x > x);
+      assert.ok(Math.hypot(rival.x - fountain.x, rival.y - fountain.y) < distance);
       game.update(3);
       assert.equal(rival.modifiers.fear, undefined);
       assert.ok(game.castAbility(rival.id, 'Q'));

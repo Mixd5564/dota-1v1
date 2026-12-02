@@ -82,10 +82,13 @@ function aimAndAttack(state, unit, target, dt, random) {
 function updateHero(state, hero, dt, random) {
   const fear = hero.modifiers.fear;
   if (fear) {
-    const dx = hero.x - fear.x, dy = hero.y - fear.y;
-    hero.angle = dx || dy ? Math.atan2(dy, dx) : fear.angle;
-    const step = toWorldSpeed(getMoveSpeed(hero)) * dt;
-    moveUnit(hero, hero.x + Math.cos(hero.angle) * step, hero.y + Math.sin(hero.angle) * step, false, state.trees);
+    const fountain = state.entities[hero.team + 'Fountain'];
+    if (!hero.pathDestination) {
+      setPath(hero, fountain.x, fountain.y);
+      const step = hero.waypoints[0];
+      if (step) hero.angle = Math.atan2(step.y - hero.y, step.x - hero.x);
+    }
+    followPath(hero, fountain.x, fountain.y, dt, 0, 0, state.trees);
     hero.targetX = hero.x;
     hero.targetY = hero.y;
     return;
@@ -174,15 +177,15 @@ function updateCreep(state, creep, dt, random) {
   const target = chooseCreepTarget(state, creep);
   setAttackTarget(creep, target?.id);
   if (!target) {
-    followPath(creep, creep.destination.x, creep.destination.y, dt);
+    followPath(creep, creep.destination.x, creep.destination.y, dt, 0, 0, state.trees);
   } else if (inRange(creep, target)) {
     aimAndAttack(state, creep, target, dt, random);
   } else {
     creep.windupRemaining = null;
-    followPath(creep, target.x, target.y, dt, creep.attackRange);
+    followPath(creep, target.x, target.y, dt, creep.attackRange, 0, state.trees);
   }
   const ally = state.entities[`${creep.team}Hero`];
-  if (ally.alive && resolveAlliedHeroCollision(creep, ally, x, y)) {
+  if (ally.alive && resolveAlliedHeroCollision(creep, ally, x, y, state.trees)) {
     creep.pathDestination = null;
   }
 }
@@ -469,7 +472,7 @@ export function updateCombat(state, dt, random) {
     if (unit.type === 'hero') advanceTp(state, unit, dt);
     if (!unit.alive || unit.modifiers.cyclone) continue;
     if (unit.type === 'hero' && !unit.casting && !wasChanneling
-      && (unit.modifiers.fear || unit.team === 'radiant' || !state.sandbox.botFrozen)) updateHero(state, unit, dt, random);
+      && (unit.team === 'radiant' || !state.sandbox.botFrozen)) updateHero(state, unit, dt, random);
     if (unit.type === 'creep') updateCreep(state, unit, dt, random);
     if (unit.type === 'neutral') updateNeutral(state, unit, dt, attackNeutralTarget, dealMagicDamage);
     if (unit.type === 'tower' || unit.type === 'fountain') {

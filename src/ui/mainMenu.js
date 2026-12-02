@@ -24,6 +24,7 @@ export function createMainMenu(root, { onStart, onSettings, net, onSound = () =>
       ['easy', 'Лёгкий'],
       ['medium', 'Средний'],
       ['hard', 'Сложный'],
+      ['unfair', 'Нечестный'],
     ]
       .map(
         ([value, label]) =>

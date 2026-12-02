@@ -162,7 +162,8 @@ test('4.4.0 metadata, protected file SHA-256 and engine isolation', () => {
   const pkg = JSON.parse(read('package.json'));
   const lock = JSON.parse(read('package-lock.json'));
   assert.deepEqual([GAME_VERSION, pkg.version, lock.version, lock.packages[''].version, CHANGELOG[0].version],
-    Array(5).fill('4.4.0'));
+    Array(5).fill(GAME_VERSION));
+  assert.equal(CHANGELOG.find(({ version }) => version === '4.4.0')?.type, 'minor');
   assert.equal(CHANGELOG[0].type, 'minor');
   assert.equal(pkg.author, 'Mixd');
   assert.match(read('index.html'), /<meta name="author" content="Mixd">/);

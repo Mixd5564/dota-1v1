@@ -3,13 +3,13 @@ import { AGHANIM, FEAST, hasActiveScepter, NECROMASTERY } from './config.js';
 export const TALENT_TIERS = [
   { level: 10, extraLevel: 27, left: 'feastAttackSpeed', right: 'razeStackDamage' },
   { level: 15, extraLevel: 28, left: 'razeDamage', right: 'presenceBuildings' },
-  { level: 20, extraLevel: 29, left: 'fearPerWave', right: 'soulDamage' },
+  { level: 20, extraLevel: 29, left: 'requiemSlowDuration', right: 'soulDamage' },
   { level: 25, extraLevel: 30, left: 'razeAttack', right: 'feastCastSpeed' },
 ];
 
 export const TALENT_VALUES = {
   feastAttackSpeed: 30, razeStackDamage: 30, razeDamage: 120, presenceBuildings: 1,
-  fearPerWave: .2, soulDamage: 2, razeAttack: 1, feastCastSpeed: .30,
+  requiemSlowDuration: 1, soulDamage: 2, razeAttack: 1, feastCastSpeed: .30,
 };
 
 export const TALENT_LABELS = {
@@ -17,7 +17,7 @@ export const TALENT_LABELS = {
   razeStackDamage: `+${TALENT_VALUES.razeStackDamage} к доп. урону за попадание Shadowraze`,
   razeDamage: `+${TALENT_VALUES.razeDamage} к урону от Shadowraze`,
   presenceBuildings: 'Presence of the Dark Lord действует на постройки',
-  fearPerWave: '+0,2 с страха за волну Requiem of Souls',
+  requiemSlowDuration: '+1 с замедления от Requiem of Souls',
   soulDamage: `+${TALENT_VALUES.soulDamage} к урону за душу`,
   razeAttack: 'Shadowraze наносит урон от атак',
   feastCastSpeed: `Feast of Souls ускоряет заклинания на ${TALENT_VALUES.feastCastSpeed * 100}%`,

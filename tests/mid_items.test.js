@@ -249,13 +249,21 @@ test('only positive enemy hero damage locks Blink, without shortening a longer c
 });
 
 test('Dire buys Stick and Raindrops after Bottle and Boots when slots open, then uses charged Stick', () => {
-  const { engine, dire } = setup(true);
+  const { engine, dire, state } = setup(true);
+  const shop = (id) => {
+    for (let frame = 0; frame < 36 && !dire.inventory.some((item) => item?.id === id); frame++) {
+      Object.assign(dire, state.couriers.dire.base);
+      engine.issueStopCommand(dire.id);
+      engine.update(.05);
+    }
+  };
   dire.gold = 3000;
   engine.update(0.01);
   assert.ok(dire.inventory.some((item) => item?.id === 'bottle'));
+  shop('boots');
   assert.ok(dire.inventory.some((item) => item?.id === 'boots'));
   for (const id of ['iron_branch', 'faerie_fire']) engine.sellItem(dire.id, dire.inventory.findIndex((item) => item?.id === id));
-  engine.update(0.2);
+  shop('infused_raindrops');
   assert.ok(dire.inventory.some((item) => item?.id === 'infused_raindrops'));
   const stick = dire.inventory.find((item) => item?.id === 'magic_stick');
   stick.charges = 3;
