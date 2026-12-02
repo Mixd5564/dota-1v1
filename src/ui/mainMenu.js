@@ -4,6 +4,7 @@ import { createMenuBackdrop } from './menuBackdrop.js';
 import { createRules } from './rules.js';
 import { bindFullscreenButton, FULLSCREEN_BUTTON } from './fullscreen.js';
 import { bindBotDifficulty, botDifficultyMarkup } from './botDifficultyMeta.js';
+import { createHeroPick, mirrorOption } from './heroPick.js';
 import './mainMenu.css';
 
 const button = (id, label, primary = false) =>
@@ -11,7 +12,7 @@ const button = (id, label, primary = false) =>
 const winSelect = (name) => `<label class="win-choice">Условие победы<select name="${name}">
   ${Object.entries(WIN_CONDITIONS).map(([id, { label }]) => `<option value="${id}">${label}</option>`).join('')}
   </select></label>`;
-export function createMainMenu(root, { onStart, onSettings, net, onSound = () => {} }) {
+export function createMainMenu(root, { onStart, onSettings, net, onSound = () => {}, beforeReady = (confirm) => confirm() }) {
   const invite = new URLSearchParams(location.search).get('room')?.toUpperCase() ?? '';
   const changelog = createChangelog(root);
   const rules = createRules(root);
@@ -22,13 +23,24 @@ export function createMainMenu(root, { onStart, onSettings, net, onSound = () =>
     <section data-page="home">${button('modes', 'Играть 1v1', true)}${button('rules', 'Правила')}${button('updates', 'Обновления')}${button('settings', 'Настройки')}</section>
     <section data-page="modes">${button('bot', 'Против бота')}${button('network', 'Против игрока', true)}${button('sandbox', 'Песочница')}</section>
     <section data-page="bot">${botDifficultyMarkup('difficulty')}
-    ${winSelect('botWin')}<label><input name="skip" type="checkbox"> Пропустить прематч</label>${button('duel', 'Начать дуэль', true)}</section>
+    ${winSelect('botWin')}<label><input name="skip" type="checkbox"> Пропустить прематч</label>
+    ${mirrorOption('botMirror')}${button('duel', 'Выбрать героя', true)}</section>
+    <section data-page="pick">${mirrorOption('pickMirror')}<div class="hero-pick" data-local-pick></div></section>
     <section data-page="network"><label>Никнейм<input name="nick" maxlength="32" autocomplete="nickname" placeholder="Имя игрока"></label>
-    ${winSelect('roomWin')}${button('create', 'Создать комнату', true)}<label>Войти в комнату<input name="code" maxlength="6" placeholder="Код комнаты" autocapitalize="characters"></label>${button('join', 'Войти')}</section>
-    <section data-page="lobby"><h2>Комната <b data-code></b></h2><div class="room-slots"><div>Свет<strong data-side="radiant"></strong></div><div>Тьма<strong data-side="dire"></strong></div></div>
-    <div class="room-actions">${button('copyCode', 'Копировать код')}${button('copyLink', 'Копировать ссылку')}</div>
-    ${winSelect('lobbyWin')}${button('swap', 'Сменить стороны')}<label><input name="prematch" type="checkbox"> Пропустить прематч</label>
-    ${button('ready', 'Готов')}${button('start', 'Начать матч', true)}</section>
+    ${winSelect('roomWin')}${mirrorOption('roomMirror')}${button('create', 'Создать комнату', true)}<label>Войти в комнату<input name="code" maxlength="6" placeholder="Код комнаты" autocapitalize="characters"></label>${button('join', 'Войти')}</section>
+    <section data-page="lobby">
+      <div class="pick-room-bar">
+        <div class="room-slots"><div>Свет<strong data-side="radiant"></strong></div><div>Тьма<strong data-side="dire"></strong></div></div>
+        <details class="pick-room-options"><summary>Комната <b data-code></b></summary>
+          <div class="pick-room-controls">
+            <div class="room-actions">${button('copyCode', 'Копировать код')}${button('copyLink', 'Копировать ссылку')}</div>
+            ${winSelect('lobbyWin')}${button('swap', 'Сменить стороны')}<label><input name="prematch" type="checkbox"> Пропустить прематч</label>
+          </div>
+        </details>
+        ${mirrorOption('lobbyMirror')}
+      </div>
+      <div class="hero-pick" data-network-pick></div>
+    </section>
     <p role="status" hidden></p>${button('back', '← Назад')}</form></div>`,
   );
   const overlay = root.querySelector('.start-menu'),
@@ -47,22 +59,40 @@ export function createMainMenu(root, { onStart, onSettings, net, onSound = () =>
   }, true);
   const backdrop = createMenuBackdrop(overlay.querySelector('.menu-landscape'));
   const statusEl = form.querySelector('[role=status]');
-  let page, room;
+  let page, room, localOptions;
+  let sandboxMirror = true;
+  const localPick = createHeroPick(form.querySelector('[data-local-pick]'), {
+    onConfirm: (picks) => onStart({ ...localOptions, ...picks }),
+  });
+  const networkPick = createHeroPick(form.querySelector('[data-network-pick]'), {
+    network: true,
+    onPick: (heroId) => net.send({ type: 'pick', heroId }),
+    onConfirm(pick) {
+      const confirm = () => net.send({ type: 'ready', ...pick });
+      if (pick.ready) beforeReady(confirm);
+      else confirm();
+    },
+  });
   function status(message) {
     statusEl.textContent = message;
     statusEl.hidden = !message;
   }
   function show(id) {
     page = id;
+    form.dataset.screen = id;
     for (const el of form.querySelectorAll('[data-page]')) el.hidden = el.dataset.page !== id;
-    action('back').hidden = id === 'home';
+    const back = action('back');
+    const footer = form.querySelector(`[data-page="${id}"] .pick-footer`);
+    (footer ?? form).append(back);
+    back.hidden = id === 'home';
     status('');
     form.querySelector('h1').textContent = {
       home: '1v1 Mid',
       modes: 'Играть 1v1',
       bot: 'Против бота',
+      pick: 'Выбор героя',
       network: 'Против игрока',
-      lobby: 'Лобби',
+      lobby: 'Выбор героя',
     }[id];
   }
   inputs.nick.value = localStorage.getItem('mid-nickname') ?? '';
@@ -70,6 +100,18 @@ export function createMainMenu(root, { onStart, onSettings, net, onSound = () =>
   inputs.nick.oninput = () => localStorage.setItem('mid-nickname', inputs.nick.value);
   inputs.prematch.onchange = () => net.send({ type: 'prematch', skip: inputs.prematch.checked });
   inputs.lobbyWin.onchange = () => net.send({ type: 'winCondition', value: inputs.lobbyWin.value });
+  inputs.lobbyMirror.onchange = () => net.send({ type: 'mirrorOnly', value: inputs.lobbyMirror.checked });
+  inputs.pickMirror.onchange = () => {
+    if (localOptions.mode === 'sandbox') sandboxMirror = inputs.pickMirror.checked;
+    else inputs.botMirror.checked = inputs.pickMirror.checked;
+    localPick.setMirror(inputs.pickMirror.checked);
+  };
+  function pickLocal(options, mirrorOnly) {
+    localOptions = options;
+    inputs.pickMirror.checked = mirrorOnly;
+    localPick.reset({ mirrorOnly });
+    show('pick');
+  }
   function network() {
     show('network');
     net.connect({ type: 'ping', time: performance.now() });
@@ -81,20 +123,21 @@ export function createMainMenu(root, { onStart, onSettings, net, onSound = () =>
     updates: changelog.show,
     rules: rules.show,
     settings: onSettings,
-    sandbox: () => onStart({ mode: 'sandbox' }),
+    sandbox: () => pickLocal({ mode: 'sandbox' }, sandboxMirror),
     duel: () =>
-      onStart({ mode: 'duel', botDifficulty: inputs.difficulty.value, skipPrematch: inputs.skip.checked, winCondition: inputs.botWin.value }),
-    create: () => net.connect({ type: 'create', name: inputs.nick.value, winCondition: inputs.roomWin.value }),
+      pickLocal({ mode: 'duel', botDifficulty: inputs.difficulty.value, skipPrematch: inputs.skip.checked, winCondition: inputs.botWin.value }, inputs.botMirror.checked),
+    create: () => net.connect({
+      type: 'create', name: inputs.nick.value, winCondition: inputs.roomWin.value, mirrorOnly: inputs.roomMirror.checked,
+    }),
     join: () =>
       net.connect({ type: 'join', code: inputs.code.value.trim().toUpperCase(), name: inputs.nick.value }),
-    ready: () => net.send({ type: 'ready' }),
     swap: () => net.send({ type: 'swap' }),
-    start: () => net.send({ type: 'start' }),
     copyCode: () => copy(room.code),
     copyLink: () => copy(new URL(room.link, location.origin).href),
     back: () => {
       if (page === 'network' || page === 'lobby') net.leave();
-      show(page === 'lobby' ? 'network' : page === 'modes' ? 'home' : 'modes');
+      show(page === 'lobby' ? 'network' : page === 'modes' ? 'home'
+        : page === 'pick' && localOptions.mode === 'duel' ? 'bot' : 'modes');
     },
   };
   async function copy(value) {
@@ -117,22 +160,24 @@ export function createMainMenu(root, { onStart, onSettings, net, onSound = () =>
     room = message;
     sessionStorage.setItem('mid-room-code', room.code);
     if (room.playing) return;
-    show('lobby');
+    const own = room.players.find((p) => p.side === room.side);
+    if (page !== 'lobby') {
+      show('lobby');
+      form.querySelector('.pick-room-options').open = false;
+      networkPick.reset({ mirrorOnly: room.mirrorOnly, heroId: room.heroId, ready: own.ready });
+    } else networkPick.sync({ mirrorOnly: room.mirrorOnly, heroId: room.heroId, ready: own.ready });
     form.querySelector('[data-code]').textContent = room.code;
     for (const el of form.querySelectorAll('[data-side]')) {
       const player = room.players.find((p) => p.side === el.dataset.side);
-      el.textContent = player ? player.name + (player.ready ? ' ✓' : '') : 'Свободно';
+      el.textContent = player ? player.name + ' · ' + (player.ready ? 'Готов' : 'Выбирает…') : 'Свободно';
     }
     inputs.prematch.checked = room.skipPrematch;
     inputs.prematch.disabled = !room.host;
     inputs.lobbyWin.value = room.winCondition ?? 'classic';
     inputs.lobbyWin.disabled = !room.host;
-    action('swap').disabled = !room.host && room.players.length === 2;
-    action('ready').textContent = room.players.find((p) => p.side === room.side)?.ready
-      ? 'Снять готовность'
-      : 'Готов';
-    action('start').disabled =
-      !room.host || room.players.length !== 2 || !room.players.every((p) => p.ready);
+    inputs.lobbyMirror.checked = room.mirrorOnly;
+    inputs.lobbyMirror.disabled = !room.host;
+    action('swap').disabled = !room.host;
   }
   show(invite ? 'network' : 'home');
   if (invite && !sessionStorage.getItem('mid-duel-session')) network();
@@ -145,6 +190,7 @@ export function createMainMenu(root, { onStart, onSettings, net, onSound = () =>
     },
     setLoading(active) {
       form.inert = active;
+      backdrop.setVisible(!active && !overlay.hidden);
     },
     setOpen(open) {
       overlay.hidden = !open;

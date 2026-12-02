@@ -10,8 +10,10 @@ import { getFeastAttackSpeed, getFeastCastSpeed, getSoulLimit, getTalentBonus } 
 import { cancelTpOrder } from './tp.js';
 import { isStructure } from './structures.js';
 
-export const ABILITY_SLOTS = ['Q', 'W', 'E', 'D', 'P', 'R'];
-export const ABILITY_KEYS = { Q: 'raze', W: 'raze', E: 'raze', D: 'feast', P: 'presence', R: 'requiem' };
+import { SHADOW_FIEND } from './heroes/shadowFiend.js';
+
+export const ABILITY_SLOTS = Object.keys(SHADOW_FIEND.abilities);
+export const ABILITY_KEYS = Object.fromEntries(ABILITY_SLOTS.map((slot) => [slot, SHADOW_FIEND.abilities[slot].key]));
 const MAX_RANK = { raze: 4, feast: 4, presence: PRESENCE.reductions.length - 1, requiem: 3 };
 export const { limit: SOUL_LIMIT, damageLevels: SOUL_DAMAGE_LEVELS } = NECROMASTERY;
 const RAZE_DURATION = 0.9;
@@ -21,16 +23,6 @@ const WAVE_SPEED = 420;
 const EPSILON = 1e-8;
 const requiemCooldown = (index, multiplier, scepter) =>
   ([90, 80, 70][index] - (scepter ? AGHANIM.scepter.cooldown : 0)) * multiplier;
-
-export function createAbilityState() {
-  return {
-    abilities: { raze: 0, feast: 0, presence: 0, requiem: 0 },
-    abilityCooldowns: { Q: 0, W: 0, E: 0, D: 0, R: 0 },
-    casting: null,
-    souls: 0,
-    talents: {},
-  };
-}
 
 export function nextAbilityLevelRequirement(hero, key) {
   const rank = hero?.abilities?.[key];

@@ -9,6 +9,7 @@ import { createHUD } from './ui/hud.js';
 import { prepareTreadIcons } from './ui/icons.js';
 import { createMinimap } from './ui/minimap.js';
 import { createMainMenu } from './ui/mainMenu.js';
+import { createMatchLoading } from './ui/matchLoading.js';
 import { bindFullscreenButton, createFullscreenPrompt } from './ui/fullscreen.js';
 import { createNetClient } from './net/netClient.js';
 import { createMobileControls } from './ui/mobileControls.js';
@@ -24,7 +25,7 @@ let activeEngine = localEngine;
 const engine = new Proxy({}, {get: (_,key) => activeEngine[key]});
 const camera = new Camera();
 const fog = createFogLayer(canvas);
-const renderer = createRenderer(canvas, fog, camera);
+let renderer;
 const settings = createSettingsStore();
 const sound = createSoundManager();
 let previousTime;
@@ -57,8 +58,12 @@ function resetView(hero) {
 }
 
 const hudRoot = document.querySelector('#hero-hud');
+let loadSequence = 0, localMirrorOnly = true, enteredMatchId;
 const fullscreen = createFullscreenPrompt(document.body);
-const hud = createHUD(hudRoot, engine, resetView, {
+const hud = createHUD(hudRoot, engine, () => {
+  const { radiantHeroId, direHeroId, mode } = engine.state;
+  void loadMatch({ radiantHeroId, direHeroId, mode, mirrorOnly: localMirrorOnly });
+}, {
   settings,
   onUseItem: (slot) => { if (!isMobile()) input.activateItem(slot); },
   onTp: () => { if (!isMobile()) input.activateTp(); },
@@ -81,6 +86,7 @@ const hud = createHUD(hudRoot, engine, resetView, {
     mobile.reset();
   },
 });
+const loading = createMatchLoading(hudRoot);
 const input = createInputHandler(canvas, engine, camera, hud, { isMobile });
 const mobile = createMobileControls(hudRoot, canvas, engine, camera, hud);
 document.addEventListener('pointerdown', (event) => {
@@ -102,12 +108,9 @@ const net = createNetClient({
   status: text => startMenu.status(text),
   expired: () => enterMenu('network'),
   start(game) {
-    const reconnect = !fullscreen.open && activeEngine.room?.code === game.room?.code
-      && activeEngine.pauseBy === 'Переподключение…';
     activeEngine = game;
-    if (reconnect || isMobile()) enterMatch(game.state.hero);
-    else fullscreen.beforeStart(() => enterMatch(game.state.hero));
-    hud.syncOverlay();
+    if (enteredMatchId === game.matchup.matchId) enterMatch(game.state.hero);
+    else void loadMatch({ ...game.matchup, mode: 'multiplayer' }, game);
   },
 });
 startMenu = createMainMenu(hudRoot, {
@@ -117,18 +120,23 @@ startMenu = createMainMenu(hudRoot, {
       net.leave();
       activeEngine = localEngine;
       engine.startNewMatch(options);
-      enterMatch(engine.state.hero);
+      localMirrorOnly = options.mirrorOnly;
+      void loadMatch(options);
     };
     if (isMobile()) start();
     else fullscreen.beforeStart(start);
   },
   onSettings: hud.toggleSettings,
   onSound: sound.play,
+  beforeReady: (confirm) => isMobile() ? confirm() : fullscreen.beforeStart(confirm),
 });
 function enterMenu(page) {
+  loadSequence++;
+  loading.hide();
+  startMenu.setLoading(false);
   mobile.hide();
   fullscreen.dismiss();
-  if (page === 'home') net.leave();
+  net.leave();
   activeEngine = localEngine;
   engine.resetMatch();
   startMenu.show(page);
@@ -141,6 +149,58 @@ function enterMatch(hero) {
   hud.syncOverlay();
   resetView(hero);
   canvas.focus();
+}
+const delay = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+const paint = () => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+async function loadMatch(matchup, game) {
+  const sequence = ++loadSequence;
+  fullscreen.dismiss();
+  startMenu.setOpen(true);
+  startMenu.setLoading(true);
+  hud.syncOverlay();
+  loading.show(matchup);
+  const visibleUntil = performance.now() + 1000;
+  try {
+    await paint();
+    if (sequence !== loadSequence) return;
+    if (!renderer) {
+      renderer = createRenderer(canvas, fog, camera);
+      lastSize = undefined;
+      updateLayout();
+    }
+    resetView(engine.state.hero);
+    loading.stage(1);
+    await paint();
+    if (sequence !== loadSequence) return;
+    const state = engine.state;
+    await Promise.all([
+      loading.loadIcons(matchup), prepareTreadIcons(),
+      renderer.warmup(state, async () => {
+        if (sequence !== loadSequence) return;
+        loading.stage(2);
+        await paint();
+      }),
+    ]);
+    if (sequence !== loadSequence) return;
+    await delay(Math.max(0, visibleUntil - performance.now()));
+    if (sequence !== loadSequence) return;
+    loading.stage(3);
+    if (game) {
+      game.markLoaded();
+      if (!await game.whenLive || sequence !== loadSequence) return;
+      enteredMatchId = game.matchup.matchId;
+    }
+    startMenu.setLoading(false);
+    enterMatch(engine.state.hero);
+    loading.fade();
+    await delay(180);
+    if (sequence === loadSequence) loading.hide();
+  } catch (error) {
+    if (sequence !== loadSequence) return;
+    console.error('Ошибка загрузки матча', error);
+    enterMenu(game ? 'network' : 'modes');
+    startMenu.status('Не удалось загрузить арену. Попробуйте ещё раз.');
+  }
 }
 startMenu.setOpen(true);
 net.resume(new URLSearchParams(location.search).get('room'));
@@ -164,7 +224,7 @@ function updateLayout(options = settings.getSettings()) {
   mobile.setMode(isMobile(), portrait);
   hud.setSettingsMode(isMobile());
   currentGraphics = resolveGraphics(options.graphics, interfaceMode);
-  renderer.setGraphics(currentGraphics);
+  renderer?.setGraphics(currentGraphics);
   if (portrait) previousTime = undefined;
   const { width, height } = canvas.getBoundingClientRect();
   const dpr = window.devicePixelRatio || 1;
@@ -172,7 +232,7 @@ function updateLayout(options = settings.getSettings()) {
   if (lastSize === size) return;
   lastSize = size;
   camera.resize(width, height);
-  renderer.resize(width, height, dpr);
+  renderer?.resize(width, height, dpr);
   minimap.resize(isMobile() ? renderPixelRatio(currentGraphics.renderScale, dpr) : dpr, isMobile());
 }
 
@@ -273,15 +333,4 @@ function frame(now) {
   }
 }
 
-startMenu.setLoading(true);
-requestAnimationFrame(() => {
-  Promise.all([renderer.warmup(engine.state), prepareTreadIcons()]).catch((error) => {
-    console.error('Ошибка прогрева 3D-рендера', error);
-  }).finally(() => {
-    requestAnimationFrame((now) => {
-      frame(now);
-      // Enable play once the warmed programs and the menu have painted.
-      requestAnimationFrame(() => startMenu.setLoading(false));
-    });
-  });
-});
+requestAnimationFrame(frame);

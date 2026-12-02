@@ -116,6 +116,8 @@ export function fogFilter(state, side, knownTrees = new Map(), knownCamps = new 
     entities,
     localSide: side,
     mode: state.mode,
+    radiantHeroId: state.radiantHeroId,
+    direHeroId: state.direHeroId,
     winCondition: state.winCondition,
     matchTime: state.matchTime,
     dayNight: state.dayNight,

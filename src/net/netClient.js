@@ -190,8 +190,16 @@ export function createNetClient(events) {
       } else if (msg.type === 'start') {
         game = replica(send);
         game.room = room;
+        game.matchup = msg;
+        const { promise, resolve } = Promise.withResolvers();
+        game.whenLive = promise;
+        game.markLive = resolve;
+        game.markLoaded = () => send({ type: 'loaded', matchId: msg.matchId });
+        if (!msg.loading) resolve(true);
         first = true;
         send({ type: 'ping', time: performance.now() });
+      } else if (msg.type === 'live' && game?.matchup.matchId === msg.matchId) {
+        game.markLive(true);
       } else if (msg.type === 'snapshot' && game) {
         game.accept(msg);
         if (first) {
@@ -218,6 +226,7 @@ export function createNetClient(events) {
         return;
       }
       if (game) {
+        game.markLive(false);
         game.paused = true;
         game.pauseBy = 'Переподключение…';
       }
@@ -234,6 +243,7 @@ export function createNetClient(events) {
     const ws = socket;
     socket = null;
     ws?.close();
+    game?.markLive(false);
     game = room = token = pending = null;
     sessionStorage.removeItem(sessionKey);
   }

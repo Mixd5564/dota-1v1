@@ -85,6 +85,15 @@ async function client(url) {
   return { socket, until, send, cmd: (name, ...args) => send('cmd', { name, args }) };
 }
 
+async function openMatch(...players) {
+  return Promise.all(players.map(async (player) => {
+    const start = await player.until('start');
+    player.send('loaded', { matchId: start.matchId });
+    await player.until('live', (msg) => msg.matchId === start.matchId);
+    return start;
+  }));
+}
+
 test('both WebSocket clients receive authoritative Aghanim upgrades, return waves, healing and slows', async (t) => {
   const server = createGameServer();
   server.http.listen(0, '127.0.0.1');
@@ -105,7 +114,7 @@ test('both WebSocket clients receive authoritative Aghanim upgrades, return wave
   host.send('ready');
   guest.send('ready');
   await host.until('room', (msg) => msg.players.every(({ ready }) => ready));
-  host.send('start');
+  await openMatch(host, guest);
   await both();
   const game = server.manager.rooms.get(code).match.engine;
   const { entities } = game.state;
@@ -194,7 +203,7 @@ test('both clients get the host’s win condition, synchronized objectives and t
       for (const player of [host, guest]) player.send('ready');
       const lobby = await host.until('room', (msg) => msg.players.every((player) => player.ready));
       assert.equal(lobby.winCondition, winCondition);
-      host.send('start');
+      await openMatch(host, guest);
       for (const player of [host, guest]) {
         const opening = await player.until('snapshot');
         assert.equal(opening.state.winCondition, winCondition);
@@ -237,6 +246,7 @@ test('both clients get the host’s win condition, synchronized objectives and t
         assert.equal(result.state.winCondition, winCondition);
       }
       for (const player of [host, guest]) player.send('rematch', { swap: true });
+      await openMatch(host, guest);
       await Promise.all([host, guest].map((player) => player.until('snapshot', (msg) => !msg.state.matchResult)));
       const rematch = server.manager.rooms.get(code).match.engine.state;
       assert.equal(rematch.winCondition, winCondition);
@@ -263,7 +273,7 @@ test('both clients learn all eight talents and receive Feast, visible VFX and bu
   a.send('ready');
   b.send('ready');
   await a.until('room', (msg) => msg.skipPrematch && msg.players.every((player) => player.ready));
-  a.send('start');
+  await openMatch(a, b);
   const sides = await Promise.all([a, b].map(async (socket) => [socket, (await socket.until('snapshot')).state.localSide]));
   const { engine } = server.manager.rooms.get(code).match;
   for (const [socket, side] of sides) {
@@ -306,7 +316,7 @@ test('both clients receive the full-price countdown and its immediate reset afte
   a.send('ready');
   b.send('ready');
   await a.until('room', (msg) => msg.skipPrematch && msg.players.every((player) => player.ready));
-  a.send('start');
+  await openMatch(a, b);
   const sides = await Promise.all([a, b].map(async (socket) => [socket, (await socket.until('snapshot')).state.localSide]));
   const { engine } = server.manager.rooms.get(code).match;
   const { state } = engine;
@@ -370,7 +380,7 @@ test('two sockets play, reconnect, rematch with swapped sides, and time out', as
   );
   b.send('ready');
   await a.until('room', (m) => m.players.every((p) => p.ready));
-  a.send('start');
+  await openMatch(a, b);
   for (const [c, side] of [
     [a, 'dire'],
     [b, 'radiant'],
@@ -402,7 +412,8 @@ test('two sockets play, reconnect, rematch with swapped sides, and time out', as
   a.send('rematch', { swap: true });
   await back.until('room', (m) => m.players.some((p) => p.rematch));
   back.send('rematch', { swap: true });
-  await back.until('start', (m) => m.side === 'dire');
+  const [, next] = await openMatch(a, back);
+  assert.equal(next.side, 'dire');
   await back.until('snapshot', (m) => !m.state.matchResult && m.state.score.dire === 0);
   back.socket.terminate();
   await a.until(

@@ -158,6 +158,7 @@ function isTreadVariant(key) {
 }
 
 function iconSource(key) {
+  if (key?.startsWith('/assets/icons/')) return key;
   return TREAD_ICONS.get(key) ?? (isTreadVariant(key) ? ICONS.power_treads : ICONS[key]) ?? FALLBACK_ICON;
 }
 

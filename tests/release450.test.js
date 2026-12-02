@@ -325,7 +325,7 @@ test('4.5.0 metadata, 63 protected hashes and engine isolation', () => {
   const digest = new Map(read('tests/release430-protected.sha256').trim().split(/\r?\n/).map((line) => line.split('  ').reverse()));
   const icons = files('public/assets/icons/').map((file) => 'public/assets/icons/' + file);
   assert.equal(digest.size, 63);
-  assert.deepEqual([...icons, 'src/ui/labels.js'].sort(), [...digest.keys()].sort());
+  assert.deepEqual([...icons.filter((file) => digest.has(file)), 'src/ui/labels.js'].sort(), [...digest.keys()].sort());
   for (const [file, hash] of digest) assert.equal(createHash('sha256').update(bytes(file)).digest('hex'), hash, file);
   for (const file of files('src/engine/').filter((file) => file.endsWith('.js'))) {
     assert.doesNotMatch(read('src/engine/' + file), /\b(?:window|document|localStorage|canvas|ctx|AudioContext|Audio|WebSocket|three|ws|https?)\b/, file);

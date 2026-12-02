@@ -1,5 +1,6 @@
 import * as T from 'three';
 import { RUNES } from '../engine/runes.js';
+import { DEFAULT_HERO_ID } from '../engine/heroes/index.js';
 import { loadModel } from './modelLoader.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { createActorModel, HERO_MODEL_SCALE } from './actorModels.js';
@@ -144,8 +145,13 @@ function bakeMasonry(body, key) {
   body.add(shell);
 }
 
+const heroModels = new Map([
+  [DEFAULT_HERO_ID, (team) => createActorModel('hero', team)],
+]);
+
 export function model(unit, key, useAsset = true) {
-  if (key === 'hero' || key === 'courier' || key.startsWith('creep_')) return createActorModel(key, unit.team);
+  if (key === 'hero') return (heroModels.get(unit.heroId) ?? heroModels.get(DEFAULT_HERO_ID))(unit.team);
+  if (key === 'courier' || key.startsWith('creep_')) return createActorModel(key, unit.team);
   const root = new T.Group(), body = new T.Group();
   root.add(body);
   const add = (shape, color, ...dims) => part(body, shape, color, ...dims);

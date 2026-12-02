@@ -1,10 +1,11 @@
 import {
-  ABILITY_KEYS, ABILITY_SLOTS, canLevelUpAbility, describeFeast,
+  ABILITY_SLOTS, canLevelUpAbility, describeFeast,
   getAbilityStats, nextAbilityLevelRequirement, soulDamage, soulDamagePerSoul,
 } from '../engine/abilities.js';
 import { AGHANIM, BACKPACK_ACTIVATION_DELAY, BACKPACK_SIZE, FEAST, FOUNTAIN_REJUVENATION, GLYPH, GAME_VERSION, hasActiveScepter,
   HASTE_MOVE_SPEED, INVENTORY_SIZE, isWtfMode, NECROMASTERY, WIN_CONDITIONS } from '../engine/config.js';
 import { hasBackdoor, isStructure, isStructureInvulnerable, STRUCTURE_LABELS } from '../engine/structures.js';
+import { DEFAULT_HERO_ID, getHeroDef } from '../engine/heroes/index.js';
 import { canBoostCourier } from '../engine/courier.js';
 import { GLYPH_DURATION, GLYPH_COOLDOWN, canActivateGlyph, glyphCooldown } from '../engine/glyph.js';
 import { getAttackSpeed, getAttribute, getFrostAttackTimeFactor, getMagicResistanceBreakdown } from '../engine/attributes.js';
@@ -20,8 +21,8 @@ import { getInspectableUnit } from '../engine/vision.js';
 import { createShop, itemStatsText, shopMarkup } from './shop.js';
 import { createSettingsStore, formatBindLabel } from '../settings/settingsStore.js';
 import { createSettingsModal, SETTINGS_MARKUP } from './settingsModal.js';
-import { attachIconFallbacks, getItemIcon, iconMarkup, setIcon } from './icons.js';
-import { ABILITY_LABELS, UI_LABELS, escapeLabel } from './labels.js';
+import { attachIconFallbacks, getItemIcon, iconMarkup, ICONS, setIcon } from './icons.js';
+import { ABILITY_LABELS, escapeLabel } from './labels.js';
 import { createQuickbuyPanel, QUICKBUY_MARKUP } from './quickbuyPanel.js';
 import { MATCH_RESULTS_MARKUP, renderMatchResults } from './matchResults.js';
 import { formatMatchClock } from './matchClock.js';
@@ -58,7 +59,10 @@ const AGHANIM_EMBLEM = `
     </g>
   </svg>`;
 const isScepter = (item) => item?.id === AGHANIM.scepter.id;
-const abilityName = (slot) => slot === 'D' ? FEAST.name : ABILITY_LABELS[slot === 'P' ? 'D' : slot];
+const defaultHero = getHeroDef(DEFAULT_HERO_ID);
+const heroDefinition = (id) => getHeroDef(id) ?? defaultHero;
+const abilityIcon = (slot) => slot === 'D' ? 'feast' : slot === 'P' ? 'D' : slot;
+const iconKey = (path, key) => ICONS[key] === path ? key : path;
 const UNIT_LABELS = { tower: 'Башня T1', courier: 'Курьер', melee: 'Крип ближнего боя', ranged: 'Крип дальнего боя' };
 
 function courierStatus(courier, hero) {
@@ -212,8 +216,8 @@ export function createHUD(root, engine, onRematch = () => {}, {
       ${SHIELD_ICON}<small data-field="glyph-charges"></small><kbd data-field="bind-glyph"></kbd>
     </button>
     <section class="match-score" aria-label="Счёт и время матча">
-      <span class="score-portrait light">${iconMarkup('portrait')}<small data-field="radiant-death"></small></span>
-      <span class="score-portrait dark">${iconMarkup('portrait')}<small data-field="dire-death"></small></span>
+      <span class="score-portrait light">${iconMarkup('portrait', '', 'radiant-portrait')}<small data-field="radiant-death"></small></span>
+      <span class="score-portrait dark">${iconMarkup('portrait', '', 'dire-portrait')}<small data-field="dire-death"></small></span>
       <span class="day-emblem" data-field="day-emblem" role="img" aria-label="День">
         <svg viewBox="0 0 24 24" aria-hidden="true">
           <g class="sun-icon"><circle cx="12" cy="12" r="4.3"/><path d="M12 2v3m0 14v3M2 12h3m14 0h3M5 5l2 2m10 10 2 2m0-14-2 2M7 17l-2 2"/></g>
@@ -276,7 +280,7 @@ export function createHUD(root, engine, onRematch = () => {}, {
       </div>
       <section class="hero-identity" aria-label="Характеристики">
         <header class="portrait-heading">
-          <strong data-field="unit-name">${escapeLabel(UI_LABELS.heroName)}</strong>
+          <strong data-field="unit-name">${escapeLabel(defaultHero.name)}</strong>
           <span data-field="level"></span>
         </header>
         <div class="hero-emblem" aria-label="Портрет героя">
@@ -318,7 +322,7 @@ export function createHUD(root, engine, onRematch = () => {}, {
         <div class="ability-grid">
           ${TALENT_MARKUP}
           <div class="ability innate">
-            <button type="button" class="innate-medallion" aria-label="${escapeLabel(UI_LABELS.innate)}" aria-describedby="ability-tip-innate">
+            <button type="button" class="innate-medallion" aria-label="${escapeLabel(defaultHero.innate.name)}" aria-describedby="ability-tip-innate">
               <svg viewBox="0 0 32 32" aria-hidden="true">
                 <path class="innate-glyph-ring" d="M7 20a10 10 0 0 1 4-13m10 0a10 10 0 0 1 4 13M11 25a10 10 0 0 0 10 0"/>
                 <path d="M16 4c1 6 3.5 9.5 8 12-4.5 2-7.5 6-8 12-1-6-3.5-10-8-12 4.5-2.5 7-6 8-12Z"/>
@@ -328,8 +332,8 @@ export function createHUD(root, engine, onRematch = () => {}, {
             </button>
             <div class="ability-tooltip innate-tooltip" id="ability-tip-innate" role="tooltip">
               <div class="innate-tooltip-heading">
-                ${iconMarkup('innate')}
-                <div><strong>${escapeLabel(UI_LABELS.innate)}</strong><small>ВРОЖДЁННАЯ СПОСОБНОСТЬ</small></div>
+                ${iconMarkup('innate', '', 'innate-icon')}
+                <div><strong data-field="innate-name">${escapeLabel(defaultHero.innate.name)}</strong><small>ВРОЖДЁННАЯ СПОСОБНОСТЬ</small></div>
               </div>
               <p>Добивания, денаи и убийства героев дают души. Каждая душа увеличивает урон атаки.</p>
               <dl class="innate-current">
@@ -350,12 +354,12 @@ export function createHUD(root, engine, onRematch = () => {}, {
             </div>
           </div>
           ${ABILITY_SLOTS.map((slot) => {
-            const name = escapeLabel(abilityName(slot));
+            const name = escapeLabel(defaultHero.abilities[slot].name);
             return `
               <div class="ability" data-slot="${slot}">
                 <button type="button" class="ability-upgrade" aria-label="Прокачать: ${name}" hidden>+</button>
                 <button type="button" class="ability-icon" aria-label="${name}, ${slot}" aria-describedby="ability-tip-${slot}">
-                  ${iconMarkup(slot === 'D' ? 'feast' : slot === 'P' ? 'D' : slot)}
+                  ${iconMarkup(abilityIcon(slot))}
                   ${slot === 'P' ? '' : `<kbd class="ability-hotkey" data-field="bind-ability${slot}"></kbd>`}
                   <span class="cooldown"></span>${slot !== 'P'
                     ? `${castMarkup(slot)}<small class="mana-cost"></small>` : ''}
@@ -726,18 +730,24 @@ export function createHUD(root, engine, onRematch = () => {}, {
     attachIconFallbacks(fields.resultStats);
     rematch.focus();
   }
+  let shownHero = defaultHero;
   const slots = ABILITY_SLOTS.map((slot) => {
     const wrapper = root.querySelector(`[data-slot="${slot}"]`);
     const icon = wrapper.querySelector('.ability-icon');
     const upgrade = wrapper.querySelector('.ability-upgrade');
     trackRangeHover(icon, { ability: slot });
-    bindPress(upgrade, () => { if (!inspectedUnit()) engine.levelUpAbility(engine.state.hero.id, ABILITY_KEYS[slot]); }, isMobile);
+    bindPress(upgrade, () => {
+      const { hero } = engine.state;
+      if (!inspectedUnit()) engine.levelUpAbility(hero.id, heroDefinition(hero.heroId).abilities[slot]?.key);
+    }, isMobile);
     if (slot !== 'P') bindPress(icon, () => {
       if (!inspectedUnit() && !(isMobile() && 'QWE'.includes(slot))) engine.castAbility(engine.state.hero.id, slot);
     }, () => isMobile() && (slot === 'D' || slot === 'R'));
     return {
       slot, wrapper, icon, upgrade, timer: wrapper.querySelector('.cooldown'),
       rank: wrapper.querySelector('.ability-rank'),
+      image: icon.querySelector('img'),
+      title: wrapper.querySelector('.ability-tooltip strong'),
       manaCost: slot === 'P' ? null : wrapper.querySelector('.mana-cost'),
       tooltip: wrapper.querySelector('.ability-tooltip span'),
     };
@@ -779,7 +789,7 @@ export function createHUD(root, engine, onRematch = () => {}, {
       if (slot === 'P') continue;
       const key = formatBindLabel(binds[`ability${slot}`]);
       fields[`bind-ability${slot}`].textContent = key;
-      icon.setAttribute('aria-label', `${abilityName(slot)}, ${key}`);
+      icon.setAttribute('aria-label', `${shownHero.abilities[slot]?.name ?? ''}, ${key}`);
     }
     inventory.forEach((_, index) => {
       fields[`bind-item${index}`].textContent = formatBindLabel(binds[`item${index}`]);
@@ -889,13 +899,32 @@ export function createHUD(root, engine, onRematch = () => {}, {
       heroConsole.dataset.unitAlive = String(unit.alive);
       heroConsole.dataset.hasMana = String(Boolean(unit.maxMana));
       fields['inspection-label'].hidden = !readOnly;
-      const name = isHero ? UI_LABELS.heroName : STRUCTURE_LABELS[unit.structure]
+      const definition = heroDefinition(hero.heroId);
+      if (shownHero !== definition) {
+        shownHero = definition;
+        const innate = definition.innate;
+        setIcon(fields['innate-icon'], iconKey(innate.icon, 'innate'));
+        setText(fields['innate-name'], innate.name);
+        root.querySelector('.innate-medallion').setAttribute('aria-label', innate.name);
+        for (const { slot, wrapper, image, title, icon, upgrade } of slots) {
+          const ability = definition.abilities[slot];
+          wrapper.hidden = !ability;
+          if (!ability) continue;
+          setIcon(image, iconKey(ability.icon, abilityIcon(slot)));
+          setText(title, ability.name);
+          setAttribute(icon, 'aria-label', slot === 'P' ? ability.name : `${ability.name}, ${fields[`bind-ability${slot}`].textContent}`);
+          setAttribute(upgrade, 'aria-label', `Прокачать: ${ability.name}`);
+        }
+      }
+      const name = isHero ? definition.name : STRUCTURE_LABELS[unit.structure]
         ?? NEUTRAL_VARIANTS[unit.variant]?.label ?? UNIT_LABELS[unit.kind ?? unit.type];
       setText(fields['unit-name'], name);
       fields['unit-name'].title = name;
-      setIcon(fields['unit-portrait'], isHero ? 'portrait' : unit.type === 'building' ? 'tower' : unit.type === 'neutral' ? 'creep' : unit.type);
+      setIcon(fields['unit-portrait'], isHero ? iconKey(definition.portrait, 'portrait')
+        : unit.type === 'building' ? 'tower' : unit.type === 'neutral' ? 'creep' : unit.type);
       talentPanel.draw(isHero ? hero : null, readOnly);
       for (const team of ['radiant','dire']) {
+        setIcon(fields[team + '-portrait'], iconKey(heroDefinition(engine.state[team + 'HeroId']).portrait, 'portrait'));
         const timer = Math.ceil(engine.state.respawns?.[team] ?? engine.state.entities[team+'Hero']?.respawnTimer ?? 0);
         setText(fields[team+'-death'], timer || '');
       }
@@ -1094,6 +1123,8 @@ export function createHUD(root, engine, onRematch = () => {}, {
       setText(fields['mana-regen'], formatRegen(manaRegen));
       const wtf = isWtfMode(engine.state, hero);
       for (const { slot, wrapper, icon, upgrade, timer, rank, tooltip, manaCost } of slots) {
+        const ability = definition.abilities[slot];
+        if (!ability) continue;
         const stats = getAbilityStats(hero, slot);
         const cooldown = hero.abilityCooldowns[slot] ?? 0;
         const lowMana = !wtf && stats.rank > 0 && hero.mana < stats.mana;
@@ -1103,7 +1134,7 @@ export function createHUD(root, engine, onRematch = () => {}, {
         wrapper.classList.toggle('low-souls', lowSouls);
         setAttribute(icon, 'aria-disabled', String(readOnly || slot === 'P' || !hero.alive || !stats.rank || lowMana || lowSouls
           || cooldown > 0 || Boolean(hero.casting || hero.tpChannel || hero.modifiers.cyclone || hero.modifiers.fear)));
-        const key = ABILITY_KEYS[slot];
+        const key = ability.key;
         upgrade.hidden = readOnly || !canLevelUpAbility(hero, key);
         drawCooldown(icon, timer, cooldown);
         const rankState = `${stats.rank}/${stats.maxRank}`;

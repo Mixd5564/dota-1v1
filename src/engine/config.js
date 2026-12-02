@@ -1,20 +1,12 @@
+import { AGHANIM, HERO } from './heroes/shadowFiend.js';
+export {
+  AGHANIM, FEAST, HERO, HERO_ATTRIBUTES, HERO_ATTRIBUTE_GROWTH, NECROMASTERY, PRESENCE, RAZE, REQUIEM_FEAR, REQUIEM_LEVELS,
+} from './heroes/shadowFiend.js';
+
 export const GLYPH = { buildingDuration: 7, creepDuration: 3, maxCharges: 2, initialCharges: 1, rechargeTime: 360 };
-export const GAME_VERSION = '4.5.1';
-export const FEAST = {
-  name: 'Feast of Souls', mana: 75, souls: 5, cooldown: 16, duration: 8,
-  attackSpeed: [40, 50, 60, 70], castSpeed: .20, bonusSouls: 1,
-  description: 'Ускоряет атаки и заклинания. Добивания и убийства дают дополнительную душу.',
-};
+export const GAME_VERSION = '5.0.0';
 export const PREMATCH_DURATION = 90;
-export const NECROMASTERY = {
-  limit: 20,
-  damageLevels: [1, 3, 6, 9],
-  creepSouls: 1,
-  heroSouls: 3,
-  deathLossFraction: 0.4,
-};
 export const BOT_THINK_INTERVALS = { easy: 0.45, medium: 0.18, hard: 0.12, unfair: 0.08 };
-export const REQUIEM_FEAR = Object.freeze({ perWave: .7, cap: 2.15 });
 export const SANDBOX_RESPAWN_TIME = 3;
 
 export function isWtfMode(state, hero) {
@@ -41,21 +33,6 @@ export const ATTRIBUTE_STATS = {
 export const BASE_ATTACK_SPEED = 100;
 export const BASE_HERO_MR = .25;
 export const MR_PER_INT = .001;
-export const HERO_ATTRIBUTES = { str: 19, agi: 20, int: 16 };
-export const HERO_ATTRIBUTE_GROWTH = { str: 3, agi: 3, int: 3 };
-
-export const HERO = {
-  moveSpeed: 305,
-  turnRate: 9, // Radians per second.
-  radius: 22,
-  maxHp: 600,
-  armor: 2,
-  attackDamage: 52,
-  attackRange: 285,
-  baseAttackTime: 1.8,
-  attackPoint: 0.35,
-  projectileSpeed: 800,
-};
 
 export const ITEM_RANGE_SCALE = HERO.attackRange / 500;
 const scaledRange = (distance) => Number((distance * ITEM_RANGE_SCALE).toFixed(2));
@@ -97,10 +74,6 @@ export const BACKPACK_SIZE = 3;
 export const BACKPACK_ACTIVATION_DELAY = 6;
 export const BACKPACK_COOLDOWN_RATE = 0.5;
 export const isItemEnabled = (item) => Boolean(item && !(item.backpackCooldown > 0));
-export const AGHANIM = {
-  scepter: { id: 'ultimate_scepter', souls: 5, cooldown: 30, returnDamage: 0.4, returnHeal: 1 },
-  shard: { id: 'aghanims_shard', razeCooldown: 2, slowPerStack: 0.12 },
-};
 export const hasActiveScepter = (hero) => Boolean(hero?.inventory?.some(
   (item) => item?.id === AGHANIM.scepter.id && isItemEnabled(item),
 ));
@@ -109,9 +82,6 @@ export const HIGH_GROUND_MISS_CHANCE = 0.25;
 export const MOVE_MARKER_DURATION = 0.42; // Seconds.
 export const COMBAT_TEXT_DURATION = 0.9;
 
-export const RAZE = { radius: 80, distances: { Q: 105, W: 230, E: 355 } };
-export const PRESENCE = { radius: 480, reductions: [0, 4, 5, 6, 7] };
-export const REQUIEM_LEVELS = [6, 12, 18];
 const XP_PER_LEVEL = [
   240, 400, 520, 600, 680, 760, 800, 820, 840, 860,
   880, 1000, 1050, 1100, 1150, 1200, 1250, 1300, 1350, 1500,

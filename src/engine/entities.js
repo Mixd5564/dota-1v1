@@ -1,7 +1,7 @@
-import { BACKPACK_SIZE, BASE_HERO_MR, HERO, INVENTORY_SIZE, LEVEL_THRESHOLDS, STARTING_GOLD } from './config.js';
+import { BACKPACK_SIZE, BASE_HERO_MR, INVENTORY_SIZE, LEVEL_THRESHOLDS, STARTING_GOLD } from './config.js';
 import { STRUCTURE_STATS } from './structures.js';
 import { syncAttackCooldown } from './attributes.js';
-import { createAbilityState } from './abilities.js';
+import { DEFAULT_HERO_ID, requirePlayableHero } from './heroes/index.js';
 import { createTpSlot } from './tp.js';
 
 export function createUnit(id, type, team, { x, y }, stats) {
@@ -18,16 +18,15 @@ export function createUnit(id, type, team, { x, y }, stats) {
   };
 }
 
-function createHero(id, team, spawn, angle) {
+function createHero(id, team, spawn, angle, definition) {
   const hero = {
-    ...createUnit(id, 'hero', team, spawn, HERO),
-    ...createAbilityState(),
+    ...createUnit(id, 'hero', team, spawn, definition.stats),
+    heroId: definition.id,
+    ...definition.initAbilities(),
     hasAghsShard: false,
-    mana: 280,
-    maxMana: 280,
-    baseAttackDamage: HERO.attackDamage,
-    manaRegen: 2,
-    hpRegen: 1.5,
+    ...definition.resources,
+    mana: definition.resources.maxMana,
+    baseAttackDamage: definition.stats.attackDamage,
     magicResistance: BASE_HERO_MR,
     bonusAttributes: { str: 0, agi: 0, int: 0 },
     attackSpeedBonus: 0,
@@ -60,13 +59,15 @@ function createHero(id, team, spawn, angle) {
   return hero;
 }
 
-export function createEntities(map) {
+export function createEntities(map, { radiantHeroId = DEFAULT_HERO_ID, direHeroId = DEFAULT_HERO_ID } = {}) {
+  const radiant = requirePlayableHero(radiantHeroId);
+  const dire = requirePlayableHero(direHeroId);
   const [radiantFountain, direFountain] = map.bases;
   return {
     ...Object.fromEntries(map.structures.map((entry) => [entry.id, {
       ...createUnit(entry.id, entry.type, entry.faction, entry, STRUCTURE_STATS[entry.kind]), structure: entry.kind,
     }])),
-    radiantHero: createHero('radiantHero', 'radiant', radiantFountain, -Math.PI / 4),
-    direHero: createHero('direHero', 'dire', direFountain, 3 * Math.PI / 4),
+    radiantHero: createHero('radiantHero', 'radiant', radiantFountain, -Math.PI / 4, radiant),
+    direHero: createHero('direHero', 'dire', direFountain, 3 * Math.PI / 4, dire),
   };
 }

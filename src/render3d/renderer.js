@@ -2,6 +2,7 @@ import * as T from 'three';
 import { renderPixelRatio } from '../settings/graphicsPresets.js';
 import { createEnvironment } from './environment3d.js';
 import { map } from '../engine/map.js';
+import { DEFAULT_HERO_ID } from '../engine/heroes/index.js';
 import { isEntityVisible, isPointVisible } from '../engine/vision.js';
 import { isHoverTarget } from '../engine/targeting.js';
 import { PLANTED_RADIUS } from '../engine/trees.js';
@@ -117,16 +118,21 @@ export function createRenderer(canvas, fog, camera) {
     hitGeometry = new T.SphereGeometry(1, 10, 8),
     invisible = new T.MeshBasicMaterial({ visible: false });
   const actorModels = new Map();
-  for (const team of ['radiant', 'dire']) {
-    const hero = model({ team }, 'hero', false);
-    warmHeroTints(hero);
-    actorModels.set(team + 'hero', hero);
-    actorModels.set(team + 'courier', model({ team }, 'courier', false));
+  function getActorModel(unit, key) {
+    const id = key === 'hero' ? unit.team + ':' + (unit.heroId ?? DEFAULT_HERO_ID) : unit.team + ':' + key;
+    if (!actorModels.has(id)) {
+      const mesh = model(unit, key, false);
+      if (key === 'hero') warmHeroTints(mesh);
+      setActorLow(mesh, graphics?.preset === 'low');
+      actorModels.set(id, mesh);
+    }
+    return actorModels.get(id);
   }
   const ranges = createRangeIndicators(scene);
   const cues = effects(scene),
     hud = overlay(document.querySelector('#world-overlay'));
-  let warmup, dpr = 1, graphics, renderedHero;
+  const warmedMatchups = new Map();
+  let dpr = 1, graphics, renderedHero;
   let shadowTime = -Infinity, shadowX, shadowY;
   let overlayTime = -Infinity, overlayX, overlayY, overlayDistance;
   function removeActor({ mesh, hit }) {
@@ -142,11 +148,16 @@ export function createRenderer(canvas, fog, camera) {
     gl.shadowMap.enabled = sun.castShadow = enabled;
     if (enabled) gl.shadowMap.needsUpdate = true;
   }
-  async function precompile(state) {
+  async function precompile(state, beforeCompile) {
     const point = state.hero;
     const wardAsset = await loadModel('ward', heights.ward);
+    for (const actor of actors.values()) removeActor(actor);
+    actors.clear();
+    renderedHero = null;
     const preview = new T.Group();
+    const reused = [];
     for (const team of ['radiant', 'dire']) {
+      reused.push(getActorModel({ team, heroId: state[team + 'HeroId'] }, 'hero'), getActorModel({ team }, 'courier'));
       for (const key of ['creep_melee', 'creep_ranged']) preview.add(model({ team }, key, false));
       for (const structure of map.structures) {
         if (structure.faction === team) {
@@ -155,7 +166,7 @@ export function createRenderer(canvas, fog, camera) {
       }
     }
     for (const type of Object.keys(RUNES)) preview.add(model({ type }, 'rune', false));
-    const cloakPreview = model({ team: 'radiant' }, 'hero', false);
+    const cloakPreview = model({ team: 'radiant', heroId: state.radiantHeroId }, 'hero', false);
     tintModel(cloakPreview, 'ally', INVISIBILITY_STEPS);
     preview.add(cloakPreview);
     const ward = model({ team: 'radiant' }, 'ward', false);
@@ -170,7 +181,7 @@ export function createRenderer(canvas, fog, camera) {
       mesh.position.set(point.x, terrainHeight(point.x, point.y) + 10, point.y - 42);
     }
     let offset = 0;
-    for (const mesh of actorModels.values()) {
+    for (const mesh of reused) {
       mesh.position.set(point.x + offset * 22, terrainHeight(point.x, point.y) + 10, point.y + 20);
       preview.add(mesh);
       offset++;
@@ -179,8 +190,9 @@ export function createRenderer(canvas, fog, camera) {
       ...state,
       trees: [...state.trees, { x: point.x + 42, y: point.y, alive: true, isPlanted: true, radius: PLANTED_RADIUS, id: 'preview' }],
     };
-    scene.add(preview);
     try {
+      await beforeCompile();
+      scene.add(preview);
       terrain.update(state.matchTime, fog.update(state), state.dayNight?.nightFactor ?? 0);
       environment.update(sample, { target: sample.trees.at(-1), plant: { x: point.x - 42, y: point.y } });
       cues.warmup(state);
@@ -214,13 +226,20 @@ export function createRenderer(canvas, fog, camera) {
       cues.setGraphics(graphics);
       ranges(state, {}, { active: false });
       scene.remove(preview);
-      for (const mesh of actorModels.values()) mesh.removeFromParent();
+      for (const mesh of reused) mesh.removeFromParent();
       disposeModel(preview);
     }
   }
   return {
-    warmup(state) {
-      return warmup ??= precompile(state);
+    warmup(state, beforeCompile) {
+      const key = [state.radiantHeroId, state.direHeroId, graphics?.preset].join(':');
+      if (warmedMatchups.has(key)) return Promise.all([warmedMatchups.get(key), beforeCompile()]);
+      const pending = precompile(state, beforeCompile).catch((error) => {
+        warmedMatchups.delete(key);
+        throw error;
+      });
+      warmedMatchups.set(key, pending);
+      return pending;
     },
     setGraphics(next) {
       if (graphics === next) return;
@@ -317,7 +336,7 @@ export function createRenderer(canvas, fog, camera) {
           const key = u.type === 'neutral' ? u.variant : u.type === 'creep' ? 'creep_' + u.kind
             : heights[u.type] ? u.type : 'rune';
           const mesh = u.type === 'neutral' ? createNeutralModel(key)
-            : actorModels.get(u.team + key) ?? model(u, key, !u.sentry);
+            : key === 'hero' || key === 'courier' ? getActorModel(u, key) : model(u, key, !u.sentry);
           setActorLow(mesh, graphics?.preset === 'low');
           mesh.scale.setScalar(1);
           mesh.rotation.set(0, 0, 0);

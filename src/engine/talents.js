@@ -1,27 +1,7 @@
 import { AGHANIM, FEAST, hasActiveScepter, NECROMASTERY } from './config.js';
 
-export const TALENT_TIERS = [
-  { level: 10, extraLevel: 27, left: 'feastAttackSpeed', right: 'razeStackDamage' },
-  { level: 15, extraLevel: 28, left: 'razeDamage', right: 'presenceBuildings' },
-  { level: 20, extraLevel: 29, left: 'requiemSlowDuration', right: 'soulDamage' },
-  { level: 25, extraLevel: 30, left: 'razeAttack', right: 'feastCastSpeed' },
-];
-
-export const TALENT_VALUES = {
-  feastAttackSpeed: 30, razeStackDamage: 30, razeDamage: 120, presenceBuildings: 1,
-  requiemSlowDuration: 1, soulDamage: 2, razeAttack: 1, feastCastSpeed: .30,
-};
-
-export const TALENT_LABELS = {
-  feastAttackSpeed: `+${TALENT_VALUES.feastAttackSpeed} к скорости атаки от Feast of Souls`,
-  razeStackDamage: `+${TALENT_VALUES.razeStackDamage} к доп. урону за попадание Shadowraze`,
-  razeDamage: `+${TALENT_VALUES.razeDamage} к урону от Shadowraze`,
-  presenceBuildings: 'Presence of the Dark Lord действует на постройки',
-  requiemSlowDuration: '+1 с замедления от Requiem of Souls',
-  soulDamage: `+${TALENT_VALUES.soulDamage} к урону за душу`,
-  razeAttack: 'Shadowraze наносит урон от атак',
-  feastCastSpeed: `Feast of Souls ускоряет заклинания на ${TALENT_VALUES.feastCastSpeed * 100}%`,
-};
+import { TALENT_TIERS, TALENT_VALUES } from './heroes/shadowFiend.js';
+export { TALENT_TIERS, TALENT_VALUES, TALENT_LABELS } from './heroes/shadowFiend.js';
 
 export function getTalentBonus(hero, id) {
   return hero.talents?.[id] ? TALENT_VALUES[id] : 0;

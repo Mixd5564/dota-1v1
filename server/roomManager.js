@@ -1,38 +1,59 @@
 import { randomInt, randomUUID } from 'node:crypto';
 import { MatchSession } from './matchSession.js';
 import { normalizeWinCondition, WIN_CONDITIONS } from '../src/engine/config.js';
+import { DEFAULT_HERO_ID, isHeroPlayable, resolveMirrorHeroPick } from '../src/engine/heroes/index.js';
 
 const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 const other = (side) => (side === 'radiant' ? 'dire' : 'radiant');
-export function createRoomManager({ graceMs = 45000 } = {}) {
+export function createRoomManager({ graceMs = 45000, loadTimeoutMs = 15000 } = {}) {
   const rooms = new Map(),
     tokens = new Map(),
     peers = new Map();
-  function broadcast(room) {
-    for (const p of room.players)
-      p.send({
-        type: 'room',
-        code: room.code,
-        link: '/?room=' + room.code,
-        token: p.token,
-        side: p.side,
-        host: p === room.host,
-        skipPrematch: room.skipPrematch,
-        winCondition: room.winCondition,
-        playing: Boolean(room.match),
-        players: room.players.map(({ name, side, ready, rematch }) => ({ name, side, ready, rematch })),
-      });
+  function sendRoom(p) {
+    const { room } = p;
+    p.send({
+      type: 'room',
+      code: room.code,
+      link: '/?room=' + room.code,
+      token: p.token,
+      side: p.side,
+      host: p === room.host,
+      skipPrematch: room.skipPrematch,
+      winCondition: room.winCondition,
+      mirrorOnly: room.mirrorOnly,
+      heroId: p.heroId,
+      playing: Boolean(room.match),
+      players: room.players.map(({ name, side, ready, rematch }) => ({ name, side, ready, rematch })),
+    });
   }
-  function start(room) {
+  function broadcast(room) {
+    for (const p of room.players) sendRoom(p);
+  }
+  function start(room, rematch = false) {
+    const [radiant, dire] = ['radiant', 'dire'].map((side) => room.players.find((p) => p.side === side));
+    const [pickA, pickB] = rematch
+      ? [radiant.matchHeroId, dire.matchHeroId]
+      : [radiant.heroId, dire.heroId];
+    const shared = room.mirrorOnly ? resolveMirrorHeroPick(pickA, pickB) : null;
+    radiant.matchHeroId = shared ?? pickA;
+    dire.matchHeroId = shared ?? pickB;
+    const matchup = {
+      radiantHeroId: radiant.matchHeroId,
+      direHeroId: dire.matchHeroId,
+      mirrorOnly: room.mirrorOnly,
+      drawnHeroId: shared && pickA !== pickB ? shared : null,
+    };
     room.match?.stop();
-    room.match = new MatchSession(room);
+    room.match = new MatchSession(room, matchup, randomUUID(), loadTimeoutMs);
     for (const p of room.players) {
       p.rematch = false;
       p.swap = false;
-      p.send({ type: 'start', side: p.side });
     }
     broadcast(room);
-    room.match.tick();
+    for (const p of room.players) room.match.announce(p);
+  }
+  function startIfReady(room) {
+    if (room.players.length === 2 && room.players.every((p) => p.ready && p.socket)) start(room);
   }
   function leave(p) {
     const room = p.room;
@@ -55,6 +76,7 @@ export function createRoomManager({ graceMs = 45000 } = {}) {
     if (!p) return;
     peers.delete(socket);
     p.socket = null;
+    p.room.match?.loaded.delete(p);
     p.room.match?.syncConnection();
     p.timer = setTimeout(() => leave(p), graceMs);
   }
@@ -76,13 +98,13 @@ export function createRoomManager({ graceMs = 45000 } = {}) {
         }
         clearTimeout(p.timer);
         p.socket = socket;
+        p.room.match?.loaded.delete(p);
         peers.set(socket, p);
         p.room.match?.syncConnection();
         broadcast(p.room);
         if (p.room.match) {
-          p.send({ type: 'start', side: p.side });
-          p.room.match.snapshot(p);
-        }
+          p.room.match.announce(p);
+        } else startIfReady(p.room);
         return;
       }
       let room;
@@ -91,7 +113,11 @@ export function createRoomManager({ graceMs = 45000 } = {}) {
         do {
           code = Array.from({ length: 6 }, () => alphabet[randomInt(alphabet.length)]).join('');
         } while (rooms.has(code));
-        room = { code, players: [], skipPrematch: false, winCondition: normalizeWinCondition(msg.winCondition) };
+        room = {
+          code, players: [], skipPrematch: false,
+          mirrorOnly: msg.mirrorOnly !== false,
+          winCondition: normalizeWinCondition(msg.winCondition),
+        };
         rooms.set(code, room);
       } else if (msg.type === 'join') {
         room = typeof msg.code === 'string' && rooms.get(msg.code.trim().toUpperCase());
@@ -106,6 +132,7 @@ export function createRoomManager({ graceMs = 45000 } = {}) {
         side: room.host ? other(room.host.side) : 'radiant',
         name: name || 'Игрок ' + (room.players.length + 1),
         ready: false,
+        heroId: DEFAULT_HERO_ID,
         rematch: false,
         send(message) {
           if (this.socket?.readyState === 1) this.socket.send(JSON.stringify(message));
@@ -125,18 +152,32 @@ export function createRoomManager({ graceMs = 45000 } = {}) {
     }
     if (room.match) {
       if (msg.type === 'cmd') room.match.command(p, msg);
+      if (msg.type === 'loaded' && msg.matchId === room.match.id) room.match.markLoaded(p);
       if (msg.type === 'rematch' && room.match.engine.state.matchResult) {
         p.rematch = true;
         p.swap = msg.swap === true;
         if (room.players.length === 2 && room.players.every((v) => v.rematch && v.socket)) {
           if (room.players.every((v) => v.swap)) for (const v of room.players) v.side = other(v.side);
-          start(room);
+          start(room, true);
         } else broadcast(room);
       }
       return;
     }
-    if (msg.type === 'ready') p.ready = !p.ready;
-    else if (msg.type === 'swap' && (room.host === p || room.players.length === 1)) {
+    if (msg.type === 'pick' || msg.type === 'ready') {
+      const heroId = msg.heroId === undefined && msg.type === 'ready' ? p.heroId : msg.heroId;
+      if (typeof heroId !== 'string' || !isHeroPlayable(heroId)) return error('Этот герой недоступен для выбора.');
+      if (msg.type === 'pick') {
+        if (p.ready || p.heroId === heroId) return;
+        p.heroId = heroId;
+        return sendRoom(p);
+      }
+      p.heroId = heroId;
+      p.ready = typeof msg.ready === 'boolean' ? msg.ready : !p.ready;
+    } else if (msg.type === 'mirrorOnly' && room.host === p && typeof msg.value === 'boolean') {
+      if (room.mirrorOnly === msg.value) return;
+      room.mirrorOnly = msg.value;
+      for (const player of room.players) player.ready = false;
+    } else if (msg.type === 'swap' && room.host === p) {
       for (const v of room.players) {
         v.side = other(v.side);
         v.ready = false;
@@ -150,16 +191,9 @@ export function createRoomManager({ graceMs = 45000 } = {}) {
       if (room.winCondition === msg.value) return;
       room.winCondition = msg.value;
       for (const player of room.players) player.ready = false;
-    } else if (
-      msg.type === 'start' &&
-      room.host === p &&
-      room.players.length === 2 &&
-      room.players.every((v) => v.ready && v.socket)
-    ) {
-      start(room);
-      return;
     } else return;
     broadcast(room);
+    startIfReady(room);
   }
   function close() {
     for (const r of rooms.values()) {

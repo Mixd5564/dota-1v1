@@ -11,11 +11,11 @@ import { createMatchStats } from './matchStats.js';
 import { createTrees } from './trees.js';
 import { createWardShop } from './wards.js';
 
-export function createGameState({ mode = 'duel', botDifficulty = 'medium', skipPrematch = false, winCondition } = {}) {
+export function createGameState({ mode = 'duel', botDifficulty = 'medium', skipPrematch = false, winCondition, radiantHeroId, direHeroId } = {}) {
   const matchMode = ['sandbox', 'multiplayer'].includes(mode) ? mode : 'duel';
   const startsAtZero = matchMode !== 'sandbox' && skipPrematch === true;
   const matchTime = startsAtZero ? 0 : -PREMATCH_DURATION;
-  const entities = createEntities(map);
+  const entities = createEntities(map, { radiantHeroId, direHeroId });
   const couriers = Object.fromEntries(map.bases.map((base) => [base.faction, createCourier(base)]));
   for (const courier of Object.values(couriers)) entities[courier.id] = courier;
   const state = {
@@ -23,6 +23,8 @@ export function createGameState({ mode = 'duel', botDifficulty = 'medium', skipP
     entities,
     units: Object.values(entities),
     hero: entities.radiantHero,
+    radiantHeroId: entities.radiantHero.heroId,
+    direHeroId: entities.direHero.heroId,
     mode: matchMode, skipPrematch: startsAtZero,
     winCondition: normalizeWinCondition(winCondition),
     trueSightIds: Object.fromEntries(['radiant', 'dire'].map((team) =>

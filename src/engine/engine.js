@@ -38,8 +38,8 @@ function clamp(value, min, max) {
   return Math.max(min, Math.min(max, value));
 }
 
-export function createEngine({ random = Math.random, botEnabled = true, mode, botDifficulty, skipPrematch, winCondition } = {}) {
-  const state = createGameState({ mode, botDifficulty, skipPrematch, winCondition });
+export function createEngine({ random = Math.random, botEnabled = true, mode, botDifficulty, skipPrematch, winCondition, radiantHeroId, direHeroId } = {}) {
+  const state = createGameState({ mode, botDifficulty, skipPrematch, winCondition, radiantHeroId, direHeroId });
   let bot;
   let paused = false;
 
@@ -412,8 +412,8 @@ export function createEngine({ random = Math.random, botEnabled = true, mode, bo
   }
 
   function resetMatch({ mode = state.mode, botDifficulty = state.botDifficulty, skipPrematch = state.skipPrematch,
-    winCondition = state.winCondition } = {}) {
-    Object.assign(state, createGameState({ mode, botDifficulty, skipPrematch, winCondition }));
+    winCondition = state.winCondition, radiantHeroId = state.radiantHeroId, direHeroId = state.direHeroId } = {}) {
+    Object.assign(state, createGameState({ mode, botDifficulty, skipPrematch, winCondition, radiantHeroId, direHeroId }));
     paused = false;
     bot = botEnabled && state.mode !== 'multiplayer' ? createBot(commands) : null;
   }

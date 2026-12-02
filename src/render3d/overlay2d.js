@@ -1,7 +1,7 @@
 import { COMBAT_TEXT_DURATION } from '../engine/config.js';
 import { getArmorReduction } from '../engine/modifiers.js';
 import { isPointVisible } from '../engine/vision.js';
-import { ICONS } from '../ui/icons.js';
+import { DEFAULT_HERO_ID, getHeroDef } from '../engine/heroes/index.js';
 const TEXT_COLORS = { gold: '#ffda74', damage: '#ff9a86', deny: '#92e8ff', camp_stack: '#ffe099' };
 const DAMAGE_OFFSETS = [[0, 0], [-18, -11], [18, -11], [-28, -23], [28, -23], [0, -35], [-20, -44], [20, -44]];
 const FEAR_OFFSETS = [...DAMAGE_OFFSETS, [-64, -7], [64, -7], [0, -58], [0, -76]];
@@ -19,8 +19,17 @@ export function overlay(canvas) {
   const heroPlatesOnScreen = [];
   const screenPoint = {};
   const ctx = canvas.getContext('2d');
-  const portrait = canvas.ownerDocument.createElement('img');
-  portrait.src = ICONS.portrait;
+  const portraits = new Map();
+  function getPortrait(heroId) {
+    const hero = getHeroDef(heroId) ?? getHeroDef(DEFAULT_HERO_ID);
+    if (!portraits.has(hero.id)) {
+      const portrait = canvas.ownerDocument.createElement('img');
+      portrait.src = hero.portrait;
+      portraits.set(hero.id, portrait);
+    }
+    return portraits.get(hero.id);
+  }
+  getPortrait(DEFAULT_HERO_ID);
   const heroPlates = new WeakMap();
   const fearFill = canvas.ownerDocument.createElement('canvas');
   fearFill.width = HERO_PLATE_WIDTH - 6;
@@ -51,9 +60,10 @@ export function overlay(canvas) {
     const hp = Math.round(barWidth(hero.hp, hero.maxHp, HERO_BAR_WIDTH) * pixelRatio) / pixelRatio;
     const mp = Math.round(barWidth(hero.mana, hero.maxMana, HERO_BAR_WIDTH) * pixelRatio) / pixelRatio;
     const ally = hero.team === ownTeam;
+    const portrait = getPortrait(hero.heroId);
     const hasPortrait = portrait.complete && portrait.naturalWidth > 0;
     if (plate.hp !== hp || plate.mp !== mp || plate.maxHp !== hero.maxHp || plate.level !== hero.level
-      || plate.ally !== ally || plate.hasPortrait !== hasPortrait || plate.pixelRatio !== pixelRatio) {
+      || plate.ally !== ally || plate.portrait !== portrait || plate.hasPortrait !== hasPortrait || plate.pixelRatio !== pixelRatio) {
       const { sprite, context } = plate;
       if (plate.pixelRatio !== pixelRatio) {
         sprite.width = Math.ceil(HERO_PLATE_WIDTH * pixelRatio);
@@ -90,7 +100,7 @@ export function overlay(canvas) {
       for (let mark = 250; mark < hero.maxHp; mark += 250) {
         context.fillRect(hpLeft + Math.round(mark / hero.maxHp * HERO_BAR_WIDTH), 3, 1, 7);
       }
-      Object.assign(plate, { hp, mp, maxHp: hero.maxHp, level: hero.level, ally, hasPortrait, pixelRatio });
+      Object.assign(plate, { hp, mp, maxHp: hero.maxHp, level: hero.level, ally, portrait, hasPortrait, pixelRatio });
     }
     ctx.drawImage(plate.sprite, Math.round(x - HERO_PLATE_WIDTH / 2), Math.round(y - HERO_BADGE),
       plate.sprite.width / pixelRatio, plate.sprite.height / pixelRatio);

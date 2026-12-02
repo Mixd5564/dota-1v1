@@ -1,0 +1,56 @@
+.match-loading {
+  position: fixed;
+  inset: 0;
+  z-index: 20;
+  display: grid;
+  align-content: center;
+  justify-items: center;
+  gap: clamp(14px, 5vh, 40px);
+  padding: clamp(12px, 3vw, 40px);
+  color: #f7e5c4;
+  background:
+    radial-gradient(ellipse at 16% 50%, #183f34, transparent 53%),
+    radial-gradient(ellipse at 84% 50%, #55272c, transparent 53%),
+    linear-gradient(160deg, #1d2226, #0d1117 75%);
+  pointer-events: auto;
+  transition: opacity .18s ease-out;
+}
+.match-loading[hidden] { display: none; }
+.match-loading.fade-out { opacity: 0; }
+.vs-matchup {
+  display: grid;
+  align-items: center;
+  grid-template-columns: minmax(0, 1fr) minmax(0, .66fr) minmax(0, 1fr);
+  gap: clamp(8px, 3vw, 32px);
+  width: min(840px, 100%);
+  text-align: center;
+}
+.vs-card {
+  --side-glow: #5ba887;
+  min-width: 0;
+  padding: clamp(6px, 1.5vw, 15px);
+  border: 1px solid var(--side-glow);
+  border-top: 2px solid #deb881;
+  background: linear-gradient(145deg, #293330dd, #11171bd9 65%);
+  box-shadow: 0 0 28px color-mix(in srgb, var(--side-glow), transparent 66%);
+}
+.vs-card.dire { --side-glow: #c36c71; background: linear-gradient(145deg, #40282bdd, #171318d9 65%); }
+.vs-card img { width: 100%; aspect-ratio: 1.24; max-height: 34vh; display: block; object-fit: cover; }
+.vs-card h2 { margin: 8px 0 2px; font: 700 clamp(15px, 3.5vw, 34px) Georgia, serif; }
+.vs-card p { margin: 0; color: #e4d7bf; font-size: clamp(11px, 1.9vw, 15px); }
+.vs-emblem { display: grid; justify-items: center; gap: 7px; }
+.vs-emblem strong {
+  padding: .03em .17em;
+  border-block: 1px solid #9a7a48;
+  color: #ffdd9b;
+  font: italic 800 clamp(36px, 8vw, 100px)/1 Georgia, serif;
+  text-shadow: 0 0 22px #d8924480;
+}
+.vs-emblem span { padding: 4px 7px; border: 1px solid #9a7a48; font-size: clamp(10px, 1.7vw, 14px); }
+.vs-emblem small { color: #ffdb9d; }
+.vs-progress { width: min(440px, 80%); text-align: center; }
+.vs-progress p { margin: 6px 0 0; }
+.vs-progress progress { display: block; width: 100%; height: 7px; border: 0; accent-color: #e2b569; }
+.vs-progress progress::-webkit-progress-bar { background: #070b10; }
+.vs-progress progress::-webkit-progress-value { background: linear-gradient(90deg, #a7773e, #f3d799); }
+@media (prefers-reduced-motion: reduce) { .match-loading { transition: none; } }

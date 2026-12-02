@@ -425,7 +425,9 @@ test('server pause and reconnect freeze timers, and both sides get clean rematch
       send(host, 'prematch', { skip: true });
       send(host, 'ready');
       send(guest, 'ready');
-      send(host, 'start');
+      const { matchId } = last(host, 'start');
+      send(host, 'loaded', { matchId });
+      send(guest, 'loaded', { matchId });
       const room = manager.rooms.get(code);
       const original = room.match;
       original.stop();
