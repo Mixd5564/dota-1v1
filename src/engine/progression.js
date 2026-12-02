@@ -1,6 +1,7 @@
 import { LEVEL_THRESHOLDS, NECROMASTERY } from './config.js';
 import { gainSouls } from './abilities.js';
 import { syncAttackCooldown } from './attributes.js';
+import { isPudge, PUDGE } from './heroes/pudge.js';
 import { awardGold, recordMatchEvent } from './matchStats.js';
 import { distanceBetween } from './movement.js';
 import { queueSound } from './soundEvents.js';
@@ -27,15 +28,19 @@ export function grantXp(state, hero, amount) {
   while (hero.level < LEVEL_THRESHOLDS.length && hero.xp >= LEVEL_THRESHOLDS[hero.level]) {
     hero.level++;
     if (hero.level === 6) recordMatchEvent(state, 'level_6', hero.team, hero.id);
-    hero.maxHp += 65;
-    if (hero.alive) hero.hp += 65;
-    hero.attackDamage += 4;
-    hero.baseAttackDamage += 4;
-    hero.armor += 0.5;
-    hero.maxMana += 35 * (1 + (hero.maxManaRate ?? 0));
-    hero.mana += 35;
-    hero.manaRegen += 0.3;
-    hero.hpRegen += 0.3;
+    const growth = isPudge(hero) ? PUDGE.attributeGrowth : null;
+    const hp = growth ? growth.str * 22 : 65;
+    const mana = growth ? growth.int * 12 : 35;
+    const damage = growth?.str ?? 4;
+    hero.maxHp += hp;
+    if (hero.alive) hero.hp += hp;
+    hero.attackDamage += damage;
+    hero.baseAttackDamage += damage;
+    hero.armor += growth ? growth.agi / 6 : .5;
+    hero.maxMana += mana * (1 + (hero.maxManaRate ?? 0));
+    hero.mana += mana;
+    hero.manaRegen += growth ? growth.int * .05 : .3;
+    hero.hpRegen += growth ? growth.str * .1 : .3;
     hero.skillPoints++;
     leveledUp = true;
   }

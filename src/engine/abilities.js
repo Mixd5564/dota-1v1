@@ -11,6 +11,8 @@ import { cancelTpOrder } from './tp.js';
 import { isStructure } from './structures.js';
 
 import { SHADOW_FIEND } from './heroes/shadowFiend.js';
+import { graftStrength, isPudge, updateGraftStats } from './heroes/pudge.js';
+import { getPudgeAbilityStats, isRestrained } from './heroes/pudgeCombat.js';
 
 export const ABILITY_SLOTS = Object.keys(SHADOW_FIEND.abilities);
 export const ABILITY_KEYS = Object.fromEntries(ABILITY_SLOTS.map((slot) => [slot, SHADOW_FIEND.abilities[slot].key]));
@@ -26,8 +28,9 @@ const requiemCooldown = (index, multiplier, scepter) =>
 
 export function nextAbilityLevelRequirement(hero, key) {
   const rank = hero?.abilities?.[key];
-  if (!Number.isInteger(rank) || rank < 0 || !(rank < MAX_RANK[key])) return null;
-  return key === 'requiem' ? REQUIEM_LEVELS[rank] : rank * 2 + 1;
+  const max = isPudge(hero) ? key === 'dismember' ? 3 : 4 : MAX_RANK[key];
+  if (!Number.isInteger(rank) || rank < 0 || !(rank < max)) return null;
+  return key === 'requiem' || key === 'dismember' ? REQUIEM_LEVELS[rank] : rank * 2 + 1;
 }
 
 export function canLevelUpAbility(hero, key) {
@@ -37,12 +40,15 @@ export function canLevelUpAbility(hero, key) {
 
 export function learnAbility(hero, key) {
   if (!canLevelUpAbility(hero, key)) return false;
+  const before = key === 'dismember' ? graftStrength(hero) : 0;
   hero.abilities[key]++;
+  if (key === 'dismember') updateGraftStats(hero, before);
   hero.skillPoints--;
   return true;
 }
 
 export function getAbilityStats(hero, slot) {
+  if (isPudge(hero)) return getPudgeAbilityStats(hero, slot);
   const rank = hero.abilities[ABILITY_KEYS[slot]] ?? 0;
   const index = Math.max(0, rank - 1);
   const cooldownMultiplier = getCooldown(hero, 1);
@@ -77,7 +83,7 @@ export function getAbilityStats(hero, slot) {
 
 export function prepareCast(hero, slot, wtf = false) {
   if (!hero?.alive || !hero.abilities || slot === 'P' || hero.casting || hero.tpChannel || hero.modifiers.fear
-    || hero.modifiers.cyclone) return null;
+    || hero.modifiers.cyclone || isRestrained(hero)) return null;
   const stats = getAbilityStats(hero, slot);
   if (!stats?.rank || (slot === 'D' && hero.souls < stats.souls)
     || (!wtf && (hero.abilityCooldowns[slot] > EPSILON || hero.mana < stats.mana))) return null;
@@ -97,7 +103,7 @@ export function soulDamage(hero) {
 }
 
 export function gainSouls(hero, amount, state, source) {
-  if (hero?.type === 'hero') {
+  if (hero?.type === 'hero' && !isPudge(hero)) {
     hero.souls = Math.min(getSoulLimit(hero), hero.souls + amount + (hero.modifiers.feast ? FEAST.bonusSouls : 0));
     if (source) queueVisual(state, 'soul_gain', source, { unitId: hero.id });
   }
@@ -279,7 +285,7 @@ export function updateAbilities(state, dt, dealMagicDamage, dealAttackDamage) {
       hero.abilityCooldowns[slot] = Math.max(0, hero.abilityCooldowns[slot] - dt);
     }
     const cast = hero.casting;
-    if (!hero.alive || !cast) continue;
+    if (!hero.alive || !cast || cast.kind === 'dismember') continue;
     cast.remaining -= dt;
     if (cast.remaining > EPSILON) continue;
     hero.casting = null;

@@ -1,10 +1,15 @@
 import { AGHANIM, FEAST, hasActiveScepter, NECROMASTERY } from './config.js';
 
-import { TALENT_TIERS, TALENT_VALUES } from './heroes/shadowFiend.js';
+import { SHADOW_FIEND } from './heroes/shadowFiend.js';
+import { graftStrength, isPudge, PUDGE, updateGraftStats } from './heroes/pudge.js';
 export { TALENT_TIERS, TALENT_VALUES, TALENT_LABELS } from './heroes/shadowFiend.js';
 
+export function getHeroTalents(hero) {
+  return isPudge(hero) ? PUDGE.talents : SHADOW_FIEND.talents;
+}
+
 export function getTalentBonus(hero, id) {
-  return hero.talents?.[id] ? TALENT_VALUES[id] : 0;
+  return hero.talents?.[id] ? getHeroTalents(hero).values[id] ?? 0 : 0;
 }
 
 export function getSoulLimit(hero) {
@@ -21,7 +26,7 @@ export function getFeastCastSpeed(hero) {
 }
 
 export function canLearnTalent(hero, level, side) {
-  const tier = TALENT_TIERS.find((entry) => entry.level === level);
+  const tier = getHeroTalents(hero).tiers.find((entry) => entry.level === level);
   if (!hero?.talents || !tier || !['left', 'right'].includes(side) || hero.skillPoints <= 0
     || hero.level < level || hero.talents[tier[side]]) return false;
   return hero.level >= tier.extraLevel || !hero.talents[tier[side === 'left' ? 'right' : 'left']];
@@ -29,12 +34,15 @@ export function canLearnTalent(hero, level, side) {
 
 export function learnTalent(hero, level, side) {
   if (!canLearnTalent(hero, level, side)) return false;
-  const talent = TALENT_TIERS.find((entry) => entry.level === level)[side];
+  const talent = getHeroTalents(hero).tiers.find((entry) => entry.level === level)[side];
+  const before = talent === 'graftAndHeap' ? graftStrength(hero) : 0;
   hero.talents[talent] = true;
+  if (talent === 'graftAndHeap') updateGraftStats(hero, before);
+  if (talent === 'pudgeArmor') hero.armor += getTalentBonus(hero, talent);
   hero.skillPoints--;
   return true;
 }
 
 export function nextTalentTier(hero, side) {
-  return TALENT_TIERS.find(({ level }) => canLearnTalent(hero, level, side))?.level;
+  return getHeroTalents(hero).tiers.find(({ level }) => canLearnTalent(hero, level, side))?.level;
 }

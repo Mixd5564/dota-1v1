@@ -8,6 +8,7 @@ const TOGGLES = {
   directionalMove: 'Направленное движение (Alt + ПКМ)',
   autoRepeatRightClick: 'Автоповтор ПКМ при удержании',
   rightClickDeny: 'Денай правым кликом (как в Dota 2)',
+  quickcastHook: 'Быстрый каст Meat Hook (Q)',
   showEnemyTowerRange: 'Показывать радиус вражеской башни T1',
   showDebugPanel: 'Показывать Debug (FPS, координаты, версия)',
   soundEnabled: 'Звук включён',
@@ -16,7 +17,7 @@ const ACTION_LABELS = Object.fromEntries(BIND_GROUPS.flatMap(({ actions }) =>
   actions.map(([id, label]) => [id, label ?? ABILITY_LABELS[id.at(-1)]])));
 
 const TABS = { game: 'Игра', keys: 'Клавиши', graphics: 'Графика' };
-const DESKTOP_OPTIONS = new Set(['edgePanEnabled', 'cameraSpeed', 'rightClickDeny', 'directionalMove', 'autoRepeatRightClick']);
+const DESKTOP_OPTIONS = new Set(['edgePanEnabled', 'cameraSpeed', 'rightClickDeny', 'directionalMove', 'autoRepeatRightClick', 'quickcastHook']);
 const GRAPHICS_FIELDS = {
   preset: ['Качество графики', { auto: 'Авто', low: 'Низкое', medium: 'Среднее', high: 'Высокое', custom: 'Пользовательское' }],
   shadows: ['Тени', { 0: 'Выкл', 512: '512', 1024: '1024', 2048: '2048' }],
@@ -54,7 +55,7 @@ export const SETTINGS_MARKUP = `
             <input id="camera-speed" data-option="cameraSpeed" type="range"
               min="${CAMERA_SPEED.min}" max="${CAMERA_SPEED.max}" step="${CAMERA_SPEED.step}">
           </label>
-          ${['rightClickDeny', 'directionalMove', 'autoRepeatRightClick', 'showEnemyTowerRange', 'showDebugPanel'].map(checkbox).join('')}
+          ${['rightClickDeny', 'directionalMove', 'autoRepeatRightClick', 'quickcastHook', 'showEnemyTowerRange', 'showDebugPanel'].map(checkbox).join('')}
           <label class="settings-toggle"><span>Режим интерфейса</span>
             <select data-option="interfaceMode"><option value="auto">Авто</option>
               <option value="desktop">ПК</option><option value="mobile">Мобильный</option></select></label>

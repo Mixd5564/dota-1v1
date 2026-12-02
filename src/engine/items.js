@@ -1,6 +1,7 @@
 import { AGHANIM, ATTRIBUTE_STATS, BACKPACK_ACTIVATION_DELAY, BACKPACK_COOLDOWN_RATE,
   BLINK_COOLDOWN, BLINK_DAMAGE_LOCK, BLINK_OVERSHOOT_RANGE, BLINK_RANGE, BLOOD_GRENADE_RADIUS, HEALING_SALVE,
   isItemEnabled, isWtfMode, ITEM_CAST_RANGE, ITEM_EFFECT_DURATION, TANGO, WARD_VISION } from './config.js';
+import { isPudge } from './heroes/pudge.js';
 import { map } from './map.js';
 import { distanceBetween } from './movement.js';
 import { activateStoredRune, BOTTLE_CAPACITY } from './runes.js';
@@ -273,6 +274,7 @@ function inventoryStats(hero) {
   for (const [key, value] of Object.entries(getAttributeBonuses(points))) {
     if (key !== 'attackSpeed') bonuses[key] = (bonuses[key] ?? 0) + value;
   }
+  if (isPudge(hero)) bonuses.attackDamage = (bonuses.attackDamage ?? 0) + points.str - points.agi;
   bonuses.moveSpeed = (bonuses.bootsSpeed ?? 0) + (bonuses.laceSpeed ?? 0) + (bonuses.cycloneSpeed ?? 0);
   delete bonuses.bootsSpeed;
   delete bonuses.laceSpeed;
@@ -521,7 +523,8 @@ export function moveItem(state, hero, from, to) {
 }
 
 export function useItem(state, hero, slotIndex) {
-  if (!hero?.alive || hero.modifiers.cyclone || hero.modifiers.fear || !Number.isInteger(slotIndex)) return false;
+  if (!hero?.alive || hero.modifiers.cyclone || hero.modifiers.fear || hero.modifiers.hookPull
+    || hero.modifiers.dismembered || hero.modifiers.stun || !Number.isInteger(slotIndex)) return false;
   const item = hero.inventory[slotIndex];
   const wtf = isWtfMode(state, hero);
   if (!isItemEnabled(item) || (!wtf && item.cooldown > 0)) return false;

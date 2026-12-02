@@ -1,4 +1,7 @@
 import { getSellPrice, isInBaseShop, isItemReserved, ITEMS } from '../engine/items.js';
+import { isPudge } from '../engine/heroes/pudge.js';
+import { canCastPudge } from '../engine/heroes/pudgeCombat.js';
+import { biteTarget, nearestVisibleEnemyHero } from '../input/abilityAim.js';
 import { canCastTp } from '../engine/tp.js';
 import { JOYSTICK_DEADZONE } from '../engine/touchControls.js';
 import { findTreeAt, TANGO_RANGE } from '../engine/trees.js';
@@ -166,13 +169,14 @@ export function createMobileControls(root, surface, engine, camera, hud) {
     const tp = button.classList.contains('tp-slot');
     const storage = tp ? 'tpSlot' : dataset.backpackSlot !== undefined ? 'backpack' : dataset.stashSlot !== undefined ? 'stash' : 'inventory';
     const slot = Number(dataset.backpackSlot ?? dataset.stashSlot ?? dataset.itemSlot);
-    const stored = engine.state.hero[storage];
+    const { hero } = engine.state;
+    const stored = hero[storage];
     const item = tp ? stored : stored[slot];
     if (!item) return;
     managed = { storage, slot, id: item.id };
     const spec = ITEMS[item.id];
     itemMenu.querySelector('strong').textContent = spec.name;
-    itemMenu.querySelector('p').textContent = itemDescriptionText(spec);
+    itemMenu.querySelector('p').textContent = itemDescriptionText(spec, hero);
     itemMenu.classList.toggle('read-only', tp);
     itemMenu.hidden = false;
     drawItemMenu();
@@ -286,14 +290,22 @@ export function createMobileControls(root, surface, engine, camera, hud) {
     const button = event.target.closest('.ability-icon,[data-item-slot],.tp-slot');
     if (!button || button.disabled || hud.inspectedUnit) return;
     const ability = button.closest('[data-slot]')?.dataset.slot;
-    if (ability && !'QWE'.includes(ability)) return;
     const hero = engine.state.hero;
+    const pudge = isPudge(hero);
+    if (ability && !(pudge ? 'QWER' : 'QWE').includes(ability)) return;
+    if (pudge && ability && !canCastPudge(engine.state, hero, ability)) return;
+    if (pudge && (ability === 'W' || ability === 'E')) {
+      event.preventDefault();
+      touchFeedback(button);
+      engine.castAbility(hero.id, ability);
+      return;
+    }
     const slot = Number(button.dataset.itemSlot);
     const item = hero.inventory[slot];
     const tp = button.classList.contains('tp-slot');
     if (!ability && !item && !tp) return;
     if (tp && !canCastTp(engine.state, hero)) return;
-    const mode = ability ? 'raze' : tp ? 'tp' : ITEM_MODES[item.id];
+    const mode = ability ? pudge ? ability === 'Q' ? 'hook' : 'bite' : 'raze' : tp ? 'tp' : ITEM_MODES[item.id];
     touchFeedback(button);
     if (!mode) {
       engine.useItem(hero.id, slot);
@@ -332,6 +344,14 @@ export function createMobileControls(root, surface, engine, camera, hud) {
         lastTap = null;
         return;
       }
+    }
+    if (mode === 'hook') {
+      const target = dragged ? camera.screenToWorld(x, y) : nearestVisibleEnemyHero(state);
+      return target ? engine.issueHookCommand(hero.id, target.x, target.y) : engine.castAbility(hero.id, 'Q');
+    }
+    if (mode === 'bite') {
+      const target = dragged ? biteTarget(state, camera, { x, y }, true) : nearestVisibleEnemyHero(state);
+      return target && engine.issueDismemberCommand(target.id, hero.id);
     }
     if (ability) return engine.castAbility(hero.id, ability);
     if (mode === 'tp') {
@@ -435,7 +455,8 @@ export function createMobileControls(root, surface, engine, camera, hud) {
       drawItemMenu();
     },
     get pointer() { return aim?.pointer; },
-    get itemAim() { return aim?.mode && aim.mode !== 'raze' ? aim : null; },
+    get itemAim() { return aim?.mode && !aim.ability ? aim : null; },
+    get abilityAim() { return aim?.ability; },
     get targetId() {
       if (aim?.mode !== 'cycloneTarget' || !aim.pointer) return null;
       const { state } = engine;

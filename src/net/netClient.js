@@ -1,6 +1,7 @@
 import { getManaCost } from '../engine/modifiers.js';
 import { createEngine } from '../engine/engine.js';
 import { isItemEnabled } from '../engine/config.js';
+import { isRestrained } from '../engine/heroes/pudgeCombat.js';
 import { ITEMS } from '../engine/items.js';
 import { createInterpolator } from './interpolator.js';
 
@@ -55,7 +56,7 @@ function replica(send) {
     },
     accept({ state: data, serverTime, pauseBy }) {
       next = new Map();
-      const { entities, trees, wards, runes, projectiles, soundEvents, ...rest } = data;
+      const { entities, trees, wards, runes, projectiles, hooks, soundEvents, ...rest } = data;
       Object.assign(state, rest);
       state.units = objects('unit', entities);
       state.entities = Object.fromEntries(state.units.map((u) => [u.id, u]));
@@ -74,6 +75,7 @@ function replica(send) {
       for (const ward of state.wards) state.entities[ward.id] = ward;
       state.runes = objects('rune', runes);
       state.projectiles = objects('shot', projectiles);
+      state.hooks = objects('hook', hooks ?? []);
       index = next;
       const signature = trees.map((t) => t.id).join(',');
       if (signature !== treeSignature) {
@@ -85,7 +87,7 @@ function replica(send) {
       sounds.push(...soundEvents);
       api.paused = Boolean(pauseBy);
       api.pauseBy = pauseBy;
-      interpolation.receive([state.units, state.projectiles], serverTime, performance.now());
+      interpolation.receive([state.units, state.projectiles, state.hooks], serverTime, performance.now());
     },
   };
   function cmd(name, args) {
@@ -95,6 +97,7 @@ function replica(send) {
   for (const name of [
     'buyItem',
     'castAbility',
+    'issueHookCommand',
     'levelUpAbility',
     'learnTalent',
     'learnNextTalent',
@@ -120,7 +123,7 @@ function replica(send) {
   for (const [name, arity] of Object.entries({
     issueWardCommand: 3, issueGrenadeCommand: 3, issueCycloneCommand: 2, issueBlinkCommand: 3,
     issuePlantCommand: 3, issueTangoCommand: 2, issueQuellingCommand: 2, issueQuickPlantCommand: 1,
-    issueAttackMoveCommand: 2, issueTpCommand: 2, pinQuickbuy: 1,
+    issueAttackMoveCommand: 2, issueTpCommand: 2, pinQuickbuy: 1, issueDismemberCommand: 1,
   })) api[name] = (...args) => cmd(name, args.slice(0, arity));
   api.buyQuickbuy = (item = null) => cmd('buyQuickbuy', [item]);
   api.issueRuneCommand = (id) => cmd('issueRuneCommand', [id]);
@@ -130,7 +133,7 @@ function replica(send) {
   api.useItem = (_id, slot) => {
     const hero = state.hero;
     const item = hero.inventory[slot];
-    if (!hero.alive || hero.modifiers.cyclone || !isItemEnabled(item) || item.cooldown > 0) return false;
+    if (!hero.alive || hero.modifiers.cyclone || isRestrained(hero) || !isItemEnabled(item) || item.cooldown > 0) return false;
     if (item.id === 'cyclone') return hero.mana >= getManaCost(hero, ITEMS.cyclone.manaCost) ? 'cycloneTarget' : false;
     if (hero.modifiers.fear || (hero.tpChannel && item.id !== 'power_treads')) return false;
     const aim = {

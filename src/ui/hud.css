@@ -631,6 +631,35 @@ body:has(#hero-hud.game-ui-hidden) #world-overlay { visibility: hidden; }
   gap: var(--hud-cell-gap);
 }
 .ability-grid > .ability[data-slot] { width: var(--action-width); max-width: 100%; justify-self: center; }
+.ability-grid > .ability[data-slot][hidden] { display: none; }
+.hero-console[data-duelist="pudge"] .ability-grid {
+  grid-template-columns: var(--talent-width) var(--innate-width) repeat(4, minmax(0, 1fr)) var(--aghanim-width);
+}
+:root:not([data-interface="mobile"]) .hero-console[data-duelist="pudge"] { --hud-item-height: var(--hud-item-width); }
+:root:not([data-interface="mobile"]) .hero-console[data-duelist="pudge"] .inventory .item-slot { aspect-ratio: 1; }
+.innate-medallion :is(.graft-medallion-icon, .graft-bonus), .innate-tooltip > .graft-tooltip { display: none; }
+.hero-console[data-duelist="pudge"] .innate-medallion > svg,
+.hero-console[data-duelist="pudge"] .innate-tooltip > :not(.innate-tooltip-heading, .graft-tooltip) { display: none; }
+.hero-console[data-duelist="pudge"] .innate-medallion .graft-medallion-icon {
+  display: block; width: 78%; height: 78%; border-radius: 50%; object-fit: cover;
+}
+.hero-console[data-duelist="pudge"] .innate-tooltip > .graft-tooltip { display: block; }
+.hero-console[data-duelist="pudge"] .graft-bonus {
+  display: block; position: absolute; top: -4px; padding: 1px 3px; border-radius: 3px;
+  color: #ffd3b3; background: #422321; border: 1px solid #8e5446; white-space: nowrap;
+  font: 700 8px/1.1 system-ui, sans-serif;
+}
+.ability-grid .ability.rot-active .ability-icon {
+  border-color: #9de96d;
+  animation: rot-active 1.15s ease-in-out infinite alternate;
+}
+@keyframes rot-active {
+  from { box-shadow: inset 0 0 6px #62d4469c, 0 0 4px #75eb4ec0; }
+  to { box-shadow: inset 0 0 12px #a5fe68d0, 0 0 10px #6adb42d0; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .ability-grid .ability.rot-active .ability-icon { animation: none; box-shadow: 0 0 5px #76e059; }
+}
 .ability-grid > :is(.talent-slot, .innate) { translate: -2px 0; }
 .aghanim-panel {
   position: relative;

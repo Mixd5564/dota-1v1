@@ -105,7 +105,7 @@ export function overlay(canvas) {
     ctx.drawImage(plate.sprite, Math.round(x - HERO_PLATE_WIDTH / 2), Math.round(y - HERO_BADGE),
       plate.sprite.width / pixelRatio, plate.sprite.height / pixelRatio);
   }
-  function drawFearPlate(fear, left, top) {
+  function drawFearPlate(fear, left, top, label = 'СТРАХ') {
     let y = top - FEAR_PLATE_HEIGHT - 2;
     const intersects = (plate) => Math.abs(left - plate.x) < HERO_PLATE_WIDTH && y < plate.bottom
       && y + FEAR_PLATE_HEIGHT > plate.y;
@@ -121,7 +121,7 @@ export function overlay(canvas) {
     if (amount > 0) ctx.drawImage(fearFill, 0, 0, amount, 4, left + 3, y + 11, amount, 4);
     ctx.fillStyle = '#fff1fd';
     ctx.font = 'bold 10px sans-serif';
-    ctx.fillText('СТРАХ', left + HERO_PLATE_WIDTH / 2, y + 9);
+    ctx.fillText(label, left + HERO_PLATE_WIDTH / 2, y + 9);
     ctx.font = 'bold 13px sans-serif';
   }
   function clearsFearPlates(x, y, halfWidth) {
@@ -156,10 +156,14 @@ export function overlay(canvas) {
             top = Math.round(y) - (hero ? HERO_BADGE : 0);
           if (hero) {
             drawHeroPlate(u, state.hero.team, x, y);
-            heroPlatesOnScreen.push({ x: left, y: top, bottom: top + HERO_BADGE, fear: u.modifiers.fear });
+            heroPlatesOnScreen.push({ x: left, y: top, bottom: top + HERO_BADGE, fear: u.modifiers.fear,
+              bite: u.modifiers.dismembered, hooked: u.modifiers.hookPull });
           } else {
             bar(ctx, left, top, w, 5, barWidth(u.hp, u.maxHp, w), u.type === 'neutral' ? '#dcba6f'
               : u.team !== state.hero.team ? ENEMY.health : FRIEND.health);
+            if (u.modifiers.dismembered || u.modifiers.hookPull)
+              heroPlatesOnScreen.push({ x: Math.round(x - HERO_PLATE_WIDTH / 2), y: top, bottom: top + 5,
+                bite: u.modifiers.dismembered, hooked: u.modifiers.hookPull });
           }
           if (!hero && u.maxMana) {
             bar(ctx, left, top + 7, w, 3, barWidth(u.mana, u.maxMana, w), '#65acf0');
@@ -175,7 +179,9 @@ export function overlay(canvas) {
         }
       }
       for (const plate of heroPlatesOnScreen) {
-        if (plate.fear?.remaining > 0) drawFearPlate(plate.fear, plate.x, plate.y);
+        if (plate.bite?.remaining > 0) drawFearPlate(plate.bite, plate.x, plate.y, 'УКУС');
+        else if (plate.hooked?.remaining > 0) drawFearPlate(plate.hooked, plate.x, plate.y, 'ОГЛУШЁН');
+        else if (plate.fear?.remaining > 0) drawFearPlate(plate.fear, plate.x, plate.y);
       }
       occupied.length = 0;
       ctx.strokeStyle = '#141219';

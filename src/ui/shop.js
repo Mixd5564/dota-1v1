@@ -1,4 +1,5 @@
 import { AGHANIM } from '../engine/config.js';
+import { isPudge, PUDGE } from '../engine/heroes/pudge.js';
 import { canBuyItem, getAvailableItems, getItemPrice, hasPendingShard, isInBaseShop, ITEMS, TREAD_COMPONENTS, UPGRADE_COMPONENTS } from '../engine/items.js';
 import { getQuickbuyComponents } from '../engine/quickbuy.js';
 import { WARD_ITEM } from '../engine/wards.js';
@@ -27,10 +28,18 @@ export function itemStatsText({ stats } = {}) {
     ? `${id === 'manaCostReduction' ? '−' : '+'}${Math.round(value * 100)}% ${RATE_LABELS[id]}` : `+${value} ${STAT_LABELS[id]}`).join(', ');
 }
 
-export function itemDescriptionText(item) {
+export function heroItemDescription(item, hero) {
+  if (isPudge(hero)) {
+    if (item === ITEMS[AGHANIM.scepter.id]) return PUDGE.aghanim.scepter.description;
+    if (item === ITEMS[AGHANIM.shard.id]) return PUDGE.aghanim.shard.description;
+  }
+  return item.description;
+}
+
+export function itemDescriptionText(item, hero) {
   const attributes = Object.entries(item.attributes ?? {}).map(([key, value]) =>
     `+${value} ${{ all: 'ко всем атрибутам', str: 'силы', agi: 'ловкости', int: 'интеллекта' }[key]}`);
-  return [itemStatsText(item), ...attributes, item.description].filter(Boolean).join(' · ');
+  return [itemStatsText(item), ...attributes, heroItemDescription(item, hero)].filter(Boolean).join(' · ');
 }
 
 export function shopMarkup(attributeMarkup, itemType) {
@@ -54,7 +63,7 @@ export function shopMarkup(attributeMarkup, itemType) {
         <strong>${escapeLabel(item.name)}</strong><small>${itemType(item)} · ${item.cost} золота</small>
         ${id === WARD_ITEM ? '<small class="ward-stock" data-field="ward-stock"></small>' : ''}
         ${id === AGHANIM.shard.id ? '<small data-field="shop-shard-status"></small>' : ''}
-        <span>${escapeLabel(item.description ?? '')}</span><span>${itemStatsText(item)}</span>
+        <span${id === AGHANIM.scepter.id || id === AGHANIM.shard.id ? ` data-field="shop-desc-${id}"` : ''}>${escapeLabel(item.description ?? '')}</span><span>${itemStatsText(item)}</span>
         <div data-field="attributes-shop-${id}">${attributeMarkup(item)}</div>
       </div>
     </div>`;
@@ -184,7 +193,7 @@ export function createShop(root, engine, fields) {
       if (index >= 0) owned.splice(index, 1);
       return { id, owned: index >= 0 };
     });
-    const signature = selected + parts.map((part) => +part.owned).join('');
+    const signature = hero.heroId + '/' + selected + parts.map((part) => +part.owned).join('');
     if (signature === lastTree) return;
     lastTree = signature;
     for (const { id, button } of purchases) button.setAttribute('aria-pressed', String(selected === id));
@@ -193,7 +202,7 @@ export function createShop(root, engine, fields) {
       const label = `${item.name} · ${item.cost} золота${hasItem ? ' · Уже есть' : ''}`;
       const attributes = Object.entries(item.attributes ?? {}).map(([key, value]) =>
         `+${value} ${{ all: 'ко всем атрибутам', str: 'силы', agi: 'ловкости', int: 'интеллекта' }[key]}`).join(', ');
-      const tip = [label, attributes, itemStatsText(item), item.description].filter(Boolean).join('\n');
+      const tip = [label, attributes, itemStatsText(item), heroItemDescription(item, hero)].filter(Boolean).join('\n');
       return `<button type="button" data-shop-part="${id}" class="${hasItem ? 'owned' : ''}"
         aria-label="${escapeLabel(label)}" title="${escapeLabel(tip)}">${iconMarkup(getItemIcon({ id }))}
         <small>${item.cost}</small>${hasItem ? '<span aria-hidden="true">✓</span>' : ''}</button>`;
@@ -206,7 +215,7 @@ export function createShop(root, engine, fields) {
       : parts.map(renderPart).join('');
     const upgrades = Object.entries(UPGRADE_COMPONENTS).filter(([, recipe]) => recipe.includes(selected));
     tree.innerHTML = `<div class="shop-build-parent">${node(selected, false)}<strong>${escapeLabel(item.name)}</strong></div>
-      <div class="mobile-shop-description mobile-only">${escapeLabel(itemDescriptionText(item))}</div>
+      <div class="mobile-shop-description mobile-only">${escapeLabel(itemDescriptionText(item, hero))}</div>
         ${parts.length ? `<div class="shop-build-parts">${partNodes}</div>` : ''}
       ${upgrades.length ? `<div class="shop-build-upgrades"><small>Улучшается в</small>${upgrades.map(([id]) => node(id, false)).join('')}</div>` : ''}`;
     attachIconFallbacks(tree);
@@ -215,12 +224,16 @@ export function createShop(root, engine, fields) {
   function drawShop(hero) {
     const { state } = engine;
     const slots = [hero.inventory, hero.backpack, hero.stash, state.couriers[hero.team].cargo];
-    const signature = [hero.id, Math.floor(hero.gold), isInBaseShop(hero), hero.hasAghsShard,
+    const signature = [hero.id, hero.heroId, Math.floor(hero.gold), isInBaseShop(hero), hero.hasAghsShard,
       state.matchTime >= 0, state.wardShop[hero.team].stock, ...slots.map((items) => items.map(
         (item) => item ? `${item.id}:${item.charges}:${item.components?.length ?? 0}` : '',
       ).join(','))].join('|');
     if (signature === lastCatalog) return;
     lastCatalog = signature;
+    for (const id of [AGHANIM.scepter.id, AGHANIM.shard.id]) {
+      const description = heroItemDescription(ITEMS[id], hero);
+      if (fields[`shop-desc-${id}`].textContent !== description) fields[`shop-desc-${id}`].textContent = description;
+    }
     for (const { id, button, price } of purchases) {
       const parts = recipePurchase(id, hero);
       button.dataset.purchasable = String(parts ? canPurchaseParts(parts, hero) : canBuyItem(hero, id, state));

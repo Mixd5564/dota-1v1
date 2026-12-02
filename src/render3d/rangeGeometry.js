@@ -1,5 +1,7 @@
 import { BLINK_OVERSHOOT_RANGE, BLINK_RANGE, isItemEnabled, PRESENCE, RAZE, WARD_VISION } from '../engine/config.js';
 import { WAVE_RADIUS, WAVE_RANGE } from '../engine/abilities.js';
+import { isPudge } from '../engine/heroes/pudge.js';
+import { getPudgeAbilityStats } from '../engine/heroes/pudgeCombat.js';
 import { ENERGY_CHARGE_RANGE, ITEMS } from '../engine/items.js';
 import { SENTRY_TRUE_SIGHT } from '../engine/wards.js';
 import { isEntityVisible } from '../engine/vision.js';
@@ -7,6 +9,19 @@ import { isEntityVisible } from '../engine/vision.js';
 export function hoverRanges(hero, hover) {
   if (!hero.alive || !hover) return [];
   const { ability, itemIndex } = hover;
+  if (ability && isPudge(hero)) {
+    const stats = getPudgeAbilityStats(hero, ability);
+    if (!stats?.range && !stats?.radius) return [];
+    const color = ability === 'W' ? 0x9fe451 : 0xe9c579;
+    if (ability !== 'Q') return [{ ...point(hero), radius: stats.range ?? stats.radius, color }];
+    const aim = hover.aim;
+    const angle = aim ? Math.atan2(aim.y - hero.y, aim.x - hero.x) : hero.angle;
+    return [
+      { ...point(hero), radius: stats.range, color, dashed: true },
+      { x: hero.x + Math.cos(angle) * stats.range, y: hero.y + Math.sin(angle) * stats.range,
+        radius: 0, color, guideFrom: hero },
+    ];
+  }
   if (Object.hasOwn(RAZE.distances, ability)) {
     const distance = RAZE.distances[ability];
     const facing = hero.angle; // The engine stores facing as a heading in radians.

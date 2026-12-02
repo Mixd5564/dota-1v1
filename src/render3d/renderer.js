@@ -18,6 +18,7 @@ import { VISUAL_DURATION } from '../engine/visualEvents.js';
 import { effects } from './effects3d.js';
 import { createRangeIndicators } from './rangeIndicators.js';
 import { overlay } from './overlay2d.js';
+import { createPudgeVfx } from './pudgeVfx.js';
 
 export function createRenderer(canvas, fog, camera) {
   const gl = new T.WebGLRenderer({ canvas, antialias: true });
@@ -132,7 +133,7 @@ export function createRenderer(canvas, fog, camera) {
   const cues = effects(scene),
     hud = overlay(document.querySelector('#world-overlay'));
   const warmedMatchups = new Map();
-  let dpr = 1, graphics, renderedHero;
+  let dpr = 1, graphics, renderedHero, pudgeVfx;
   let shadowTime = -Infinity, shadowX, shadowY;
   let overlayTime = -Infinity, overlayX, overlayY, overlayDistance;
   function removeActor({ mesh, hit }) {
@@ -196,6 +197,18 @@ export function createRenderer(canvas, fog, camera) {
       terrain.update(state.matchTime, fog.update(state), state.dayNight?.nightFactor ?? 0);
       environment.update(sample, { target: sample.trees.at(-1), plant: { x: point.x - 42, y: point.y } });
       cues.warmup(state);
+      if (state.radiantHeroId === 'pudge' || state.direHeroId === 'pudge') {
+        pudgeVfx ??= createPudgeVfx(scene);
+        const { x, y, team } = point;
+        const patch = { x: x + 84, y: y - 28, team };
+        const preview = { ...point, heroId: 'pudge', modifiers: { rot: { radius: 142.5 }, fleshHeap: {} } };
+        pudgeVfx.draw({
+          ...state,
+          hooks: [{ ...patch, angle: 0, originX: x, originY: y }],
+          itemEffects: ['hook_hit', 'hook_rune', 'dismember_hit'].map((id) =>
+            ({ ...patch, id, expiresAt: state.matchTime + VISUAL_DURATION[id] * .6, endX: x, endY: y })),
+        }, [preview], null, 'high', true);
+      }
       ranges(sample, {}, { active: true, alt: true, hover: { ability: 'Q' } });
       // The presets can select different lighting and shadow shader variants.
       environment.setDetail(false);
@@ -223,6 +236,7 @@ export function createRenderer(canvas, fog, camera) {
         graphics?.environmentDetail === 'full' && graphics?.preset !== 'medium');
       environment.update(state);
       cues.clear();
+      pudgeVfx?.clear();
       cues.setGraphics(graphics);
       ranges(state, {}, { active: false });
       scene.remove(preview);
@@ -343,7 +357,7 @@ export function createRenderer(canvas, fog, camera) {
           a = {
             mesh,
             hit: new T.Mesh(hitGeometry, invisible),
-            height: heights[key] ?? neutralHeights[key],
+            height: mesh.userData.rig?.pudge ? 92 * HERO_MODEL_SCALE : heights[key] ?? neutralHeights[key],
             key,
             phase: u.type === 'neutral' ? Number(u.id.slice(8)) * 2.399 : 0,
           };
@@ -403,6 +417,7 @@ export function createRenderer(canvas, fog, camera) {
         return Math.hypot(x - pointer.x, y - pointer.y) <= 18;
       });
       cues(state, mouse, hovered?.id, pulse, ward, blink, tp, rangeState.inspectedUnit, rangeState.itemAim, hoveredSentry, live, camera);
+      pudgeVfx?.draw(state, live, actors, graphics?.preset);
       ranges(state, options, rangeState);
       gl.render(scene, camera.view);
       const time = performance.now();

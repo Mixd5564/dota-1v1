@@ -263,7 +263,7 @@ test('mobile press reacts on pointerdown once and taps, edges and deadzone are b
 
 test('rules categories are populated and hero and lane models share cached detail variants', () => {
   assert.deepEqual(RULES.map(({ title }) => title), [
-    'Режимы и победа', 'Shadow Fiend и таланты', 'Карта, башни и обзор',
+    'Режимы и победа', 'Shadow Fiend и таланты', 'Pudge и таланты', 'Карта, башни и обзор',
     'Предметы и экономика', 'Нейтральные кемпы', 'Управление',
   ]);
   assert.ok(RULES.every(({ entries }) => entries.length >= 4

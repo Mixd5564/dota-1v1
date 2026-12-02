@@ -1,4 +1,4 @@
-import { canLearnTalent, nextTalentTier, TALENT_LABELS, TALENT_TIERS } from '../engine/talents.js';
+import { canLearnTalent, getHeroTalents, nextTalentTier, TALENT_LABELS, TALENT_TIERS } from '../engine/talents.js';
 import { formatBindLabel, TALENT_BINDS } from '../settings/settingsStore.js';
 import { escapeLabel } from './labels.js';
 const rows = [...TALENT_TIERS].reverse();
@@ -17,9 +17,9 @@ export const TALENT_MARKUP = `
       <strong>Древо талантов</strong>
       ${rows.map(({ level, extraLevel, left, right }) => `
         <div class="talent-row">
-          <button type="button" data-talent="${level}-left" title="Открывается на ${level} уровне · вторая ветка на ${extraLevel}">${escapeLabel(TALENT_LABELS[left])}<kbd hidden></kbd></button>
+          <button type="button" data-talent="${level}-left" title="Открывается на ${level} уровне · вторая ветка на ${extraLevel}"><span>${escapeLabel(TALENT_LABELS[left])}</span><kbd hidden></kbd></button>
           <b>${level}</b>
-          <button type="button" data-talent="${level}-right" title="Открывается на ${level} уровне · вторая ветка на ${extraLevel}">${escapeLabel(TALENT_LABELS[right])}<kbd hidden></kbd></button>
+          <button type="button" data-talent="${level}-right" title="Открывается на ${level} уровне · вторая ветка на ${extraLevel}"><span>${escapeLabel(TALENT_LABELS[right])}</span><kbd hidden></kbd></button>
         </div>`).join('')}
     </section>
   </div>`;
@@ -30,6 +30,7 @@ export function createTalentPanel(root, engine, isInspecting, settings) {
   const panel = root.querySelector('.talent-tree');
   const plus = root.querySelector('.talent-plus');
   let open = false;
+  let shownTalents = getHeroTalents();
   const buttons = rows.flatMap((row) => branches.map((side) => {
     const button = root.querySelector(`[data-talent="${row.level}-${side}"]`);
     const node = root.querySelector(`[data-talent-node="${row[side]}"]`);
@@ -56,8 +57,11 @@ export function createTalentPanel(root, engine, isInspecting, settings) {
     let available = false;
     const binds = settings.getSettings().binds;
     const left = nextTalentTier(hero, 'left'), right = nextTalentTier(hero, 'right');
+    const talents = getHeroTalents(hero);
     for (const { row, side, button, node, key } of buttons) {
-      const learned = Boolean(hero?.talents?.[row[side]]);
+      const id = talents.tiers.find(({ level }) => row.level === level)[side];
+      if (shownTalents !== talents) button.querySelector('span').textContent = talents.labels[id];
+      const learned = Boolean(hero?.talents?.[id]);
       const ready = !inspected && !engine.paused && canLearnTalent(hero, row.level, side);
       available ||= ready;
       node.classList.toggle('learned', learned);
@@ -69,6 +73,7 @@ export function createTalentPanel(root, engine, isInspecting, settings) {
       key.hidden = !(open && ready && bind && row.level === (side === 'left' ? left : right));
       if (!key.hidden) key.textContent = `[${formatBindLabel(bind)}]`;
     }
+    shownTalents = talents;
     icon.classList.toggle('available', available);
     plus.hidden = !available;
   }

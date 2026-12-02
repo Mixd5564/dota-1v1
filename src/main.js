@@ -66,6 +66,7 @@ const hud = createHUD(hudRoot, engine, () => {
 }, {
   settings,
   onUseItem: (slot) => { if (!isMobile()) input.activateItem(slot); },
+  onUseAbility: (slot) => input.activateAbility(slot),
   onTp: () => { if (!isMobile()) input.activateTp(); },
   isTpAiming: () => isMobile() ? mobile.itemAim?.mode === 'tp' : input.tpMode,
   isMobile,
@@ -293,10 +294,11 @@ function frame(now) {
   const mouse = pointer && camera.screenToWorld(pointer.x, pointer.y);
   const itemAim = isMobile() ? mobile.itemAim : input.itemAim;
   const mode = itemAim?.mode;
+  const abilityAim = isMobile() ? mobile.abilityAim : input.abilityAim;
   renderer.draw(engine.state, camera, mouse, isMobile() ? mobile.targetId : input.hoveredTargetId,
     options, input.selectionPulse, mode === 'wardPlacement', mode === 'blinkPlacement', mode === 'tp', {
       active: !engine.paused && !engine.state.matchResult,
-      hover: isMobile() ? mobile.rangeHover
+      hover: abilityAim ? { ability: abilityAim, aim: mouse } : isMobile() ? mobile.rangeHover
         : input.aiming || engine.state.hero.casting || engine.state.hero.tpChannel ? null : hud.rangeHover,
       treeAim: isMobile() ? itemAim : input.treeAim,
       itemAim,

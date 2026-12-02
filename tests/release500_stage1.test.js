@@ -17,7 +17,7 @@ const files = (dir) => readdirSync(new URL('../' + dir, import.meta.url), { recu
 test('all hero cards describe their innate and abilities using the supplied PNGs', () => {
   assert.equal(DEFAULT_HERO_ID, 'shadow_fiend');
   assert.deepEqual(Object.keys(HEROES), ['shadow_fiend', 'pudge', 'queen_of_pain']);
-  assert.deepEqual(getPlayableHeroes().map(({ id }) => id), [DEFAULT_HERO_ID]);
+  assert.deepEqual(getPlayableHeroes().map(({ id }) => id), [DEFAULT_HERO_ID, 'pudge']);
   assert.equal(getHeroDef(DEFAULT_HERO_ID).innate.name, 'Necromastery');
   const expected = {
     pudge: ['Graft Flesh', 'Meat Hook', 'Rot', 'Flesh Heap', 'Dismember'],
@@ -26,9 +26,9 @@ test('all hero cards describe their innate and abilities using the supplied PNGs
   const icons = [];
   for (const [id, names] of Object.entries(expected)) {
     const hero = getHeroDef(id);
-    assert.equal(hero.playable, false);
-    assert.equal(hero.comingSoon, true);
-    assert.equal(isHeroPlayable(id), false);
+    assert.equal(hero.playable, id === 'pudge');
+    assert.equal(Boolean(hero.comingSoon), id === 'queen_of_pain');
+    assert.equal(isHeroPlayable(id), id === 'pudge');
     const abilities = [hero.innate, ...Object.values(hero.abilities)];
     assert.deepEqual(abilities.map(({ name }) => name), names);
     icons.push(hero.portrait, ...abilities.map(({ icon }) => icon));
@@ -56,7 +56,7 @@ test('both engine sides default to Shadow Fiend and a rejected reset preserves t
     assert.equal(engine.state.entities[side + 'Hero'].heroId, DEFAULT_HERO_ID);
   }
   const original = engine.state.hero;
-  assert.throws(() => engine.startNewMatch({ radiantHeroId: 'pudge' }), /недоступен/);
+  assert.throws(() => engine.startNewMatch({ radiantHeroId: 'queen_of_pain' }), /недоступен/);
   assert.throws(() => createEngine({ direHeroId: 'queen_of_pain' }), /недоступен/);
   assert.throws(() => createEngine({ radiantHeroId: 'constructor' }), /недоступен/);
   assert.equal(engine.state.hero, original);
@@ -81,7 +81,7 @@ for (const mirrorOnly of [true, false]) {
     const { code } = host.last('room');
     guest.send('join', { code });
     guest.send('mirrorOnly', { value: !mirrorOnly });
-    host.send('pick', { heroId: 'pudge' });
+    host.send('pick', { heroId: 'queen_of_pain' });
     assert.match(host.last('error').message, /недоступен/);
     guest.send('ready', { heroId: 'queen_of_pain' });
     assert.match(guest.last('error').message, /недоступен/);

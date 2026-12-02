@@ -6,6 +6,8 @@ import { AGHANIM, BACKPACK_ACTIVATION_DELAY, BACKPACK_SIZE, FEAST, FOUNTAIN_REJU
   HASTE_MOVE_SPEED, INVENTORY_SIZE, isWtfMode, NECROMASTERY, WIN_CONDITIONS } from '../engine/config.js';
 import { hasBackdoor, isStructure, isStructureInvulnerable, STRUCTURE_LABELS } from '../engine/structures.js';
 import { DEFAULT_HERO_ID, getHeroDef } from '../engine/heroes/index.js';
+import { graftPerStack, graftStrength, isPudge, PUDGE } from '../engine/heroes/pudge.js';
+import { canCastPudge, isRestrained } from '../engine/heroes/pudgeCombat.js';
 import { canBoostCourier } from '../engine/courier.js';
 import { GLYPH_DURATION, GLYPH_COOLDOWN, canActivateGlyph, glyphCooldown } from '../engine/glyph.js';
 import { getAttackSpeed, getAttribute, getFrostAttackTimeFactor, getMagicResistanceBreakdown } from '../engine/attributes.js';
@@ -18,7 +20,7 @@ import { RUNES, getNextRuneInfo } from '../engine/runes.js';
 import { canCastTp, TP_COOLDOWN, TP_MANA } from '../engine/tp.js';
 import { getSoulLimit, getTalentBonus } from '../engine/talents.js';
 import { getInspectableUnit } from '../engine/vision.js';
-import { createShop, itemStatsText, shopMarkup } from './shop.js';
+import { createShop, heroItemDescription, itemStatsText, shopMarkup } from './shop.js';
 import { createSettingsStore, formatBindLabel } from '../settings/settingsStore.js';
 import { createSettingsModal, SETTINGS_MARKUP } from './settingsModal.js';
 import { attachIconFallbacks, getItemIcon, iconMarkup, ICONS, setIcon } from './icons.js';
@@ -120,6 +122,12 @@ const EFFECTS = {
   neutralSpeedAura: ['Аура скорости', null, null, '+12% скорости передвижения.'],
   neutralManaAura: ['Аура маны', null, null, '+2,5 маны в секунду.'],
   presence: [ABILITY_LABELS.D, 'P', null, 'Броня снижена, пока герой в зоне вражеской ауры.', true],
+  rot: ['Rot', PUDGE.abilities.W.icon, null, 'Ядовитая аура включена.'],
+  rotSlow: ['Замедление Rot', PUDGE.abilities.W.icon, null, 'Скорость снижена, пока цель в зоне Rot.', true],
+  fleshHeap: ['Flesh Heap', PUDGE.abilities.E.icon, 7, 'Блокирует часть каждого попадания.'],
+  dismember: ['Dismember', PUDGE.abilities.R.icon, null, 'Поддерживает укус и восстанавливает здоровье.'],
+  dismembered: ['Укус', PUDGE.abilities.R.icon, null, 'Оглушает и удерживает жертву.', true],
+  hookPull: ['Meat Hook', PUDGE.abilities.Q.icon, null, 'Оглушает на время притягивания.', true],
 };
 
 function itemType(item) {
@@ -202,9 +210,17 @@ function describe(slot, stats) {
   return `${stats.damage} урона и +${stats.stackDamage} за каждый стак.\nДальность ${stats.distance} px · радиус ${stats.radius} px`;
 }
 
+function describePudge(slot, stats) {
+  if (slot === 'Q') return `${stats.damage} чистого урона · дальность ${stats.range}.\nРуна возвращает затраченную ману.`;
+  if (slot === 'W') return `${stats.dps} маг. урона/с · радиус ${stats.radius} · −${Math.round(stats.slow * 100)}% скорости.`;
+  if (slot === 'E') return `Блокирует ${stats.block} урона за попадание в течение ${stats.duration} с.`;
+  return `${Number(stats.dps.toFixed(1))} маг. урона/с и лечение · ${stats.duration} с на герое, ${stats.creepDuration} с на крипе.\nДальность ${stats.range}.`;
+}
+
 export function createHUD(root, engine, onRematch = () => {}, {
   settings = createSettingsStore(), onSettingsOpen = () => {},
   onUseItem = (slot) => engine.useItem(engine.state.hero.id, slot),
+  onUseAbility = (slot) => engine.castAbility(engine.state.hero.id, slot),
   onSoundTest = () => {},
   onPauseChange = () => {}, onTp = () => {}, isTpAiming = () => false, onMenu = () => {}, isMenuOpen = () => false,
   isMobile = () => false, onShopChange = () => {},
@@ -328,13 +344,16 @@ export function createHUD(root, engine, onRematch = () => {}, {
                 <path d="M16 4c1 6 3.5 9.5 8 12-4.5 2-7.5 6-8 12-1-6-3.5-10-8-12 4.5-2.5 7-6 8-12Z"/>
                 <path class="innate-glyph-core" d="m16 10 3 6-3 6-3-6z"/>
               </svg>
+              ${iconMarkup(PUDGE.innate.icon, 'graft-medallion-icon')}
               <span class="soul-count" data-field="souls"></span>
+              <span class="graft-bonus" data-field="graft-bonus"></span>
             </button>
             <div class="ability-tooltip innate-tooltip" id="ability-tip-innate" role="tooltip">
               <div class="innate-tooltip-heading">
                 ${iconMarkup('innate', '', 'innate-icon')}
                 <div><strong data-field="innate-name">${escapeLabel(defaultHero.innate.name)}</strong><small>ВРОЖДЁННАЯ СПОСОБНОСТЬ</small></div>
               </div>
+              <p class="graft-tooltip" data-field="graft-detail"></p>
               <p>Добивания, денаи и убийства героев дают души. Каждая душа увеличивает урон атаки.</p>
               <dl class="innate-current">
                 <div><dt>Души</dt><dd data-field="soul-total"></dd></div>
@@ -376,7 +395,7 @@ export function createHUD(root, engine, onRematch = () => {}, {
             ${AGHANIM_EMBLEM}
             <div class="ability-tooltip" id="aghanim-tip" role="tooltip">
               ${AGHANIM_ITEMS.map((id) => `<section><strong>${iconMarkup(id)}${escapeLabel(ITEMS[id].name)}</strong>
-                <small data-field="aghanim-status-${id}"></small><span>${escapeLabel(ITEMS[id].description)}</span></section>`).join('')}
+                <small data-field="aghanim-status-${id}"></small><span data-field="aghanim-detail-${id}">${escapeLabel(ITEMS[id].description)}</span></section>`).join('')}
             </div>
           </div>
         </div>
@@ -741,8 +760,8 @@ export function createHUD(root, engine, onRematch = () => {}, {
       if (!inspectedUnit()) engine.levelUpAbility(hero.id, heroDefinition(hero.heroId).abilities[slot]?.key);
     }, isMobile);
     if (slot !== 'P') bindPress(icon, () => {
-      if (!inspectedUnit() && !(isMobile() && 'QWE'.includes(slot))) engine.castAbility(engine.state.hero.id, slot);
-    }, () => isMobile() && (slot === 'D' || slot === 'R'));
+      if (!inspectedUnit() && !(isMobile() && (isPudge(engine.state.hero) || 'QWE'.includes(slot)))) onUseAbility(slot);
+    }, () => isMobile() && !isPudge(engine.state.hero) && (slot === 'D' || slot === 'R'));
     return {
       slot, wrapper, icon, upgrade, timer: wrapper.querySelector('.cooldown'),
       rank: wrapper.querySelector('.ability-rank'),
@@ -894,6 +913,7 @@ export function createHUD(root, engine, onRematch = () => {}, {
       const isHero = unit.type === 'hero';
       const hero = isHero ? unit : player;
       const readOnly = Boolean(inspected);
+      const pudge = isPudge(hero);
       heroConsole.dataset.inspection = inspected ? (inspected.team === player.team ? 'ally' : 'enemy') : '';
       heroConsole.dataset.unitKind = unit.type;
       heroConsole.dataset.unitAlive = String(unit.alive);
@@ -902,6 +922,8 @@ export function createHUD(root, engine, onRematch = () => {}, {
       const definition = heroDefinition(hero.heroId);
       if (shownHero !== definition) {
         shownHero = definition;
+        heroConsole.dataset.duelist = definition.id;
+        for (const id of AGHANIM_ITEMS) setText(fields[`aghanim-detail-${id}`], heroItemDescription(ITEMS[id], hero));
         const innate = definition.innate;
         setIcon(fields['innate-icon'], iconKey(innate.icon, 'innate'));
         setText(fields['innate-name'], innate.name);
@@ -967,23 +989,31 @@ export function createHUD(root, engine, onRematch = () => {}, {
         fields[`aghanim-icon-${id}`].classList.toggle('active', index === 0 ? activeScepter : activeShard);
         setText(fields[`aghanim-status-${id}`], statuses[index]);
       }
-      const soulLimit = getSoulLimit(hero);
-      const soulTotal = `${hero.souls} / ${soulLimit}`;
-      setText(fields.souls, soulLimit === NECROMASTERY.limit ? hero.souls : `${hero.souls}/${soulLimit}`);
-      fields.souls.title = soulTotal;
-      setText(fields['soul-total'], soulTotal);
-      setText(fields['soul-limit'], soulLimit);
-      const extraSouls = hero.modifiers.feast ? FEAST.bonusSouls : 0;
-      setText(fields['soul-gain'], `${NECROMASTERY.creepSouls + extraSouls} / ${NECROMASTERY.heroSouls + extraSouls}`);
-      setText(fields['soul-damage-bonus'], `+${bonus}`);
-      const perSoul = soulDamagePerSoul(hero);
-      if (shownSoulDamage !== perSoul) {
-        shownSoulDamage = perSoul;
-        fields['soul-unit-damage'].textContent = `+${perSoul}`;
-        const base = perSoul - getTalentBonus(hero, 'soulDamage');
-        for (const { marker, damage } of soulStages) {
-          marker.classList.toggle('current', damage === base);
-          marker.setAttribute('aria-current', String(damage === base));
+      if (pudge) {
+        const strength = Number(graftStrength(hero).toFixed(2));
+        setText(fields.souls, hero.graftFleshStacks);
+        setText(fields['graft-bonus'], `+${strength} СИЛ`);
+        fields.souls.title = `+${strength} силы`;
+        setText(fields['graft-detail'], `${hero.graftFleshStacks} стаков · +${strength} силы · +${Number(graftPerStack(hero).toFixed(2))} за стак. Стак за убийство героя.`);
+      } else {
+        const soulLimit = getSoulLimit(hero);
+        const soulTotal = `${hero.souls} / ${soulLimit}`;
+        setText(fields.souls, soulLimit === NECROMASTERY.limit ? hero.souls : `${hero.souls}/${soulLimit}`);
+        fields.souls.title = soulTotal;
+        setText(fields['soul-total'], soulTotal);
+        setText(fields['soul-limit'], soulLimit);
+        const extraSouls = hero.modifiers.feast ? FEAST.bonusSouls : 0;
+        setText(fields['soul-gain'], `${NECROMASTERY.creepSouls + extraSouls} / ${NECROMASTERY.heroSouls + extraSouls}`);
+        setText(fields['soul-damage-bonus'], `+${bonus}`);
+        const perSoul = soulDamagePerSoul(hero);
+        if (shownSoulDamage !== perSoul) {
+          shownSoulDamage = perSoul;
+          fields['soul-unit-damage'].textContent = `+${perSoul}`;
+          const base = perSoul - getTalentBonus(hero, 'soulDamage');
+          for (const { marker, damage } of soulStages) {
+            marker.classList.toggle('current', damage === base);
+            marker.setAttribute('aria-current', String(damage === base));
+          }
         }
       }
       const armor = getEffectiveArmor(engine.state, unit);
@@ -1017,7 +1047,7 @@ export function createHUD(root, engine, onRematch = () => {}, {
         const effect = id === 'invulnerable' && isStructure(unit) ? isStructureInvulnerable(engine.state, unit)
           : id === 'backdoor' ? hasBackdoor(engine.state, unit) : id === 'glyph'
           ? (!readOnly || unit.fortified) && remainingGlyph > 1e-8 && { remaining: remainingGlyph }
-          : unit.modifiers[id];
+          : id === 'dismember' ? unit.casting?.kind === 'dismember' && unit.casting : unit.modifiers[id];
         badge.hidden = id === 'presence' ? reduction <= 0 : !effect;
         if (badge.hidden) continue;
         const remaining = id === 'neutralSpeedAura' || id === 'neutralManaAura' ? null : effect?.remaining;
@@ -1029,7 +1059,7 @@ export function createHUD(root, engine, onRematch = () => {}, {
         badge.style.setProperty('--effect-progress', maxDuration && Number.isFinite(remaining)
           ? `${Math.min(100, 100 * remaining / maxDuration)}%` : '100%');
         fields[`time-${id}`].textContent = id === 'presence' ? `−${reduction}`
-          : id === 'shield' ? `${Math.ceil(effect.barrier)}`
+          : id === 'shield' ? `${Math.ceil(effect.barrier)}` : id === 'rotSlow' ? `−${Math.round(effect.slow * 100)}%`
           : effect?.stacks > 0 ? `×${effect.stacks}` : Number.isFinite(remaining)
             ? `${id === 'cyclone' || id === 'feast' || id === 'fear' ? remaining.toFixed(1) : Math.ceil(remaining)}с` : '';
         fields[`effect-remaining-${id}`].textContent = Number.isFinite(remaining)
@@ -1053,7 +1083,7 @@ export function createHUD(root, engine, onRematch = () => {}, {
         button.classList.toggle('filled', Boolean(item));
         button.classList.toggle('backpack-locked', delay > 0);
         const reserved = item && isItemReserved(hero, item, engine.state);
-        const details = spec ? [treadDescription(item), itemStatsText(spec), spec.description] : [];
+        const details = spec ? [treadDescription(item), itemStatsText(spec), heroItemDescription(spec, hero)] : [];
         const sale = fields[`item-sale-${index}`];
         setText(sale, !item || readOnly ? '' : reserved ? 'Компонент ожидает доставки' : saleLabel(item));
         const seconds = !readOnly && !reserved && item?.fullSellTimer > 0 ? Math.ceil(item.fullSellTimer) : '';
@@ -1132,8 +1162,13 @@ export function createHUD(root, engine, onRematch = () => {}, {
         wrapper.classList.toggle('unlearned', stats.rank === 0);
         wrapper.classList.toggle('low-mana', lowMana);
         wrapper.classList.toggle('low-souls', lowSouls);
-        setAttribute(icon, 'aria-disabled', String(readOnly || slot === 'P' || !hero.alive || !stats.rank || lowMana || lowSouls
-          || cooldown > 0 || Boolean(hero.casting || hero.tpChannel || hero.modifiers.cyclone || hero.modifiers.fear)));
+        const rotActive = pudge && slot === 'W' && Boolean(hero.modifiers.rot);
+        wrapper.classList.toggle('rot-active', rotActive);
+        if (pudge && slot === 'W') setAttribute(icon, 'aria-pressed', String(rotActive));
+        else if (slot === 'W' && icon.hasAttribute?.('aria-pressed')) icon.removeAttribute('aria-pressed');
+        setAttribute(icon, 'aria-disabled', String(readOnly || (pudge ? !canCastPudge(engine.state, hero, slot, stats)
+          : slot === 'P' || !hero.alive || !stats.rank || lowMana || lowSouls || isRestrained(hero)
+            || cooldown > 0 || Boolean(hero.casting || hero.tpChannel || hero.modifiers.cyclone || hero.modifiers.fear))));
         const key = ability.key;
         upgrade.hidden = readOnly || !canLevelUpAbility(hero, key);
         drawCooldown(icon, timer, cooldown);
@@ -1150,7 +1185,7 @@ export function createHUD(root, engine, onRematch = () => {}, {
         const requiredLevel = nextAbilityLevelRequirement(hero, key);
         const next = requiredLevel && hero.level < requiredLevel ? `\nСледующий ранг с уровня ${requiredLevel}` : '';
         const shortage = lowSouls ? `\nНужно ${stats.souls} душ · сейчас ${hero.souls}` : '';
-        setText(tooltip, describe(slot, stats) + next + shortage);
+        setText(tooltip, (pudge ? describePudge(slot, stats) : describe(slot, stats)) + next + shortage);
       }
     },
   };

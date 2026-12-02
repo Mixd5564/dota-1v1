@@ -137,10 +137,10 @@ export function dropCreepAggro(state, hero) {
 export function separateCreeps(creeps, dt, entities, trees) {
   for (let i = 0; i < creeps.length; i++) {
     const a = creeps[i];
-    if (!a.alive) continue;
+    if (!a.alive || a.modifiers?.hookPull || a.modifiers?.dismembered) continue;
     for (let j = i + 1; j < creeps.length; j++) {
       const b = creeps[j];
-      if (!b.alive) continue;
+      if (!b.alive || b.modifiers?.hookPull || b.modifiers?.dismembered) continue;
       const dx = b.x - a.x;
       const dy = b.y - a.y;
       const minimum = a.radius + b.radius;
@@ -155,7 +155,8 @@ export function separateCreeps(creeps, dt, entities, trees) {
   }
   for (const creep of creeps) {
     const hero = entities?.[`${creep.team}Hero`];
-    if (creep.alive && hero?.alive) resolveAlliedHeroCollision(creep, hero, creep.x, creep.y, trees);
+    if (creep.alive && hero?.alive && !creep.modifiers?.hookPull && !creep.modifiers?.dismembered)
+      resolveAlliedHeroCollision(creep, hero, creep.x, creep.y, trees);
   }
 }
 

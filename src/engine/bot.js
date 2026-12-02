@@ -3,6 +3,9 @@ import { magicDamage } from './attributes.js';
 import { BOT_THINK_INTERVALS, isItemEnabled } from './config.js';
 import { createBotEconomy } from './botEconomy.js';
 import { CREEP_AGGRO_RANGE } from './creeps.js';
+import { isPudge } from './heroes/pudge.js';
+import { createPudgeBotSkills, visibleIncomingHook } from './heroes/pudgeBot.js';
+import { getPudgeAbilityStats, isRestrained } from './heroes/pudgeCombat.js';
 import { getTreeItem, ITEMS } from './items.js';
 import { buildPath, getElevation, laneToWorld, worldToLane } from './map.js';
 import { getAttackDamage, getMoveSpeed, physicalDamage, toWorldSpeed } from './modifiers.js';
@@ -71,6 +74,8 @@ export function createBot(engine) {
   const hard = botDifficulty === 'hard' || unfair;
   const micro = MICRO[botDifficulty];
   const economy = createBotEconomy(engine, hero, rival, fountain);
+  const pudge = isPudge(hero) ? createPudgeBotSkills(engine, hero, rival, safe) : null;
+  const counterPudge = !easy && !pudge && isPudge(rival);
   let usedGlyph = false;
   let nextThink = 0;
   let retreatingToFountain = false;
@@ -113,7 +118,7 @@ export function createBot(engine) {
 
   function dodgeRaze() {
     const cast = rival.casting;
-    if (easy || !RAZE_BANDS.some(([slot]) => slot === cast?.slot)) return false;
+    if (easy || isPudge(rival) || !RAZE_BANDS.some(([slot]) => slot === cast?.slot)) return false;
     const center = razeCenter(rival, cast.angle, cast);
     if (distanceBetween(hero, center) > cast.radius + 22) return false;
     if (cast.castPoint - cast.remaining + 1e-8 < micro.dodge) return true;
@@ -191,6 +196,10 @@ export function createBot(engine) {
         return engine.learnTalent(hero.id, level, preferred)
           || engine.learnTalent(hero.id, level, preferred === 'left' ? 'right' : 'left');
       })) continue;
+      if (pudge) {
+        if (['dismember', 'meat_hook', 'rot', 'flesh_heap'].some((key) => engine.levelUpAbility(hero.id, key))) continue;
+        break;
+      }
       if (engine.levelUpAbility(hero.id, 'raze')) continue;
       if (engine.levelUpAbility(hero.id, 'requiem')) continue;
       if (engine.levelUpAbility(hero.id, 'feast')) continue;
@@ -209,6 +218,7 @@ export function createBot(engine) {
   }
 
   function useAbilities(enemies, rivalVisible, retreatOnly = false) {
+    if (pudge) return pudge.attack(rivalVisible, hero.hp / hero.maxHp, retreatOnly);
     const distance = rivalVisible ? distanceBetween(hero, rival) : Infinity;
     const requiem = distance <= hero.attackRange && hero.souls >= 6 && prepareCast(hero, 'R');
     if (requiem &&
@@ -259,7 +269,7 @@ export function createBot(engine) {
       let hp = creep.hp;
       if (!easy) {
         const approach = Math.max(0, distance - hero.attackRange);
-        const flight = Math.max(0, distance - approach - creep.radius) / hero.projectileSpeed;
+        const flight = hero.projectileSpeed ? Math.max(0, distance - approach - creep.radius) / hero.projectileSpeed : 0;
         const impact = Math.max(approach / toWorldSpeed(getMoveSpeed(hero)) + (hero.windupRemaining ?? hero.attackPoint),
           hero.cooldownRemaining) + flight;
         for (const shot of state.projectiles) {
@@ -289,6 +299,7 @@ export function createBot(engine) {
     const visible = state.runes.filter((rune) => isEntityVisible(state, hero.team, rune));
     const rune = visible.sort((a, b) => distanceBetween(hero, a) - distanceBetween(hero, b))[0];
     if (rune) {
+      if (pudge?.hookRune(rune)) return true;
       engine.issueRuneCommand(rune.id, hero.id);
       return true;
     }
@@ -311,6 +322,7 @@ export function createBot(engine) {
       nextStrafeAt += delta;
       dodgeUntil += delta;
       economy.shiftClock(delta);
+      pudge?.shiftClock(delta);
     },
     update(dt) {
       if (state.sandbox.botFrozen) return;
@@ -322,7 +334,7 @@ export function createBot(engine) {
       nextThink -= dt;
       if (nextThink > 1e-8 || !hero.alive || hero.hp <= 0 || hero.modifiers.cyclone) return;
       nextThink = BOT_THINK_INTERVALS[botDifficulty];
-      if (hero.modifiers.fear || hero.tpChannel) return;
+      if (hero.modifiers.fear || hero.tpChannel || isRestrained(hero)) return;
       levelAbilities();
       if (!safe(hero)) {
         moveTo(laneToWorld(enemyLimit + 64));
@@ -330,15 +342,26 @@ export function createBot(engine) {
       }
 
       const health = hero.hp / hero.maxHp;
-      if (hero.casting && health >= 0.12) return;
+      if (hero.casting && health >= 0.12) {
+        pudge?.rot(true, health, true);
+        return;
+      }
       if (health < 0.26) retreatingToFountain = true;
       const tower = state.map.towers.map(({ id }) => state.entities[id])
         .find((unit) => unit.team === 'radiant' && unit.alive && inRange(unit, hero)) ?? enemyT1;
       const underTower = tower.alive && inRange(tower, hero);
       const rivalVisible = rival.alive && safe(rival) && !rival.modifiers.cyclone && isEntityVisible(state, hero.team, rival);
       const rivalNearby = rivalVisible && distanceBetween(hero, rival) <= 430;
+      if (pudge && retreatingToFountain) pudge.rot(false, health);
       economy.update(health, underTower || rivalNearby);
       if (!retreatingToFountain && state.matchTime < dodgeUntil) return;
+      const incoming = counterPudge && visibleIncomingHook(state, hero, rival);
+      if (incoming) {
+        const angle = incoming.angle + stepSide * Math.PI / 2;
+        moveTo({ x: hero.x + Math.cos(angle) * micro.stride, y: hero.y + Math.sin(angle) * micro.stride }, 8);
+        dodgeUntil = state.matchTime + micro.delay * .65;
+        return;
+      }
       if (!retreatingToFountain && rivalVisible && dodgeRaze()) return;
       if (hero.treeOrder && !underTower && !retreatingToFountain) return;
       const tango = hero.inventory.findIndex((item, slot) => item?.id === 'tango' && getTreeItem(state, hero, slot));
@@ -360,7 +383,7 @@ export function createBot(engine) {
         if (!atFountain || health < 0.82 || hero.mana < hero.maxMana * 0.65) {
           if (hard && !atFountain && !underTower && health > 0.14 && rivalNearby
             && useAbilities([], rivalVisible, true)) return;
-          if (!atFountain && usePositionItems(rivalNearby, underTower, true)) return;
+          if (!pudge && !atFountain && usePositionItems(rivalNearby, underTower, true)) return;
           moveTo(atFountain ? hero : fountain);
           return;
         }
@@ -377,7 +400,15 @@ export function createBot(engine) {
 
       const enemies = state.creeps.filter((creep) => creep.alive && creep.team !== hero.team && safe(creep)
         && isEntityVisible(state, hero.team, creep));
-      if (isEntityVisible(state, hero.team, rival) && usePositionItems(rivalNearby, underTower, false)) return;
+      if (!pudge && isEntityVisible(state, hero.team, rival) && usePositionItems(rivalNearby, underTower, false)) return;
+      if (counterPudge && rivalNearby && distanceBetween(hero, rival) < getPudgeAbilityStats(rival, 'W').radius + 38) {
+        const angle = headingTo(rival, hero);
+        const cover = allies.find((creep) => distanceBetween(creep, rival) < distanceBetween(hero, rival)
+          && distanceBetween(creep, hero) < 240);
+        const point = cover ?? hero;
+        moveTo({ x: point.x + Math.cos(angle) * 115, y: point.y + Math.sin(angle) * 115 }, 12);
+        return;
+      }
       if (hero.windupRemaining != null && hero.attackTargetId) return;
       if (hard && !underTower && health > 0.45 && contestRune()) return;
       if (useAbilities(enemies, rivalVisible)) return;
@@ -397,7 +428,7 @@ export function createBot(engine) {
         moveTo(lane);
         return;
       }
-      if (hard && rivalNearby && worldToLane(hero.x, hero.y).along < state.map.direStairs.highAlong
+      if ((hard || pudge && !easy) && rivalNearby && worldToLane(hero.x, hero.y).along < state.map.direStairs.highAlong
         && state.matchTime >= hero.creepAggroReadyAt && enemies.filter((creep) =>
           creep.kind === 'melee' && distanceBetween(hero, creep) <= CREEP_AGGRO_RANGE).length >= 2) {
         engine.issueAttackCommand(rival.id, false, hero.id);

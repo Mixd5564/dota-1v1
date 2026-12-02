@@ -9,9 +9,11 @@ import { toggleDayNight, updateDayNight } from './dayNight.js';
 import { drawCreepAggro, dropCreepAggro, limitCreepDisplacement, removeDeadCreeps, separateCreeps, updateWaves } from './creeps.js';
 import { aggroNeutralCamp, removeDeadNeutrals, spawnNeutralCamps, updateNeutralSpawns } from './neutrals.js';
 import { activateGlyph, refillGlyph, updateFortification } from './glyph.js';
+import { gainGraftFlesh, isPudge } from './heroes/pudge.js';
+import { canCastPudge, canDismemberTarget, castPudge, getPudgeAbilityStats, isRestrained } from './heroes/pudgeCombat.js';
 import { addItemEffect, buyItem, canBuyItem, castTreeItem, consumeItemCharge, getAvailableItems, getTreeItem, ITEMS, moveItem, sellItem, useItem } from './items.js';
 import { getBlinkDestination, isWardPointWalkable, laneToWorld } from './map.js';
-import { clearPath, setPath } from './movement.js';
+import { clearPath, distanceBetween, setPath } from './movement.js';
 import { grantXp } from './progression.js';
 import { awardGold } from './matchStats.js';
 import { getNextAffordableQuickbuyItem, getQuickbuyComponents, isQuickbuyStepReady } from './quickbuy.js';
@@ -51,7 +53,8 @@ export function createEngine({ random = Math.random, botEnabled = true, mode, bo
 
   function getControlledHero(id) {
     const hero = getHero(id);
-    return hero?.alive && !hero.modifiers.fear && !hero.modifiers.cyclone ? hero : undefined;
+    return hero?.alive && !hero.modifiers.fear && !hero.modifiers.cyclone
+      && !hero.modifiers.stun && !isRestrained(hero) ? hero : undefined;
   }
 
   function setDestination(unit, x, y, attackMove, showMarker = true, directional = false) {
@@ -71,6 +74,7 @@ export function createEngine({ random = Math.random, botEnabled = true, mode, bo
 
   function halt(unit) {
     unit.casting = null;
+    unit.dismemberOrder = null;
     unit.directionalMove = false;
     unit.joystick = null;
     unit.windupRemaining = null;
@@ -112,6 +116,10 @@ export function createEngine({ random = Math.random, botEnabled = true, mode, bo
 
   function castAbility(heroId, slot) {
     const unit = getHero(heroId);
+    if (isPudge(unit)) {
+      const direction = { x: unit.x + Math.cos(unit.angle), y: unit.y + Math.sin(unit.angle) };
+      return slot === 'R' ? issueDismemberCommand(unit.attackTargetId, heroId) : castPudge(state, unit, slot, direction, halt);
+    }
     const cast = prepareCast(unit, slot, unit && isWtfMode(state, unit));
     if (!cast) {
       if (unit?.alive && (state.mode === 'multiplayer' || unit.team === 'radiant') && !unit.casting && ['Q', 'W', 'E', 'D', 'R'].includes(slot)) {
@@ -127,6 +135,23 @@ export function createEngine({ random = Math.random, botEnabled = true, mode, bo
     halt(unit);
     unit.casting = cast;
     queueSound(state, slot === 'R' ? 'requiem_cast' : 'raze_cast', unit);
+    return true;
+  }
+
+  function issueHookCommand(heroId, x, y) {
+    const hero = getControlledHero(heroId);
+    return isPudge(hero) && castPudge(state, hero, 'Q', { x, y }, halt);
+  }
+
+  function issueDismemberCommand(targetId, heroId) {
+    const hero = getControlledHero(heroId);
+    const target = state.entities[targetId];
+    if (!isPudge(hero) || !canDismemberTarget(state, hero, target)) return false;
+    const stats = getPudgeAbilityStats(hero, 'R');
+    if (!canCastPudge(state, hero, 'R', stats)) return false;
+    if (distanceBetween(hero, target) <= stats.range + CAST_EPSILON) return castPudge(state, hero, 'R', target, halt);
+    setDestination(hero, target.x, target.y, false, false);
+    hero.dismemberOrder = target.id;
     return true;
   }
 
@@ -497,21 +522,30 @@ export function createEngine({ random = Math.random, botEnabled = true, mode, bo
         const order = hero.treeOrder ?? hero.wardOrder ?? hero.itemOrder;
         if (order && !isApproachValid(hero, order)) halt(hero);
       }
-      const creepStarts = state.creeps.map((creep) => ({ creep, x: creep.x, y: creep.y }));
+      const creepStarts = state.creeps.map((creep) => ({ creep, x: creep.x, y: creep.y, pulled: Boolean(creep.modifiers.hookPull) }));
       updateCombat(state, step, random);
       removeDeadCreeps(state);
       removeDeadNeutrals(state);
       if (!state.matchResult) separateCreeps(state.creeps, step, state.entities, state.trees);
-      for (const { creep, x, y } of creepStarts) {
-        if (creep.alive) limitCreepDisplacement(creep, x, y, step, state.trees);
+      for (const { creep, x, y, pulled } of creepStarts) {
+        if (creep.alive && !pulled && !isRestrained(creep)) limitCreepDisplacement(creep, x, y, step, state.trees);
       }
       if (state.matchResult) break;
       for (const hero of heroes) {
-        if (hero.tpChannel || hero.modifiers.fear || (hero.team === 'dire' && state.sandbox.botFrozen)) continue;
+        if (hero.tpChannel || hero.modifiers.fear || isRestrained(hero) || (hero.team === 'dire' && state.sandbox.botFrozen)) continue;
+        if (hero.dismemberOrder) {
+          const target = state.entities[hero.dismemberOrder];
+          if (!canDismemberTarget(state, hero, target)) halt(hero);
+          else if (distanceBetween(hero, target) <= getPudgeAbilityStats(hero, 'R').range + CAST_EPSILON) {
+            if (!castPudge(state, hero, 'R', target, halt)) halt(hero);
+          }
+          else if (Math.hypot(target.x - hero.targetX, target.y - hero.targetY) > APPROACH_RETARGET_DISTANCE)
+            issueDismemberCommand(target.id, hero.id);
+        }
         const order = hero.treeOrder ?? hero.wardOrder ?? hero.itemOrder;
         if (order) advanceApproach(hero, order);
         for (const rune of state.runes) {
-          if (rune) tryPickupRune(hero, rune);
+          if (rune && !state.hooks.some((hook) => hook.runeId === rune.id)) tryPickupRune(hero, rune);
         }
       }
     }
@@ -541,7 +575,10 @@ export function createEngine({ random = Math.random, botEnabled = true, mode, bo
     sandboxAddGold: sandboxAction((amount = 1000) => {
       if (Number.isFinite(amount) && amount > 0) state.hero.gold += amount;
     }),
-    sandboxMaxSouls: sandboxAction(() => { state.hero.souls = getSoulLimit(state.hero); }),
+    sandboxMaxSouls: sandboxAction(() => {
+      if (isPudge(state.hero)) gainGraftFlesh(state.hero, 10);
+      else state.hero.souls = getSoulLimit(state.hero);
+    }),
     sandboxSkipPrematch: sandboxAction(skipSandboxPrematch),
     sandboxToggleDayNight: sandboxAction(() => toggleDayNight(state.dayNight, state.matchTime)),
     sandboxRefresh: sandboxAction(() => {
@@ -585,6 +622,7 @@ export function createEngine({ random = Math.random, botEnabled = true, mode, bo
       state.sandbox.botFrozen = !state.sandbox.botFrozen;
       if (state.sandbox.botFrozen) {
         const hero = state.entities.direHero;
+        if (isPudge(hero)) delete hero.modifiers.rot;
         finishTp(state, hero);
         halt(hero);
         hero.casting = null;
@@ -609,7 +647,7 @@ export function createEngine({ random = Math.random, botEnabled = true, mode, bo
       return issueTreeCommand(heroId, slot, 'iron_branch', null,
         { x: x + Math.cos(angle) * offset, y: y + Math.sin(angle) * offset });
     },
-    castAbility, issueFaceCommand,
+    castAbility, issueFaceCommand, issueHookCommand, issueDismemberCommand,
     issueMobileAttack(heroId, mode) {
       const hero = getControlledHero(heroId);
       if (!hero || hero.casting || hero.tpChannel) return false;

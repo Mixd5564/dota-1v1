@@ -22,6 +22,8 @@ const schemas = {
   issueStopCommand: [],
   issueHoldCommand: [],
   castAbility: [choice('Q', 'W', 'E', 'D', 'R')],
+  issueHookCommand: [coord, coord],
+  issueDismemberCommand: [id],
   levelUpAbility: [id],
   learnTalent: [choice(10, 15, 20, 25), choice('left', 'right')],
   learnNextTalent: [choice('left', 'right')],
@@ -57,6 +59,7 @@ export function applyCommand(engine, side, name, args) {
       if (!Object.hasOwn(engine.state.entities[hero].abilities, args[0])) return;
     // falls through
     case 'castAbility':
+    case 'issueHookCommand':
     case 'buyItem':
     case 'sellItem':
     case 'moveItem':

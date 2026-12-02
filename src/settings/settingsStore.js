@@ -42,6 +42,7 @@ export const DEFAULT_SETTINGS = Object.freeze({
   rightClickDeny: false,
   directionalMove: true,
   autoRepeatRightClick: false,
+  quickcastHook: false,
   showEnemyTowerRange: true,
   showDebugPanel: true,
   soundEnabled: true,

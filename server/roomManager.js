@@ -5,7 +5,7 @@ import { DEFAULT_HERO_ID, isHeroPlayable, resolveMirrorHeroPick } from '../src/e
 
 const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 const other = (side) => (side === 'radiant' ? 'dire' : 'radiant');
-export function createRoomManager({ graceMs = 45000, loadTimeoutMs = 15000 } = {}) {
+export function createRoomManager({ graceMs = 45000, loadTimeoutMs = 15000, pickRandom = Math.random } = {}) {
   const rooms = new Map(),
     tokens = new Map(),
     peers = new Map();
@@ -34,7 +34,7 @@ export function createRoomManager({ graceMs = 45000, loadTimeoutMs = 15000 } = {
     const [pickA, pickB] = rematch
       ? [radiant.matchHeroId, dire.matchHeroId]
       : [radiant.heroId, dire.heroId];
-    const shared = room.mirrorOnly ? resolveMirrorHeroPick(pickA, pickB) : null;
+    const shared = room.mirrorOnly ? resolveMirrorHeroPick(pickA, pickB, pickRandom) : null;
     radiant.matchHeroId = shared ?? pickA;
     dire.matchHeroId = shared ?? pickB;
     const matchup = {

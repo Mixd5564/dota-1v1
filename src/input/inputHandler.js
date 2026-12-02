@@ -1,5 +1,7 @@
 import { getManaCost } from '../engine/modifiers.js';
 import { ABILITY_KEYS } from '../engine/abilities.js';
+import { isPudge, PUDGE } from '../engine/heroes/pudge.js';
+import { canCastPudge } from '../engine/heroes/pudgeCombat.js';
 import { isItemEnabled, isWtfMode } from '../engine/config.js';
 import { canCastTp, TP_DOUBLE_PRESS_MS, TP_SCROLL } from '../engine/tp.js';
 import { isHoverTarget } from '../engine/targeting.js';
@@ -8,6 +10,7 @@ import { getTreeItem, ITEMS } from '../engine/items.js';
 import { getInspectableUnit, isEntityVisible, isPointVisible } from '../engine/vision.js';
 import { getWardItem } from '../engine/wards.js';
 import { createSettingsStore, isTalentBind, matchKeyboardEvent, matchMouseEvent, TALENT_BINDS } from '../settings/settingsStore.js';
+import { biteTarget } from './abilityAim.js';
 
 const HOLD_MS = 180;
 const PULSE_MS = 450;
@@ -32,6 +35,7 @@ export function createInputHandler(canvas, engine, camera, hud, {
   events.addEventListener('pointerout', event => { if (!event.relatedTarget) edgePointer = null; });
   let attackMoveMode = false;
   let aimedItem = null;
+  let aimedAbility = null;
   let selection = null;
   let lastTpAt = -Infinity;
   let lastPlantAt = -Infinity;
@@ -47,6 +51,7 @@ export function createInputHandler(canvas, engine, camera, hud, {
 
   function cancelAim() {
     aimedItem = null;
+    aimedAbility = null;
     lastTpAt = -Infinity;
     lastPlantAt = -Infinity;
     setAttackMoveMode(false);
@@ -57,14 +62,16 @@ export function createInputHandler(canvas, engine, camera, hud, {
     if (active) {
       stopRightRepeat();
       aimedItem = null;
+      aimedAbility = null;
       lastTpAt = -Infinity;
       lastPlantAt = -Infinity;
     }
-    canvas.style.cursor = active || aimedItem ? 'crosshair' : '';
+    canvas.style.cursor = active || aimedItem || aimedAbility ? 'crosshair' : '';
   }
 
   function activateItem(slot) {
     if (blocked()) return;
+    if (aimedAbility) cancelAim();
     const hero = engine.state.hero;
     const item = hero.inventory[slot];
     const mode = engine.useItem(hero.id, slot);
@@ -151,6 +158,34 @@ export function createInputHandler(canvas, engine, camera, hud, {
     camera.centerOn(engine.state.hero.x, engine.state.hero.y);
   }
 
+  function commitAbility(slot, screen) {
+    const hero = engine.state.hero;
+    if (slot === 'Q') {
+      if (!screen) return engine.castAbility(hero.id, slot);
+      const { x, y } = camera.screenToWorld(screen.x, screen.y);
+      return engine.issueHookCommand(hero.id, x, y);
+    }
+    const target = screen && biteTarget(engine.state, camera, screen);
+    return target && engine.issueDismemberCommand(target.id, hero.id);
+  }
+
+  function activateAbility(slot) {
+    if (blocked()) return;
+    const { state } = engine;
+    const { hero } = state;
+    if (isPudge(hero) && (slot === 'Q' || slot === 'R')) {
+      if (!canCastPudge(state, hero, slot)) return;
+      const previous = aimedAbility;
+      cancelAim();
+      stopRightRepeat();
+      if (slot === 'Q' && settings.getSettings().quickcastHook) commitAbility(slot, pointer ?? edgePointer);
+      else if (previous !== slot) {
+        aimedAbility = slot;
+        canvas.style.cursor = 'crosshair';
+      }
+    } else if (engine.castAbility(hero.id, slot)) stopRightRepeat();
+  }
+
   function runBinding(event, matches, source) {
     const { binds } = settings.getSettings();
     if (hud?.talentsOpen) {
@@ -169,8 +204,10 @@ export function createInputHandler(canvas, engine, camera, hud, {
     const { id } = engine.state.hero;
     if (action.startsWith('ability')) {
       const slot = action.at(-1);
-      if (event.ctrlKey) engine.levelUpAbility(id, ABILITY_KEYS[slot]);
-      else if (engine.castAbility(id, slot)) stopRightRepeat();
+      if (event.ctrlKey) {
+        const key = isPudge(engine.state.hero) ? PUDGE.abilities[slot]?.key : ABILITY_KEYS[slot];
+        if (key) engine.levelUpAbility(id, key);
+      } else activateAbility(slot);
     } else if (action.startsWith('item')) {
       activateItem(Number(action.at(-1)));
     } else if (action === 'tpScroll') {
@@ -238,7 +275,7 @@ export function createInputHandler(canvas, engine, camera, hud, {
   function canRepeatRightClick() {
     const hero = engine.state.hero;
     return settings.getSettings().autoRepeatRightClick && !blocked() && !hud?.shopOpen
-      && pointer && !drag && !aimedItem && !attackMoveMode && hero.alive && !hero.casting && !hero.tpChannel;
+      && pointer && !drag && !aimedItem && !aimedAbility && !attackMoveMode && hero.alive && !hero.casting && !hero.tpChannel;
   }
 
   canvas.addEventListener('mousedown', (event) => {
@@ -247,7 +284,7 @@ export function createInputHandler(canvas, engine, camera, hud, {
     event.preventDefault();
     pointer = getPosition(event);
     stopRightRepeat();
-    if (aimedItem) {
+    if (aimedItem || aimedAbility) {
       cancelAim();
       return;
     }
@@ -263,6 +300,11 @@ export function createInputHandler(canvas, engine, camera, hud, {
   canvas.addEventListener('pointerdown', (event) => {
     if (event.pointerType !== 'mouse' || event.button === 2 || blocked()) return;
     pointer = getPosition(event);
+    if (aimedAbility && event.button === 0) {
+      event.preventDefault();
+      if (commitAbility(aimedAbility, pointer)) cancelAim();
+      return;
+    }
     if (aimedItem && event.button === 0) {
       event.preventDefault();
       const { x, y } = camera.screenToWorld(pointer.x, pointer.y);
@@ -369,7 +411,7 @@ export function createInputHandler(canvas, engine, camera, hud, {
       if (!event.repeat) {
         if (editing && hud?.shopOpen && event.target.matches('.shop-search')) {
           hud.closeShop();
-        } else if (aimedItem) {
+        } else if (aimedItem || aimedAbility) {
           cancelAim();
         } else if (hud?.closeTalents?.()) {
           return;
@@ -427,6 +469,7 @@ export function createInputHandler(canvas, engine, camera, hud, {
   events.addEventListener('blur', reset);
 
   return {
+    activateAbility,
     reset,
     updateRightRepeat() {
       if (!rightRepeat) return;
@@ -452,7 +495,8 @@ export function createInputHandler(canvas, engine, camera, hud, {
       }
       setAttackMoveMode(false);
     },
-    get aiming() { return Boolean(aimedItem || attackMoveMode); },
+    get aiming() { return Boolean(aimedItem || aimedAbility || attackMoveMode); },
+    get abilityAim() { return aimedAbility; },
     get wardPlacementMode() { return aimedItem?.mode === 'wardPlacement'; },
     get itemAim() { return aimedItem; },
     get blinkMode() { return aimedItem?.mode === 'blinkPlacement'; },
@@ -474,6 +518,7 @@ export function createInputHandler(canvas, engine, camera, hud, {
     },
     updateCamera(dt) {
       const hero = engine.state.hero;
+      if (aimedAbility && !canCastPudge(engine.state, hero, aimedAbility)) cancelAim();
       if (hero !== observedHero || (wasAlive && !hero.alive)) reset();
       observedHero = hero;
       wasAlive = hero.alive;

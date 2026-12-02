@@ -1,5 +1,6 @@
 import { BASE_ATTACK_SPEED, BASE_HERO_MR, MR_PER_INT } from './config.js';
 import { DEFAULT_HERO_ID, getHeroDef } from './heroes/index.js';
+import { graftStrength, isPudge } from './heroes/pudge.js';
 import { getFeastAttackSpeed } from './talents.js';
 
 const finite = (value, fallback = 0) => Number.isFinite(value) ? value : fallback;
@@ -8,7 +9,7 @@ const limit = (value) => Math.max(-1, Math.min(1, value));
 export function getAttribute(unit, key) {
   const { attributes, attributeGrowth } = getHeroDef(unit.heroId) ?? getHeroDef(DEFAULT_HERO_ID);
   const base = attributes[key] + attributeGrowth[key] * (unit.level - 1);
-  const bonus = unit.bonusAttributes?.[key] ?? 0;
+  const bonus = (unit.bonusAttributes?.[key] ?? 0) + (key === 'str' && isPudge(unit) ? graftStrength(unit) : 0);
   return { base, bonus, total: base + bonus };
 }
 

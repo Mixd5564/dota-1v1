@@ -1,6 +1,7 @@
 import { getAttackPoint, getFrostAttackTimeFactor } from '../engine/attributes.js';
 import { animateActorModel, HERO_MODEL_SCALE } from './actorModels.js';
 import { isCourierFlying } from '../engine/courier.js';
+import { animatePudge } from './pudgeModel.js';
 
 export function attackPose(unit) {
   const attackPoint = getAttackPoint(unit);
@@ -20,7 +21,7 @@ export function animateActor(actor, unit, time) {
   actor.stride = (actor.stride || 0) + distance * .13;
   const cast = unit.casting;
   const progress = cast ? 1 - cast.remaining / cast.castPoint : 0;
-  const ultimate = cast?.slot === 'R';
+  const ultimate = cast?.slot === 'R' && cast.kind !== 'dismember';
   const attack = attackPose(unit);
   const thrust = attack + (ultimate ? 0 : progress);
   const moving = unit.type === 'hero' || unit.type === 'courier' || unit.type === 'creep' || unit.type === 'neutral';
@@ -39,7 +40,9 @@ export function animateActor(actor, unit, time) {
     mesh.position.y += rig.flight * (57 + Math.sin(time * 3) * 4);
   }
   if (unit.type === 'hero') mesh.scale.setScalar(HERO_MODEL_SCALE * Math.min(1, .3 + (time - (unit.respawnedAt ?? -Infinity)) * 3));
-  if (mesh.userData.rig) animateActorModel(mesh.userData.rig, unit, time, speed, actor.stride, attack, cast?.slot, progress);
+  const { rig } = mesh.userData;
+  if (rig?.pudge) animatePudge(rig, unit, time, speed, actor.stride, attack);
+  else if (rig) animateActorModel(rig, unit, time, speed, actor.stride, attack, cast?.slot, progress);
   actor.time = time;
   actor.x = unit.x;
   actor.z = unit.y;

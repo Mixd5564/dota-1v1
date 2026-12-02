@@ -6,12 +6,14 @@ import { getAttackPoint, getFrostAttackTimeFactor, magicDamage, syncAttackCooldo
 import { chooseCreepTarget } from './creeps.js';
 import { COURIER_BOUNTY, COURIER_RESPAWN_TIME } from './courier.js';
 import { checkMatchResult } from './gameState.js';
+import { gainGraftFlesh, isPudge } from './heroes/pudge.js';
+import { isRestrained, updatePudgeCombat } from './heroes/pudgeCombat.js';
 import { addItemEffect, blockMagicDamage, delayBlinkOnDamage, ITEMS, updateBasiliusAura, updateItems } from './items.js';
 import { awardGold, recordDamage, recordMatchEvent } from './matchStats.js';
 import { getElevation } from './map.js';
 import { aggroNeutralCamp, updateNeutral, updateNeutralAuras } from './neutrals.js';
 import { advanceDirectionalMove, clearPath, distanceBetween, followPath, moveUnit, resolveAlliedHeroCollision, setPath, turnToward } from './movement.js';
-import { breakInvisibility, getAttackDamage, getMoveSpeed, interruptRegeneration, physicalDamage, restoreMana, tickModifiers, toWorldSpeed, updateHeroRegeneration } from './modifiers.js';
+import { breakInvisibility, getAttackDamage, getMoveSpeed, interruptRegeneration, physicalDamage, restoreHealth, restoreMana, tickModifiers, toWorldSpeed, updateHeroRegeneration } from './modifiers.js';
 import { addCombatText, rewardCreepDeath } from './progression.js';
 import { queueSound } from './soundEvents.js';
 import { queueVisual } from './visualEvents.js';
@@ -21,6 +23,7 @@ import { advanceTp, finishTp } from './tp.js';
 import { isEntityVisible, revealAttacker } from './vision.js';
 import { updateSellTimers } from './sellback.js';
 import { isStructure, isStructureInvulnerable, mitigateBackdoor, updateStructureHealth } from './structures.js';
+import { getTalentBonus } from './talents.js';
 
 const EPSILON = 1e-8;
 
@@ -231,6 +234,7 @@ function kill(state, unit, killer) {
     finishTp(state, unit);
     clearPath(unit);
     unit.casting = null;
+    unit.dismemberOrder = null;
     unit.faceTarget = null;
     unit.runeTargetId = null;
     unit.wardOrder = null;
@@ -246,6 +250,7 @@ function kill(state, unit, killer) {
       queueSound(state, 'kill', { team: killer.team, x: unit.x, y: unit.y }, true);
       gainSouls(killer, NECROMASTERY.heroSouls, state, unit);
       if (killer.type === 'hero') {
+        if (isPudge(killer)) gainGraftFlesh(killer);
         awardGold(state, killer, HERO_KILL_GOLD);
         addCombatText(state, unit, `+${HERO_KILL_GOLD}`, 'gold', 42);
       }
@@ -287,7 +292,7 @@ function updateHealth(state, unit, dt) {
   updateHeroRegeneration(unit, dt, distanceBetween(unit, base) <= state.map.fountainRadius);
 }
 
-function dealDamage(state, attacker, target, damage) {
+function dealDamage(state, attacker, target, damage, minHp = 0) {
   if (!target.alive || target.modifiers?.cyclone) return;
   if (target.fortified || isStructureInvulnerable(state, target)) {
     if (target.fortified) target.fortifiedHitAt = state.matchTime;
@@ -298,6 +303,11 @@ function dealDamage(state, attacker, target, damage) {
     if (damage > 0) target.lastDamageAt = state.matchTime;
     damage = mitigateBackdoor(state, target, damage);
   }
+  const heap = target.modifiers?.fleshHeap;
+  if (heap) {
+    damage = Math.max(0, damage - heap.block);
+    if (damage <= EPSILON) return;
+  }
   const shield = target.modifiers?.shield;
   if (shield && damage > 0) {
     const absorbed = Math.min(shield.barrier, damage);
@@ -306,6 +316,8 @@ function dealDamage(state, attacker, target, damage) {
     if (shield.barrier <= EPSILON) delete target.modifiers.shield;
     if (damage <= EPSILON) return;
   }
+  if (minHp) damage = Math.min(damage, Math.max(0, target.hp - minHp));
+  if (minHp && damage <= EPSILON) return;
   recordDamage(state, attacker, target, damage);
   target.hp -= damage;
   if (damage > 0) {
@@ -322,14 +334,19 @@ function dealDamage(state, attacker, target, damage) {
   if (target.hp <= 0) kill(state, target, attacker);
 }
 
-function dealMagicDamage(state, attacker, target, damage) {
+function dealMagicDamage(state, attacker, target, damage, minHp = 0) {
   if (!target.alive || isStructure(target) || target.modifiers?.cyclone) return 0;
   damage *= 1 + (attacker?.spellAmp ?? 0);
   const remaining = blockMagicDamage(state, target, damage, magicDamage(target, damage));
   if (remaining <= 0) return 0;
   const hp = target.hp;
-  dealDamage(state, attacker, target, remaining);
-  return hp - target.hp;
+  dealDamage(state, attacker, target, remaining, minHp);
+  const dealt = hp - target.hp;
+  if (isPudge(attacker) && attacker.alive && attacker.team !== target.team && dealt > 0) {
+    const lifesteal = getTalentBonus(attacker, 'spellLifesteal');
+    if (lifesteal) restoreHealth(attacker, dealt * lifesteal);
+  }
+  return dealt;
 }
 
 function dealAttackDamage(state, attacker, target) {
@@ -465,12 +482,16 @@ export function updateCombat(state, dt, random) {
 
   updateAbilities(state, dt, dealMagicDamage, dealAttackDamage);
   if (state.matchResult) return;
+  if (state.radiantHeroId === 'pudge' || state.direHeroId === 'pudge') {
+    updatePudgeCombat(state, dt, dealDamage, dealMagicDamage, kill);
+    if (state.matchResult) return;
+  }
   updateNeutralAuras(state, dt);
   const attackNeutralTarget = (match, actor, target, elapsed) => aimAndAttack(match, actor, target, elapsed, random);
   for (const unit of state.units) {
     const wasChanneling = unit.tpChannel;
     if (unit.type === 'hero') advanceTp(state, unit, dt);
-    if (!unit.alive || unit.modifiers.cyclone) continue;
+    if (!unit.alive || unit.modifiers.cyclone || isRestrained(unit) || unit.modifiers.stun) continue;
     if (unit.type === 'hero' && !unit.casting && !wasChanneling
       && (unit.team === 'radiant' || !state.sandbox.botFrozen)) updateHero(state, unit, dt, random);
     if (unit.type === 'creep') updateCreep(state, unit, dt, random);

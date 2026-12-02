@@ -1,4 +1,5 @@
 import { AGHANIM, isItemEnabled } from './config.js';
+import { isPudge } from './heroes/pudge.js';
 import { canBuyItem, getAvailableItems, getEnergyItem, isItemReserved, ITEMS } from './items.js';
 import { distanceBetween } from './movement.js';
 import { getNextAffordableQuickbuyItem } from './quickbuy.js';
@@ -10,13 +11,18 @@ const BUILDS = {
   hard: ['bottle', 'power_treads', 'blink_dagger', 'cyclone', 'kaya_and_sange', AGHANIM.scepter.id],
   unfair: ['bottle', 'phase_boots', 'cyclone', 'blink_dagger', 'yasha_and_kaya', AGHANIM.scepter.id],
 };
+const PUDGE_BUILDS = {
+  medium: ['bottle', 'phase_boots', 'bracer'],
+  hard: ['bottle', 'power_treads', 'blink_dagger', 'cyclone', 'kaya_and_sange', AGHANIM.scepter.id],
+  unfair: ['bottle', 'phase_boots', 'blink_dagger', 'kaya_and_sange', 'cyclone', AGHANIM.scepter.id],
+};
 
 export function createBotEconomy(engine, hero, rival, fountain) {
   const { state } = engine;
   const courier = state.couriers[hero.team];
   const difficulty = state.botDifficulty;
   const advanced = difficulty === 'hard' || difficulty === 'unfair';
-  const build = BUILDS[difficulty] ?? [];
+  const build = (isPudge(hero) ? PUDGE_BUILDS : BUILDS)[difficulty] ?? [];
   let opening = true, nextShopAt = -Infinity, holdCourierUntil = -Infinity;
   let upgrade = 0, bootUpgrade;
   const buy = (id) => engine.buyItem(hero.id, id, true);
@@ -56,7 +62,7 @@ export function createBotEconomy(engine, hero, rival, fountain) {
 
     if (upgrade === 0 && has('bottle')) upgrade++;
     if (advanced && upgrade === 1 && !bootUpgrade) {
-      bootUpgrade = hero.mana < hero.maxMana * .43 ? 'arcane_boots' : build[1];
+      bootUpgrade = !isPudge(hero) && hero.mana < hero.maxMana * .43 ? 'arcane_boots' : build[1];
     }
     const plannedItem = (index) => index === 1 && bootUpgrade ? bootUpgrade : build[index];
     while (upgrade < build.length && has(plannedItem(upgrade))) upgrade++;

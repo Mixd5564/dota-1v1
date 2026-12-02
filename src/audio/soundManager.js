@@ -2,7 +2,7 @@ import { DEFAULT_SETTINGS } from '../settings/settingsStore.js';
 import { playSynthSound } from './synth.js';
 
 const THROTTLED = new Set(['attack_launch', 'attack_hit', 'gold', 'error', 'menu_hover']);
-const PROCEDURAL = new Set(['tree_cut', 'treads_toggle', 'menu_hover', 'menu_click', 'camp_stack']);
+const PROCEDURAL = new Set(['tree_cut', 'treads_toggle', 'menu_hover', 'menu_click', 'camp_stack', 'hook_launch', 'dismember']);
 const THROTTLE_MS = 50;
 const SOUND_ROOT = `${import.meta.env?.BASE_URL ?? '/'}assets/sounds/`;
 

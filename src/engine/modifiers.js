@@ -18,8 +18,10 @@ export function getCooldown(unit, duration) {
 }
 
 export function restoreHealth(unit, amount) {
-  unit.hp = Math.min(unit.maxHp, unit.hp + amount * (1 + (unit.healthRestoration ?? 0)));
+  unit.hp = Math.min(unit.maxHp, unit.hp + amount * healthRestorationFactor(unit));
 }
+
+const healthRestorationFactor = (unit) => (1 + (unit.healthRestoration ?? 0)) * (1 - (unit.modifiers?.rotSlow?.healReduction ?? 0));
 
 export function restoreMana(unit, amount) {
   if (Number.isFinite(unit.maxMana)) {
@@ -28,12 +30,12 @@ export function restoreMana(unit, amount) {
 }
 
 export function getMoveSpeed(unit) {
-  const { razeStack, requiemSlow, haste, blood_grenade, neutralSpeedAura, neutralFrost, phase } = unit.modifiers ?? {};
+  const { razeStack, requiemSlow, haste, blood_grenade, neutralSpeedAura, neutralFrost, phase, rotSlow } = unit.modifiers ?? {};
   const slowScale = 1 - (unit.slowResistance ?? 0);
   const speed = haste?.fixedMoveSpeed ?? (unit.moveSpeed * (1 + (unit.moveSpeedRate ?? 0))
     * (1 - (razeStack?.slow ?? 0) * slowScale) * (1 - (requiemSlow?.slow ?? 0) * slowScale)
     * (1 - (blood_grenade?.slow ?? 0) * slowScale) * (1 - (neutralFrost ? .25 : 0) * slowScale)
-    * (1 + (neutralSpeedAura?.bonus ?? 0)) * (1 + (phase?.moveSpeedRate ?? 0)));
+    * (1 - (rotSlow?.slow ?? 0) * slowScale) * (1 + (neutralSpeedAura?.bonus ?? 0)) * (1 + (phase?.moveSpeedRate ?? 0)));
   return Math.max(MIN_MOVE_SPEED, Math.min(MAX_MOVE_SPEED, speed));
 }
 
@@ -71,7 +73,7 @@ function regenerationAmount(hero, resource, dt) {
 }
 
 export function getEffectiveHpRegen(hero) {
-  return regenerationAmount(hero, 'hp') * (1 + (hero.healthRestoration ?? 0));
+  return regenerationAmount(hero, 'hp') * healthRestorationFactor(hero);
 }
 
 export function getEffectiveManaRegen(hero) {

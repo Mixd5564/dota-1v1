@@ -50,6 +50,8 @@ export function fogFilter(state, side, knownTrees = new Map(), knownCamps = new 
       runeTargetId,
       treeOrder,
       itemOrder,
+      dismemberOrder,
+      channelTargetId,
       joystick,
       home,
       packId,
@@ -64,6 +66,7 @@ export function fogFilter(state, side, knownTrees = new Map(), knownCamps = new 
       ...view
     } = unit;
     view.attackTargetId = knownId(view.attackTargetId);
+    if (view.casting?.kind === 'dismember') view.casting = { ...view.casting, targetId: knownId(view.casting.targetId) };
     if (view.aggroTargetId) view.aggroTargetId = knownId(view.aggroTargetId);
     if (view.revealUntil) view.revealUntil = { [side]: view.revealUntil[side] };
     if (unit.type === 'courier') view.carryingCargo = unit.cargo?.length > 0;
@@ -100,7 +103,7 @@ export function fogFilter(state, side, knownTrees = new Map(), knownCamps = new 
       view.fearRemaining = unit.modifiers.fear?.remaining ?? 0;
       view.fearTotal = unit.modifiers.fear?.duration ?? 0;
     }
-    for (const key of ['cyclone', 'blood_grenade']) {
+    for (const key of ['cyclone', 'blood_grenade', 'hookPull', 'dismembered']) {
       if (view.modifiers?.[key]?.attackerId && !knownId(view.modifiers[key].attackerId)) {
         view.modifiers = { ...view.modifiers, [key]: { ...view.modifiers[key], attackerId: null } };
       }
@@ -148,6 +151,26 @@ export function fogFilter(state, side, knownTrees = new Map(), knownCamps = new 
     trees: observedTrees(state, point, knownTrees),
     projectiles: state.projectiles.filter(point).map(({ id, x, y, angle, kind, team, attackerId, flightDistance, remainingDistance }) =>
       ({ id, x, y, angle, kind, team, attackerId: knownId(attackerId), flightDistance, remainingDistance })),
+    hooks: state.hooks.filter((hook) => hook.team === side || point(hook)).map((hook) => {
+      const { id, x, y, angle, team, casterId, targetId, returning } = hook;
+      let originX = hook.originX, originY = hook.originY;
+      if (team !== side && !point({ x: originX, y: originY })) {
+        originX = x;
+        originY = y;
+        const samples = Math.ceil(hook.distance / 20);
+        for (let i = 1; i < samples; i++) {
+          const sample = { x: x + (hook.originX - x) * i / samples, y: y + (hook.originY - y) * i / samples };
+          if (!point(sample)) break;
+          originX = sample.x;
+          originY = sample.y;
+        }
+      }
+      const rune = hook.runeId && state.runes.find((rune) => rune?.id === hook.runeId);
+      return {
+        id, x, y, angle, team, casterId: knownId(casterId), targetId: knownId(targetId),
+        runeId: rune && visible(rune) ? rune.id : null, originX, originY, returning,
+      };
+    }),
     itemEffects: state.itemEffects.filter((effect) => {
       if (effect.id === 'level_up') return visibleIds.has(effect.unitId);
       if (effect.unitId && (effect.id === 'soul_gain' || effect.activation) && !visibleIds.has(effect.unitId)) return false;

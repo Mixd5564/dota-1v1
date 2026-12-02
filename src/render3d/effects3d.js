@@ -561,7 +561,7 @@ export function effects(scene) {
           soulOrbit.setMatrixAt(soulOrbit.count++, soulPose.matrix);
         }
       }
-      if (u.casting?.slot === 'R') {
+      if (u.casting?.slot === 'R' && u.casting.kind !== 'dismember') {
         const t = 1 - u.casting.remaining / u.casting.castPoint;
         fade(mark(u, 49 + 21 * t, 0x270c26, disc, 4), .36 + .46 * t);
         ornaments(u, 45 + 17 * t, -state.matchTime * 2.3, detail.ornaments, 0xc53a61, .44 + t * .46);

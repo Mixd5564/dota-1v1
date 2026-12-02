@@ -100,7 +100,7 @@ export function createRangeIndicators(scene) {
         const angle = 2 * Math.PI * index / CIRCLE_SEGMENTS;
         return { x: x + radius * Math.cos(angle), y: y + radius * Math.sin(angle) };
       };
-      for (let i = 0; i < CIRCLE_SEGMENTS; i++) {
+      for (let i = 0; radius && i < CIRCLE_SEGMENTS; i++) {
         if (!dashed || i % 12 < 7) addSegment(onCircle(i), onCircle(i + 1));
       }
 

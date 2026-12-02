@@ -274,6 +274,9 @@
 [data-interface="mobile"] .ability[data-slot="E"] { --arc-x: .643; --arc-y: .766; }
 [data-interface="mobile"] .ability[data-slot="D"] { --arc-x: .342; --arc-y: .94; }
 [data-interface="mobile"] .ability[data-slot="R"] { --arc-x: 0; --arc-y: 1; }
+[data-interface="mobile"] [data-duelist="pudge"] .ability[data-slot="W"] { --arc-x: .83; --arc-y: .56; }
+[data-interface="mobile"] [data-duelist="pudge"] .ability[data-slot="E"] { --arc-x: .49; --arc-y: .87; }
+[data-interface="mobile"] .ability-grid > .ability[data-slot][hidden] { display: none; }
 [data-interface="mobile"] .ability-grid > .ability[data-slot="P"] {
   --m-slot: 32px;
   --arc-x: .4;

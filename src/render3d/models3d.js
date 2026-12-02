@@ -1,6 +1,7 @@
 import * as T from 'three';
 import { RUNES } from '../engine/runes.js';
 import { DEFAULT_HERO_ID } from '../engine/heroes/index.js';
+import { createPudgeActor } from './pudgeModel.js';
 import { loadModel } from './modelLoader.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { createActorModel, HERO_MODEL_SCALE } from './actorModels.js';
@@ -147,6 +148,7 @@ function bakeMasonry(body, key) {
 
 const heroModels = new Map([
   [DEFAULT_HERO_ID, (team) => createActorModel('hero', team)],
+  ['pudge', createPudgeActor],
 ]);
 
 export function model(unit, key, useAsset = true) {

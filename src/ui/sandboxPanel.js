@@ -1,4 +1,5 @@
 import { STRUCTURE_LABELS } from '../engine/structures.js';
+import { isPudge } from '../engine/heroes/pudge.js';
 import { MOBILE_ICONS } from './mobileIcons.js';
 
 const ACTIONS = {
@@ -82,6 +83,8 @@ export function createSandboxPanel(root, engine, onReset, isMobile = () => false
         return;
       }
       const { wtfMode, botFrozen } = engine.state.sandbox;
+      const stackLabel = isPudge(engine.state.hero) ? '+10 Graft Flesh' : ACTIONS.sandboxMaxSouls;
+      if (buttons.sandboxMaxSouls.textContent !== stackLabel) buttons.sandboxMaxSouls.textContent = stackLabel;
       const prematch = engine.state.matchTime < 0;
       buttons.sandboxSkipPrematch.hidden = !prematch;
       buttons.sandboxSpawnRune.disabled = buttons.sandboxSpawnWaterRunes.disabled = buttons.sandboxToggleDayNight.disabled = prematch;

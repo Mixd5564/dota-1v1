@@ -89,10 +89,10 @@ export function updateRunes(state, random) {
   }
 }
 
-export function pickupRune(state, hero, rune) {
+export function pickupRune(state, hero, rune, hooked = false) {
   const index = state.runes.indexOf(rune);
   if (!hero.alive || index < 0 || !rune ||
-    distanceBetween(hero, rune) > (hero.runeTargetId === rune.id ? 70 : 48) + 1e-8) return false;
+    (!hooked && distanceBetween(hero, rune) > (hero.runeTargetId === rune.id ? 70 : 48) + 1e-8)) return false;
 
   const bottle = findBottle(hero);
   if (rune.type === 'water') {
