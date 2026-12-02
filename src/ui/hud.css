@@ -1223,19 +1223,19 @@ body:has(#hero-hud.game-ui-hidden) #world-overlay { visibility: hidden; }
 .start-options input:focus-visible + span { outline: 2px solid #aad7ff; outline-offset: 2px; }
 .difficulty-description {
   display: grid;
-  border: 1px solid var(--hud-trim);
-  border-inline-start: 2px solid var(--hud-edge);
+  border: 1px solid rgba(133, 146, 161, .28);
+  border-left: 2px solid #aa8b56;
   border-radius: 3px;
-  background: #100e0cb0;
-  padding: 8px 11px;
-  color: #ebdcc4;
+  background: rgba(34, 38, 48, .82);
+  padding: 6px 10px;
+  color: #d7cebe;
   font-size: 13px;
-  line-height: 1.4;
+  line-height: 1.35;
 }
-.difficulty-description p { grid-area: 1 / 1; margin: 0; }
+.difficulty-description p { grid-area: 1 / 1; align-self: center; margin: 0; }
 .difficulty-description [aria-hidden="true"] { visibility: hidden; }
 @media (max-height: 440px) {
-  .difficulty-description { padding: 6px 9px; font-size: 12px; }
+  .difficulty-description { padding: 5px 9px; font-size: 12px; }
 }
 .start-prematch:not([hidden]) { display: flex; align-items: center; gap: 6px; margin-top: 4px; cursor: pointer; }
 .start-prematch input { accent-color: #d6b16f; }
