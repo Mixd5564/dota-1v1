@@ -28,6 +28,9 @@
   padding: 5px 8px;
   border: 1px solid #94774780;
 }
+.menu-utilities { display: flex; align-items: center; gap: 7px; }
+.start-menu form .fullscreen-toggle { display: grid; place-items: center; width: 32px; height: 32px; padding: 0; }
+.start-menu form .fullscreen-toggle[hidden] { display: none; }
 .start-menu [data-page] {
   display: grid;
   gap: 12px;

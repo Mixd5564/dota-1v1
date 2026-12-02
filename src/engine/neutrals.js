@@ -2,6 +2,7 @@ import { createUnit } from './entities.js';
 import { laneToWorld, worldToLane } from './map.js';
 import { distanceBetween, followPath } from './movement.js';
 import { inRange, setAttackTarget } from './targeting.js';
+import { queueSound } from './soundEvents.js';
 import { isEntityVisible, isPointVisible } from './vision.js';
 
 export const NEUTRAL_VARIANTS = {
@@ -69,6 +70,7 @@ export function observeNeutralCamps(state, team, known) {
 
 function spawnCamp(state, camp, random) {
   const formation = NEUTRAL_POOLS[camp.faction][random() < 0.5 ? 0 : 1];
+  const packId = state.neutralSequence + 1;
   const reserved = state.neutrals.filter((unit) => unit.alive && unit.campId === camp.id).map((unit) => unit.home);
   const pointAt = (along, across) => laneToWorld(camp.along + along * camp.side, camp.across + across * camp.side);
   const available = (point) => reserved.every((other) => distanceBetween(point, other) >= HOME_GAP - EPSILON);
@@ -93,7 +95,7 @@ function spawnCamp(state, camp, random) {
     const { hp, mana = 0, gold: [min, max], xp, damage, range } = NEUTRAL_VARIANTS[variant];
     const id = `neutral-${++state.neutralSequence}`;
     const unit = createUnit(id, 'neutral', 'neutral', home, {
-      variant, campId: camp.id, campSide: camp.faction, home, angle: camp.side < 0 ? Math.PI / 4 : -3 * Math.PI / 4,
+      variant, packId, campId: camp.id, campSide: camp.faction, home, angle: camp.side < 0 ? Math.PI / 4 : -3 * Math.PI / 4,
       maxHp: hp, mana, maxMana: mana, goldBounty: min + Math.floor(random() * (max - min + 1)), xpBounty: xp,
       attackDamage: damage, attackRange: range ?? 72, attackCooldown: 1.65, attackPoint: .33,
       projectileSpeed: range ? 730 : 0, moveSpeed: 315, turnRate: 9, radius: 15, armor: 0,
@@ -106,10 +108,21 @@ function spawnCamp(state, camp, random) {
   }
 }
 
-export function spawnNeutralCamps(state, random) {
+export function spawnNeutralCamps(state, random, scheduled = false) {
   let spawned = false;
   for (const camp of state.map.camps) {
     if (campBlocker(state, camp)) continue;
+    if (scheduled) {
+      const packs = new Set();
+      for (const unit of state.neutrals) {
+        if (unit.alive && unit.campId === camp.id) packs.add(unit.packId);
+      }
+      if (packs.size) {
+        const { id: campId, x, y } = camp;
+        state.combatTexts.push({ campId, x, y, stackCount: packs.size + 1, text: 'Стак!', kind: 'camp_stack', age: 0 });
+        queueSound(state, 'camp_stack', { team: 'neutral', x, y });
+      }
+    }
     spawnCamp(state, camp, random);
     spawned = true;
   }
@@ -118,7 +131,7 @@ export function spawnNeutralCamps(state, random) {
 
 export function updateNeutralSpawns(state, random) {
   if (state.matchTime + EPSILON < state.nextNeutralAt) return;
-  spawnNeutralCamps(state, random);
+  spawnNeutralCamps(state, random, true);
   state.nextNeutralAt += 60;
 }
 

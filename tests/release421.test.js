@@ -9,8 +9,8 @@ import { CHANGELOG } from '../src/ui/changelogData.js';
 const root = new URL('../', import.meta.url);
 const read = (path) => readFileSync(new URL(path, root));
 
-test('4.2.1 is the current patch in the engine, package manifests and changelog', () => {
-  assert.equal(GAME_VERSION, '4.2.1');
+test('4.2.1 remains a patch in the changelog and current version metadata agrees', () => {
+  assert.equal(CHANGELOG.find(({ version }) => version === '4.2.1').type, 'patch');
   assert.equal(CHANGELOG[0].version, GAME_VERSION);
   assert.equal(CHANGELOG[0].type, 'patch');
   assert.equal(JSON.parse(read('package.json')).version, GAME_VERSION);

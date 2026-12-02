@@ -2,6 +2,7 @@ import { GAME_VERSION, WIN_CONDITIONS } from '../engine/config.js';
 import { createChangelog } from './changelog.js';
 import { createMenuBackdrop } from './menuBackdrop.js';
 import { createRules } from './rules.js';
+import { bindFullscreenButton, FULLSCREEN_BUTTON } from './fullscreen.js';
 import './mainMenu.css';
 
 const button = (id, label, primary = false) =>
@@ -9,14 +10,14 @@ const button = (id, label, primary = false) =>
 const winSelect = (name) => `<label class="win-choice">Условие победы<select name="${name}">
   ${Object.entries(WIN_CONDITIONS).map(([id, { label }]) => `<option value="${id}">${label}</option>`).join('')}
   </select></label>`;
-export function createMainMenu(root, { onStart, onSettings, net }) {
+export function createMainMenu(root, { onStart, onSettings, net, onSound = () => {} }) {
   const invite = new URLSearchParams(location.search).get('room')?.toUpperCase() ?? '';
   const changelog = createChangelog(root);
   const rules = createRules(root);
   root.insertAdjacentHTML(
     'beforeend',
     `<div class="start-menu" hidden><canvas class="menu-landscape" aria-hidden="true"></canvas><form role="dialog" aria-modal="true" aria-labelledby="menu-title">
-    <header><h1 id="menu-title">1v1 Mid</h1><small>v${GAME_VERSION}</small></header>
+    <header><h1 id="menu-title">1v1 Mid</h1><div class="menu-utilities"><small>v${GAME_VERSION}</small>${FULLSCREEN_BUTTON}</div></header>
     <section data-page="home">${button('modes', 'Играть 1v1', true)}${button('rules', 'Правила')}${button('updates', 'Обновления')}${button('settings', 'Настройки')}</section>
     <section data-page="modes">${button('bot', 'Против бота')}${button('network', 'Против игрока', true)}${button('sandbox', 'Песочница')}</section>
     <section data-page="bot"><fieldset><legend>Сложность бота</legend><div class="start-options">${[
@@ -42,6 +43,15 @@ export function createMainMenu(root, { onStart, onSettings, net }) {
     form = overlay.querySelector('form'),
     inputs = form.elements;
   const action = (id) => form.querySelector('[data-action="' + id + '"]');
+  bindFullscreenButton(form.querySelector('.fullscreen-toggle'));
+  const soundButton = (target) => target.closest?.(':is(.start-menu, .rules-dialog) button:enabled');
+  root.addEventListener('pointerover', (event) => {
+    const button = soundButton(event.target);
+    if (event.pointerType === 'mouse' && button && !button.contains(event.relatedTarget)) onSound('menu_hover');
+  });
+  root.addEventListener('click', (event) => {
+    if (soundButton(event.target)) onSound('menu_click');
+  }, true);
   const backdrop = createMenuBackdrop(overlay.querySelector('.menu-landscape'));
   const statusEl = form.querySelector('[role=status]');
   let page, room;

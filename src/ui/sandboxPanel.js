@@ -60,17 +60,22 @@ export function createSandboxPanel(root, engine, onReset, isMobile = () => false
     onReset(engine.state.hero);
   });
   return {
+    hide() {
+      panel.hidden = true;
+      panel.open = false;
+    },
     setInert(inert) {
       panel.inert = inert;
       if (inert && isMobile()) panel.open = false;
     },
     draw(menuOpen) {
       const mobile = isMobile();
-      if (mobile !== mobileLayout) {
+      const hidden = menuOpen || engine.state.mode !== 'sandbox';
+      if (!hidden && (panel.hidden || mobile !== mobileLayout)) {
         mobileLayout = mobile;
         panel.open = !mobile;
       }
-      panel.hidden = menuOpen || engine.state.mode !== 'sandbox';
+      panel.hidden = hidden;
       if (panel.hidden) {
         if (mobile) panel.open = false;
         return;

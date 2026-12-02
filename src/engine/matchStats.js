@@ -1,4 +1,5 @@
 import { getItemValue } from './items.js';
+import { AGHANIM } from './config.js';
 import { isStructure } from './structures.js';
 
 export function createMatchStats() {
@@ -26,7 +27,8 @@ export function getNetWorth(hero, courier) {
   const orders = [...hero.stash, ...courier.cargo];
   const reserved = new Set(orders.flatMap((item) => item?.components ?? []));
   const items = [...hero.inventory, ...hero.backpack, hero.tpSlot, ...orders];
-  return hero.gold + items.reduce((worth, item) => {
+  const shardValue = hero.hasAghsShard ? getItemValue({ id: AGHANIM.shard.id }) : 0;
+  return hero.gold + shardValue + items.reduce((worth, item) => {
     if (!item || reserved.has(item)) return worth;
     return worth + getItemValue(item);
   }, 0);

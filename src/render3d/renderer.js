@@ -164,29 +164,26 @@ export function createRenderer(canvas, fog, camera) {
     const sample = {
       ...state,
       trees: [...state.trees, { x: point.x + 42, y: point.y, alive: true, isPlanted: true, radius: PLANTED_RADIUS, id: 'preview' }],
-      razeBursts: [{ x: point.x, y: point.y, radius: 80, age: .09, duration: .9 }],
-      soulWaves: [{ x: point.x, y: point.y, angle: 0, distance: 25 }],
-      itemEffects: [{ x: point.x, y: point.y, id: 'heal', team: point.team, expiresAt: .3 }],
     };
     scene.add(preview);
     try {
       terrain.update(state.matchTime, fog.update(state), state.dayNight?.nightFactor ?? 0);
       environment.update(sample, { target: sample.trees.at(-1), plant: { x: point.x - 42, y: point.y } });
-      cues(sample, null, null, 0, false, false, false);
+      cues.warmup(state);
       ranges(sample, {}, { active: true, alt: true, hover: { ability: 'Q' } });
-      environment.setDetail(true);
       // The presets can select different lighting and shadow shader variants.
+      environment.setDetail(false);
       setShadows(false);
       setAccentLights(false);
       gl.compile(scene, camera.view);
+      gl.render(scene, camera.view);
+      environment.setDetail(true, false);
       setShadows(true);
       centerShadows();
-      gl.compile(scene, camera.view);
+      gl.render(scene, camera.view);
+      environment.setDetail(true);
       setAccentLights(true);
       updateAccentLights(state);
-      gl.compile(scene, camera.view);
-      setShadows(Boolean(graphics?.shadows));
-      setAccentLights(graphics?.shadows > 0 && graphics.environmentDetail === 'full');
       gl.render(scene, camera.view);
     } finally {
       // Clear the sample before the browser can present it.
@@ -357,7 +354,7 @@ export function createRenderer(canvas, fog, camera) {
         const { x, y } = camera.worldToScreen(unit.x, unit.y, 22, screenPoint);
         return Math.hypot(x - pointer.x, y - pointer.y) <= 18;
       });
-      cues(state, mouse, hovered?.id, pulse, ward, blink, tp, rangeState.inspectedUnit, rangeState.itemAim, hoveredSentry);
+      cues(state, mouse, hovered?.id, pulse, ward, blink, tp, rangeState.inspectedUnit, rangeState.itemAim, hoveredSentry, live);
       ranges(state, options, rangeState);
       gl.render(scene, camera.view);
       const time = performance.now();

@@ -16,6 +16,7 @@ const ACTION_LABELS = Object.fromEntries(BIND_GROUPS.flatMap(({ actions }) =>
   actions.map(([id, label]) => [id, label ?? ABILITY_LABELS[id.at(-1)]])));
 
 const TABS = { game: 'Игра', keys: 'Клавиши', graphics: 'Графика' };
+const DESKTOP_OPTIONS = new Set(['edgePanEnabled', 'cameraSpeed', 'rightClickDeny', 'directionalMove', 'autoRepeatRightClick']);
 const GRAPHICS_FIELDS = {
   preset: ['Качество графики', { auto: 'Авто', low: 'Низкое', medium: 'Среднее', high: 'Высокое', custom: 'Пользовательское' }],
   shadows: ['Тени', { 0: 'Выкл', 512: '512', 1024: '1024', 2048: '2048' }],
@@ -31,7 +32,7 @@ function graphicsSelect(id, [label, choices]) {
 }
 
 function checkbox(id) {
-  return `<label class="settings-toggle"><span>${TOGGLES[id]}</span><input type="checkbox" data-option="${id}"></label>`;
+  return `<label class="settings-toggle"${DESKTOP_OPTIONS.has(id) ? ' data-desktop-option' : ''}><span>${TOGGLES[id]}</span><input type="checkbox" data-option="${id}"></label>`;
 }
 
 export const SETTINGS_MARKUP = `
@@ -48,7 +49,7 @@ export const SETTINGS_MARKUP = `
       <div class="settings-content">
         <section class="settings-options" id="settings-panel-game" role="tabpanel" aria-labelledby="settings-tab-game">
           ${checkbox('edgePanEnabled')}
-          <label class="settings-slider">
+          <label class="settings-slider" data-desktop-option>
             <span>Скорость камеры <output for="camera-speed"></output></span>
             <input id="camera-speed" data-option="cameraSpeed" type="range"
               min="${CAMERA_SPEED.min}" max="${CAMERA_SPEED.max}" step="${CAMERA_SPEED.step}">
@@ -123,8 +124,19 @@ export function createSettingsModal(root, store, onOpenChange, onSoundTest, onMe
   const tabs = Object.keys(TABS).map((id) => ({
     id, button: root.querySelector(`#settings-tab-${id}`), panel: root.querySelector(`#settings-panel-${id}`),
   }));
+  const keysTab = tabs.find(({ id }) => id === 'keys');
+  const desktopOptions = [...DESKTOP_OPTIONS].map((id) => root.querySelector(`[data-option="${id}"]`).closest?.('label')).filter(Boolean);
   let open = false;
   let recording = null;
+  let activeTab = 'game', mobile = false;
+
+  function setMobile(active) {
+    if (mobile === active) return;
+    mobile = active;
+    keysTab.button.hidden = mobile;
+    for (const option of desktopOptions) option.hidden = mobile;
+    if (mobile && activeTab === 'keys') selectTab('game', true);
+  }
 
   function render(settings) {
     for (const { id, label, button } of bindButtons) {
@@ -162,6 +174,8 @@ export function createSettingsModal(root, store, onOpenChange, onSoundTest, onMe
   }
 
   function selectTab(id, focus = false) {
+    if (mobile && id === 'keys') id = 'game';
+    activeTab = id;
     recording = null;
     status.textContent = '';
     for (const tab of tabs) {
@@ -174,13 +188,15 @@ export function createSettingsModal(root, store, onOpenChange, onSoundTest, onMe
     render(store.getSettings());
   }
 
-  for (const [index, { id, button }] of tabs.entries()) {
+  for (const { id, button } of tabs) {
     button.addEventListener('click', () => selectTab(id));
     button.addEventListener('keydown', (event) => {
       const offset = event.key === 'ArrowRight' ? 1 : event.key === 'ArrowLeft' ? -1 : 0;
       if (!offset) return;
       event.preventDefault();
-      selectTab(tabs[(index + offset + tabs.length) % tabs.length].id, true);
+      const visible = tabs.filter(({ button }) => !button.hidden);
+      const index = visible.findIndex((tab) => tab.id === id);
+      selectTab(visible[(index + offset + visible.length) % visible.length].id, true);
     });
   }
 
@@ -245,6 +261,7 @@ export function createSettingsModal(root, store, onOpenChange, onSoundTest, onMe
   render(store.getSettings());
 
   return {
+    setMobile,
     get open() { return open; },
     toggle: () => setOpen(!open),
     captureKey(event) {

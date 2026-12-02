@@ -52,6 +52,7 @@ export function fogFilter(state, side, knownTrees = new Map(), knownCamps = new 
       itemOrder,
       joystick,
       home,
+      packId,
       outsideSince,
       returning,
       healReadyAt,
@@ -70,6 +71,13 @@ export function fogFilter(state, side, knownTrees = new Map(), knownCamps = new 
       delete view.stash;
       delete view.cargo;
       delete view.quickbuyTarget;
+      if (unit.type === 'hero') {
+        delete view.gold;
+        delete view.lastHits;
+        delete view.denies;
+        delete view.xp;
+        delete view.xpToNext;
+      }
       const publicItem = (item) => {
         if (!item) return item;
         const { fullSellTimer, ...status } = item;

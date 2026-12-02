@@ -50,26 +50,32 @@ test('pause, death and blur clear Alt, targeting and interrupted inventory dragg
   const root = new MockElement();
   const surface = new MockElement();
   const events = new EventTarget();
+  const documentEvents = root.ownerDocument = new EventTarget();
   const hud = createHUD(root, engine, undefined, { onPauseChange: () => input.reset() });
   const input = createInputHandler(surface, engine, new Camera(), hud, { events });
   const hero = engine.state.hero;
   assert.ok(engine.buyItem(hero.id, 'tango'));
   const source = root.querySelector('[data-item-slot="0"]');
   const target = root.querySelector('[data-backpack-slot="0"]');
+  target.closest = () => target;
+  documentEvents.elementFromPoint = () => target;
+  const pointer = (node, type, clientX) => node.dispatchEvent(Object.assign(new Event(type), {
+    button: 0, pointerId: 1, clientX, clientY: 0,
+  }));
   const press = (code, altKey = false) =>
     events.dispatchEvent(Object.assign(new Event('keydown', { cancelable: true }), { code, altKey }));
   const start = () => {
     input.activateItem(0);
     press('AltLeft', true);
-    source.dispatchEvent(new Event('dragstart', { cancelable: true }));
-    target.dispatchEvent(new Event('dragover', { cancelable: true }));
+    pointer(source, 'pointerdown', 0);
+    pointer(documentEvents, 'pointermove', 10);
     assert.ok(input.aiming && hud.altPressed && target.classes.get('drop-target'));
   };
   const checkReset = () => {
     assert.equal(input.aiming, false);
     assert.equal(hud.altPressed, false);
     assert.equal(target.classes.get('drop-target'), false);
-    target.dispatchEvent(new Event('drop', { cancelable: true }));
+    pointer(documentEvents, 'pointerup', 10);
     assert.equal(hero.backpack[0], null);
   };
 
@@ -312,7 +318,7 @@ test('shop, item hotkeys, rune click and rematch work through the HUD and input 
   assert.equal(field('resultTitle'), 'ПОБЕДА');
   assert.equal(field('resultReason'), 'Башня T1 разрушена');
   const results = root.querySelector('[data-field="resultStats"]').innerHTML;
-  assert.ok(results.includes(escapeLabel(UI_LABELS.razeQ.split(' (')[0]) + ' / AoE'));
+  assert.ok(results.includes('Точность Shadowraze'));
   assert.ok(!results.includes(escapeLabel(UI_LABELS.razeQ)));
   assert.equal(root.querySelector('.match-replay').focused, true);
   click('.match-replay');

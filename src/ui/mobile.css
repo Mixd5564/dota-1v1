@@ -8,7 +8,7 @@
   -webkit-touch-callout: none;
 }
 [data-interface="mobile"] :is(#game, .minimap, .ability-icon, .item-slot, .mobile-control-layer button) { touch-action: none; }
-[data-interface="mobile"] :is(input, textarea) { user-select: text; font-size: 16px; }
+[data-interface="mobile"] :is(input, textarea) { font-size: 16px; }
 [data-interface="mobile"] :is(.shop-list, .settings-content, .start-menu form, .match-end > section) {
   touch-action: pan-y;
   overscroll-behavior: contain;
@@ -39,7 +39,7 @@
   --m-bottom: max(6px, env(safe-area-inset-bottom));
   --m-button: clamp(39px, 11.5dvh, 49px);
   --m-attack: clamp(62px, 17.6dvh, 74px);
-  --m-combat-x: calc(var(--m-right) + var(--m-attack) / 2);
+  --m-arc-x: calc(max(18px, env(safe-area-inset-right) + 15px) + var(--m-attack) / 2);
   --m-combat-y: calc(var(--m-bottom) + var(--m-attack) / 2);
   --m-arc-radius: clamp(174px, 50dvh, 203px);
   --m-item: clamp(34px, min(5.3vw, 11dvh), 43px);
@@ -93,7 +93,8 @@
   background: none;
   box-shadow: none;
 }
-[data-interface="mobile"] .match-tools :is(.settings-button, .sound-toggle) { width: var(--m-utility-size); height: var(--m-utility-size); }
+[data-interface="mobile"] .match-tools :is(.settings-button, .sound-toggle, .fullscreen-toggle) { width: var(--m-utility-size); height: var(--m-utility-size); }
+[data-interface="mobile"] .match-tools .fullscreen-toggle:not([hidden]) { display: grid; place-items: center; padding: 0; color: var(--hud-gold); }
 [data-interface="mobile"] .creep-score {
   min-height: var(--m-utility-size);
   align-content: center;
@@ -199,6 +200,7 @@
 }
 [data-interface="mobile"] .resource.health { top: calc(var(--m-top) + 33px); }
 [data-interface="mobile"] .resource.mana { top: calc(var(--m-top) + 47px); }
+[data-interface="mobile"] .quick-pause { top: calc(var(--m-top) + 82px); }
 [data-interface="mobile"] .ability-grid > :is(.talent-slot, .innate, .aghanim-panel) {
   position: fixed;
   top: calc(var(--m-top) + 30px);
@@ -244,7 +246,7 @@
 [data-interface="mobile"] .ability-grid > .ability[data-slot] {
   --m-slot: var(--m-button);
   position: fixed;
-  right: calc(var(--m-combat-x) + var(--m-arc-radius) * var(--arc-x) - var(--m-slot) / 2);
+  right: calc(var(--m-arc-x) + var(--m-arc-radius) * var(--arc-x) - var(--m-slot) / 2);
   bottom: calc(var(--m-combat-y) + var(--m-arc-radius) * var(--arc-y) - var(--m-slot) / 2 - 8px);
   width: var(--m-slot);
   grid-template-rows: var(--m-slot) 5px;
@@ -545,7 +547,7 @@
 [data-interface="mobile"] .shop-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 [data-interface="mobile"] .shop-item { min-height: 53px; }
 [data-interface="mobile"] .shop-entry .ability-tooltip { display: none; }
-[data-interface="mobile"] .mobile-shop-description { display: block; margin-top: 6px; font-size: 11px; }
+[data-interface="mobile"] .shop-build.show-description .mobile-shop-description { display: block; margin-top: 6px; font-size: 11px; }
 [data-interface="mobile"] .mobile-shop-actions { display: flex; grid-area: actions; gap: 4px; }
 [data-interface="mobile"] :is(.mobile-shop-actions, .mobile-item-menu) button {
   min-height: 34px;
@@ -572,6 +574,7 @@
 [data-interface="mobile"] .mobile-item-menu header { display: flex; align-items: center; justify-content: space-between; }
 [data-interface="mobile"] .mobile-item-menu p { margin: 0; font-size: 11px; }
 [data-interface="mobile"] .mobile-item-menu select { max-width: 100%; color: #f5e3bf; background: #222630; }
+[data-interface="mobile"] .mobile-item-menu.read-only :is(label, [data-item-sell], [data-item-move]) { display: none; }
 
 [data-interface="mobile"] :is(.start-menu, .settings-backdrop, .match-end) {
   padding: var(--m-top) var(--m-right) var(--m-bottom) var(--m-left);
@@ -590,9 +593,24 @@
 [data-interface="mobile"] .start-menu input:not([type]) { padding: 5px 7px; }
 [data-interface="mobile"] .room-slots div { padding: 5px; }
 [data-interface="mobile"] .start-menu fieldset { margin: 5px 0; }
-[data-interface="mobile"] .match-end > section { max-height: calc(100dvh - 18px); overflow: auto; }
-[data-interface="mobile"] .match-results-body { grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr); gap: 8px; padding-block: 4px; }
+[data-interface="mobile"] .match-end > section {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  width: min(860px, 100%);
+  max-height: calc(100dvh - var(--m-top) - var(--m-bottom));
+  padding: 9px 12px;
+  overflow: hidden;
+}
+[data-interface="mobile"] .match-results-header { padding-bottom: 5px; }
+[data-interface="mobile"] .match-results-body {
+  grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr);
+  align-items: start;
+  gap: 8px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding-block: 4px;
+}
+[data-interface="mobile"] .match-results-actions { padding-top: 5px; }
 [data-interface="mobile"] .settings-modal { max-height: calc(100dvh - 20px); }
 [data-interface="mobile"] .settings-modal > :is(header,footer) { padding: 6px 10px; }
-[data-interface="mobile"] #hero-hud:has(.start-menu:not([hidden])) :is(.hero-actions, .ability-grid, .inventory-layout, .economy-dock, .glyph-button, .match-tools),
 [data-interface="mobile"] #hero-hud:has(.settings-backdrop:not([hidden])) :is(.hero-actions, .inventory-layout) { display: none; }

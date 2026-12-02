@@ -7,7 +7,7 @@ import { UI_LABELS, escapeLabel } from './labels.js';
 import { formatMatchClock } from './matchClock.js';
 
 const DIFFICULTY = { easy: 'лёгкий', medium: 'средний', hard: 'сложный' };
-const ROLE = { player: 'Игрок', bot: 'Бот' };
+const ROLE = { player: 'Свет', bot: 'Тьма' };
 const EVENTS = {
   first_blood: 'Первая кровь', hero_kill: 'Убийство героя',
   tower_destroyed: 'Разрушена постройка', level_6: 'Достигнут 6-й уровень',
@@ -27,7 +27,7 @@ export const MATCH_RESULTS_MARKUP = `
       <div class="match-results-body">
         <table class="match-stats" aria-label="Статистика сторон">
           <thead><tr><th scope="col">Показатель</th>
-            ${['Игрок', 'Бот'].map((label) => `<th scope="col"><span data-field="role-${label}">${label}</span><small>${escapeLabel(UI_LABELS.heroName)}</small></th>`).join('')}
+            ${Object.values(ROLE).map((label) => `<th scope="col">${label}<small>${escapeLabel(UI_LABELS.heroName)}</small></th>`).join('')}
           </tr></thead>
           <tbody data-field="resultStats"></tbody>
         </table>
@@ -53,10 +53,10 @@ function itemIcons(inventory) {
 function tableRows(left, right) {
   const rows = [];
   const better = (value, other, lower) => (lower ? value < other : value > other) ? ' class="best"' : '';
-  function row(label, key, format = number) {
+  function row(label, key, format = number, compare = true) {
     rows.push(`<tr><th scope="row">${label}</th>
-      <td${better(left[key], right[key])}>${format(left[key], left)}</td>
-      <td${better(right[key], left[key])}>${format(right[key], right)}</td></tr>`);
+      <td${compare ? better(left[key], right[key]) : ''}>${format(left[key], left)}</td>
+      <td${compare ? better(right[key], left[key]) : ''}>${format(right[key], right)}</td></tr>`);
   }
   function pair(label, first, second, lowerSecond = false) {
     const cell = (self, other) => `<td><span${better(self[first], other[first])}>${number(self[first])}</span>
@@ -70,8 +70,9 @@ function tableRows(left, right) {
   pair('GPM / XPM', 'gpm', 'xpm');
   row('Урон по герою', 'heroDamage');
   row('Урон по постройкам', 'towerDamage');
-  row(escapeLabel(UI_LABELS.razeQ.replace(/\s*\([^()]*\)\s*$/u, '')) + ' / AoE', 'razeAccuracy',
-    (accuracy, stats) => `${number(accuracy)}% <small>(${stats.razeHits}/${stats.razeCasts})</small>`);
+  row('Точность Shadowraze', 'razeAccuracy',
+    (accuracy, { razeHits, razeCasts }) => razeCasts ? `${number(accuracy)}% <small>(${razeHits}/${razeCasts})</small>` : '—',
+    left.razeCasts > 0 && right.razeCasts > 0);
   row('Подобранные руны', 'runesPicked');
   row('Души', 'souls');
   rows.push(`<tr><th scope="row">Инвентарь</th><td>${itemIcons(left.inventory)}</td><td>${itemIcons(right.inventory)}</td></tr>`);
@@ -89,9 +90,6 @@ export function renderMatchResults(fields, state) {
   fields.resultTitle.textContent = victory ? 'ПОБЕДА' : 'ПОРАЖЕНИЕ';
   fields.resultTitle.classList.toggle('victory', victory);
   const network = state.mode === 'multiplayer';
-  const role = network ? {player:'Свет',bot:'Тьма'} : ROLE;
-  if (fields['role-Игрок']) fields['role-Игрок'].textContent = role.player;
-  if (fields['role-Бот']) fields['role-Бот'].textContent = role.bot;
   const rule = WIN_CONDITIONS[normalizeWinCondition(state.winCondition)];
   if (fields.resultCondition) fields.resultCondition.textContent = rule.label;
   fields.resultReason.textContent = matchResult.reason === 'disconnect' ? 'Соперник покинул матч'
@@ -100,8 +98,8 @@ export function renderMatchResults(fields, state) {
   fields.resultScore.textContent = network ? `Дуэль · ${state.score.radiant} — ${state.score.dire}` : `${formatMatchClock(getMatchDuration(state))} · Дуэль · Бот: ${DIFFICULTY[state.botDifficulty]}`;
   fields.resultStats.innerHTML = tableRows(state.resultStats?.radiant ?? getMatchStats(state, 'radiant'), state.resultStats?.dire ?? getMatchStats(state, 'dire'));
   fields.resultTimeline.innerHTML = state.matchStats.timeline.map(({ time: seconds, type, actor, target }) => {
-    const opponent = target?.startsWith('radiant') ? role.player : role.bot;
-    const detail = type === 'level_6' ? role[actor] : `${role[actor]} → ${opponent}`;
+    const opponent = target?.startsWith('radiant') ? ROLE.player : ROLE.bot;
+    const detail = type === 'level_6' ? ROLE[actor] : `${ROLE[actor]} → ${opponent}`;
     const name = type === 'tower_destroyed' ? STRUCTURE_LABELS[target?.replace(/^(radiant|dire)/, '')] : null;
     return `<li><time>${formatMatchClock(seconds)}</time><div><strong>${name ? `${name} · разрушение` : EVENTS[type]}</strong><small>${detail}</small></div></li>`;
   }).join('') || '<li class="match-timeline-empty">Ключевых событий нет</li>';

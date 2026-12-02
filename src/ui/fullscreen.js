@@ -1,5 +1,48 @@
 export const SKIP_FULLSCREEN_PROMPT = 'dota1v1_skip_fullscreen_prompt';
 
+const EXPAND = 'M9 4H4v5m11-5h5v5M4 15v5h5m11-5v5h-5';
+const CONTRACT = 'M4 9h5V4m11 5h-5V4M9 20v-5H4m11 5v-5h5';
+export const FULLSCREEN_BUTTON = `<button type="button" class="fullscreen-toggle" hidden>
+  <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+    stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${EXPAND}"/></svg>
+</button>`;
+
+export function fullscreenElement(doc) {
+  return doc?.fullscreenElement || doc?.webkitFullscreenElement;
+}
+
+function requestMethod(doc) {
+  return doc?.documentElement?.requestFullscreen ?? doc?.documentElement?.webkitRequestFullscreen;
+}
+
+function exitMethod(doc) {
+  return doc?.exitFullscreen ?? doc?.webkitExitFullscreen;
+}
+
+export function supportsFullscreen(doc) {
+  return Boolean(requestMethod(doc) && exitMethod(doc) && (doc.fullscreenEnabled ?? doc.webkitFullscreenEnabled ?? true));
+}
+
+export function bindFullscreenButton(button) {
+  if (!button) return;
+  const doc = button.ownerDocument;
+  if (!supportsFullscreen(doc)) return;
+  function sync() {
+    const active = Boolean(fullscreenElement(doc));
+    const label = active ? 'Выйти из полноэкранного режима' : 'Во весь экран';
+    button.querySelector('path').setAttribute('d', active ? CONTRACT : EXPAND);
+    button.setAttribute('aria-label', label);
+    button.setAttribute('aria-pressed', String(active));
+    button.title = label;
+    button.hidden = false;
+  }
+  button.addEventListener('pointerdown', (event) => event.stopPropagation());
+  button.addEventListener('click', () => { void toggleFullscreen(doc); });
+  doc.addEventListener('fullscreenchange', sync);
+  doc.addEventListener('webkitfullscreenchange', sync);
+  sync();
+}
+
 export function skipsFullscreenPrompt(doc) {
   try {
     return doc?.defaultView?.localStorage.getItem(SKIP_FULLSCREEN_PROMPT) === '1';
@@ -20,7 +63,8 @@ export function setSkipFullscreenPrompt(doc, skip) {
 
 export function toggleFullscreen(doc) {
   try {
-    const pending = doc?.fullscreenElement ? doc.exitFullscreen?.() : doc?.documentElement.requestFullscreen?.();
+    const pending = fullscreenElement(doc) ? exitMethod(doc)?.call(doc)
+      : requestMethod(doc)?.call(doc.documentElement);
     return Promise.resolve(pending).catch(() => undefined);
   } catch {
     return Promise.resolve();
@@ -52,7 +96,7 @@ export function createFullscreenPrompt(root) {
   function finish(fullscreen) {
     if (!start) return;
     if (skip.checked) setSkipFullscreenPrompt(doc, true);
-    if (fullscreen && !doc.fullscreenElement) void toggleFullscreen(doc);
+    if (fullscreen && !fullscreenElement(doc)) void toggleFullscreen(doc);
     close()?.();
   }
 
@@ -66,7 +110,7 @@ export function createFullscreenPrompt(root) {
     get open() { return dialog.open; },
     dismiss: close,
     beforeStart(next) {
-      if (doc.fullscreenElement || skipsFullscreenPrompt(doc)) return next();
+      if (!supportsFullscreen(doc) || fullscreenElement(doc) || skipsFullscreenPrompt(doc)) return next();
       start = next;
       if (dialog.open) return;
       skip.checked = false;

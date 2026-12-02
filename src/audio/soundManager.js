@@ -1,7 +1,8 @@
 import { DEFAULT_SETTINGS } from '../settings/settingsStore.js';
 import { playSynthSound } from './synth.js';
 
-const THROTTLED = new Set(['attack_launch', 'attack_hit', 'gold', 'error']);
+const THROTTLED = new Set(['attack_launch', 'attack_hit', 'gold', 'error', 'menu_hover']);
+const PROCEDURAL = new Set(['tree_cut', 'treads_toggle', 'menu_hover', 'menu_click', 'camp_stack']);
 const THROTTLE_MS = 50;
 const SOUND_ROOT = `${import.meta.env?.BASE_URL ?? '/'}assets/sounds/`;
 
@@ -81,7 +82,7 @@ export function createSoundManager({
     if (!files.has(id)) {
       const entry = { pending: true, buffer: null };
       files.set(id, entry);
-      entry.buffer = id === 'tree_cut' || id === 'treads_toggle' ? null : await loadSample(id);
+      entry.buffer = PROCEDURAL.has(id) ? null : await loadSample(id);
       entry.pending = false;
     }
     if (epoch !== generation || context.state !== 'running') return false;

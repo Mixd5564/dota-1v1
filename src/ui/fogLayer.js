@@ -29,14 +29,17 @@ export function createFogLayer(surface) {
   resize(192);
   return {
     mask,
+    updated: false,
     setRate(hz, size = 192) { rate = hz; resize(size); },
     update(state) {
+      this.updated = false;
       const phase = state.dayNight?.phase;
       const wardChange = wardIds.length !== state.wards.length
         || state.wards.some((ward, index) => ward.id !== wardIds[index]);
       const changed = resized || previousHero !== state.hero || previousPhase !== phase
         || previousTreeRevision !== state.treeRevision || wardChange;
       if (changed || state.matchTime - lastUpdate >= 1 / rate - 1e-8) {
+        this.updated = true;
         const gridChanged = updateVisionGrid(state, state.hero.team, grid);
         const blend = changed ? 1 : Math.min(1, (state.matchTime - lastUpdate) / 0.1);
         previousHero = state.hero;
@@ -66,8 +69,7 @@ export function createFogLayer(surface) {
       }
       return false;
     },
-    draw(target, state) {
-      this.update(state);
+    draw(target) {
       target.imageSmoothingEnabled = true;
       target.drawImage(mask, 0, 0, WORLD.width, WORLD.height);
     },

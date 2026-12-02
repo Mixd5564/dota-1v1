@@ -9,7 +9,7 @@ import { createHUD } from './ui/hud.js';
 import { prepareTreadIcons } from './ui/icons.js';
 import { createMinimap } from './ui/minimap.js';
 import { createMainMenu } from './ui/mainMenu.js';
-import { createFullscreenPrompt } from './ui/fullscreen.js';
+import { bindFullscreenButton, createFullscreenPrompt } from './ui/fullscreen.js';
 import { createNetClient } from './net/netClient.js';
 import { createMobileControls } from './ui/mobileControls.js';
 import { resolveInterfaceMode } from './settings/interfaceMode.js';
@@ -38,8 +38,14 @@ function applySettings(options) {
   sound.setOptions(options);
   updateLayout(options);
 }
-window.addEventListener('pointerdown', sound.unlock, true);
+window.addEventListener('click', sound.unlock, true);
 window.addEventListener('keydown', sound.unlock, true);
+const editable = 'input, textarea, [contenteditable="true"]';
+for (const type of ['selectstart', 'dragstart']) {
+  document.addEventListener(type, (event) => {
+    if (!event.target.closest?.(editable)) event.preventDefault();
+  });
+}
 
 function resetView(hero) {
   sound.reset();
@@ -58,16 +64,9 @@ const hud = createHUD(hudRoot, engine, resetView, {
   onTp: () => { if (!isMobile()) input.activateTp(); },
   isTpAiming: () => isMobile() ? mobile.itemAim?.mode === 'tp' : input.tpMode,
   isMobile,
+  onShopChange: (open) => mobile.shopChanged(open),
   isMenuOpen: () => fullscreen.open || Boolean(startMenu?.open),
-  onMenu() {
-    net.leave();
-    activeEngine = localEngine;
-    engine.resetMatch();
-    startMenu.show('home');
-    startMenu.setOpen(true);
-    hud.syncOverlay();
-    resetView(engine.state.hero);
-  },
+  onMenu: () => enterMenu('home'),
   onSoundTest: () => { void sound.play('gold'); },
   onPauseChange(paused) {
     previousTime = undefined;
@@ -84,16 +83,24 @@ const hud = createHUD(hudRoot, engine, resetView, {
 });
 const input = createInputHandler(canvas, engine, camera, hud, { isMobile });
 const mobile = createMobileControls(hudRoot, canvas, engine, camera, hud);
+document.addEventListener('pointerdown', (event) => {
+  if (event.target.closest(editable)) return;
+  window.getSelection()?.removeAllRanges();
+  if (event.button !== 0 || event.target.closest(
+    'button, select, label, summary, [tabindex]:not(#game), [role="dialog"], .ability-tooltip, .xp-tooltip, .mobile-item-menu, .mobile-shop-description, .talent-tree',
+  )) return;
+  const closedHud = hud.dismissDescriptions();
+  const closedMobile = mobile.dismissDescriptions();
+  if (closedHud || closedMobile) {
+    event.preventDefault();
+    event.stopPropagation();
+  }
+}, true);
+bindFullscreenButton(hudRoot.querySelector('.match-tools .fullscreen-toggle'));
 const net = createNetClient({
   room: room => startMenu.lobby(room),
   status: text => startMenu.status(text),
-  expired() {
-    fullscreen.dismiss();
-    activeEngine = localEngine;
-    startMenu.show('network');
-    startMenu.setOpen(true);
-    hud.syncOverlay();
-  },
+  expired: () => enterMenu('network'),
   start(game) {
     const reconnect = !fullscreen.open && activeEngine.room?.code === game.room?.code
       && activeEngine.pauseBy === 'Переподключение…';
@@ -116,7 +123,19 @@ startMenu = createMainMenu(hudRoot, {
     else fullscreen.beforeStart(start);
   },
   onSettings: hud.toggleSettings,
+  onSound: sound.play,
 });
+function enterMenu(page) {
+  mobile.hide();
+  fullscreen.dismiss();
+  if (page === 'home') net.leave();
+  activeEngine = localEngine;
+  engine.resetMatch();
+  startMenu.show(page);
+  startMenu.setOpen(true);
+  hud.syncOverlay();
+  resetView(engine.state.hero);
+}
 function enterMatch(hero) {
   startMenu.setOpen(false);
   hud.syncOverlay();
@@ -143,6 +162,7 @@ function updateLayout(options = settings.getSettings()) {
   portrait = isMobile() && viewportHeight > viewportWidth;
   if (document.documentElement.dataset.interface !== interfaceMode) document.documentElement.dataset.interface = interfaceMode;
   mobile.setMode(isMobile(), portrait);
+  hud.setSettingsMode(isMobile());
   currentGraphics = resolveGraphics(options.graphics, interfaceMode);
   renderer.setGraphics(currentGraphics);
   if (portrait) previousTime = undefined;
@@ -166,8 +186,19 @@ camera.centerOn(engine.state.hero.x, engine.state.hero.y);
 let fps = 0;
 let lastPanelDraw = -Infinity;
 let lastMinimapDraw = -Infinity;
-let nextMobileFrame;
+let nextMobileFrame, mobileTimer, mobileRaf;
 const MOBILE_FRAME_INTERVAL = 1000 / 60;
+
+function drawScheduledMobileFrame() {
+  clearTimeout(mobileTimer);
+  cancelAnimationFrame(mobileRaf);
+  frame(performance.now());
+}
+
+function checkMobileDeadline() {
+  if (performance.now() >= nextMobileFrame) drawScheduledMobileFrame();
+  else mobileRaf = requestAnimationFrame(checkMobileDeadline);
+}
 
 function frame(now) {
   if (startMenu.open || document.hidden) {
@@ -216,8 +247,10 @@ function frame(now) {
     });
   // Keep the 3D view on every frame and refresh the HUD at the local or network UI rate.
   const panelInterval = 1000 / (isMobile() || activeEngine !== localEngine ? 30 : 60);
-  const minimapInterval = isMobile() && currentGraphics.preset === 'low' ? 1000 / 18 : panelInterval;
-  if (now - lastMinimapDraw >= minimapInterval || elapsed === 0) {
+  const minimapInterval = lowMobile ? 1000 / 18 : panelInterval;
+  const minimapAge = now - lastMinimapDraw;
+  if (elapsed === 0 || (minimapAge >= minimapInterval
+    && (!lowMobile || !fog.updated || minimapAge >= minimapInterval + MOBILE_FRAME_INTERVAL))) {
     minimap.draw(engine.state);
     lastMinimapDraw = now;
   }
@@ -225,12 +258,15 @@ function frame(now) {
     hud.draw(engine.state.hero);
     lastPanelDraw = now;
   }
+  hud.drawCast();
   hud.drawDebug(options.showDebugPanel, now, fps, mouse, engine.state.hero);
   if (lowMobile) {
     // A fixed deadline avoids alternating two and three refreshes on a 144 Hz display.
     const finishedAt = performance.now();
     nextMobileFrame = Math.max((nextMobileFrame ?? now) + MOBILE_FRAME_INTERVAL, finishedAt + 1);
-    setTimeout(() => frame(performance.now()), nextMobileFrame - finishedAt);
+    mobileTimer = setTimeout(drawScheduledMobileFrame, nextMobileFrame - finishedAt);
+    // Let the display callback take over if the timer is late.
+    mobileRaf = requestAnimationFrame(checkMobileDeadline);
   } else {
     nextMobileFrame = undefined;
     requestAnimationFrame(frame);

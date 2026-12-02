@@ -1,7 +1,7 @@
 import { hoverColors, TOWER_CRYSTAL_Y } from './models3d.js';
 import { particles } from './particles3d.js';
 import { RUNES } from '../engine/runes.js';
-import { ITEM_EFFECT_DURATION } from '../engine/config.js';
+import { AGHANIM, ITEM_EFFECT_DURATION, NECROMASTERY } from '../engine/config.js';
 import * as T from 'three';
 import { map } from '../engine/map.js';
 import { WORLD } from '../engine/config.js';
@@ -18,6 +18,7 @@ const shieldGeometry = new T.IcosahedronGeometry(1, 1);
 const orb = new T.IcosahedronGeometry(1),
   beam = new T.CylinderGeometry(1, 1, 1, 8);
 const baseRampDepth = Math.abs(map.baseRamps[0].highAlong - map.baseRamps[0].riverAlong);
+const combatTextColors = { gold: 0xffcf50, deny: 0x87919d, level: 0xffdd65, damage: 0xff9570 };
 export function effects(scene) {
   const scorchPool = [];
   const groundPatch = new T.PlaneGeometry(2, 2, 32, 32).rotateX(-Math.PI / 2);
@@ -61,14 +62,14 @@ export function effects(scene) {
   const arc = new T.TorusGeometry(1, .07, 4, 20, Math.PI * 0.8).rotateX(Math.PI / 2);
   const beamDirection = new T.Vector3(), up = new T.Vector3(0, 1, 0), textPoint = {};
   function fade(m, opacity) {
-    const material = m.userData.translucent ??= new T.MeshBasicMaterial({ transparent: true, depthWrite: false });
+    const material = m.userData.translucent;
     material.color.copy(m.material.color);
     material.opacity = opacity;
     m.material = material;
     return m;
   }
   let collapseStart;
-  function draw(state, mouse, hover, pulse, ward, blink, tp, inspected, itemAim, hoveredSentry) {
+  function draw(state, mouse, hover, pulse, ward, blink, tp, inspected, itemAim, hoveredSentry, liveUnits) {
     let count = 0, scars = 0;
     soulOrbit.count = 0;
     sparks.begin();
@@ -78,6 +79,7 @@ export function effects(scene) {
       if (!m) {
         m = new T.Mesh(ring, new T.MeshBasicMaterial());
         m.userData.opaque = m.material;
+        m.userData.translucent = new T.MeshBasicMaterial({ transparent: true, depthWrite: false });
         scene.add(m);
         pool.push(m);
       }
@@ -248,10 +250,10 @@ export function effects(scene) {
     for (const event of state.combatTexts) {
       const p = textPoint;
       p.x = event.x;
-      p.y = event.originY;
+      p.y = event.originY ?? event.y;
       if (!visible(p) || event.age >= .45) continue;
       const t = event.age / .45;
-      const color = { gold: 0xffcf50, deny: 0x87919d, level: 0xffdd65, damage: 0xff9570 }[event.kind];
+      const color = combatTextColors[event.kind];
       if (!color) continue;
       sparks.spray(p, t, color, event.kind === 'damage' ? 5 : 16, 32, 55);
       if (event.kind === 'level') {
@@ -265,7 +267,7 @@ export function effects(scene) {
       mark(inspected, inspected.radius + 6, inspected.team === state.hero.team ? 0x71edbc : 0xff827c);
     }
     for (const u of state.units) {
-      if (!u.alive || !isEntityVisible(state, state.hero.team, u)) continue;
+      if (!u.alive || !(liveUnits ? liveUnits.has(u) : isEntityVisible(state, state.hero.team, u))) continue;
       if (u.modifiers.neutralFrost) fade(mark(u, u.radius + 3, 0x9ddaec, ring, 5), .7);
       if (u.variant === 'koboldForeman' && u.modifiers.neutralSpeedAura) {
         fade(mark(u, 24 + Math.sin(state.matchTime * 4) * 2, 0xffcf5a), .81);
@@ -370,6 +372,33 @@ export function effects(scene) {
     for (let i = count; i < pool.length; i++) pool[i].visible = false;
   }
   draw.setDensity = sparks.setDensity;
+  draw.warmup = (state) => {
+    const { x, y, team } = state.hero;
+    const point = { x, y, team };
+    const souls = NECROMASTERY.limit + AGHANIM.scepter.souls;
+    const tower = state.entities[team + 'T1'];
+    const sample = {
+      ...state,
+      units: [
+        { ...state.hero, souls },
+        { ...state.hero, x: x + 24, modifiers: {
+          cyclone: { remaining: 1 }, feast: { duration: 8, remaining: 7 }, neutralFrost: {},
+        }, casting: { slot: 'R', remaining: .5, castPoint: 1 } },
+      ],
+      razeBursts: [0, -30, 30].map((offset) => ({ x: x + offset, y, radius: 80, age: .09, duration: .9 })),
+      soulWaves: Array.from({ length: souls * 2 }, (_, index) => ({
+        ...point, angle: index * Math.PI * 2 / souls, distance: 25, returning: index >= souls,
+      })),
+      projectiles: ['attack', 'fountain', 'blood_grenade', 'neutral_frost'].map((kind) => ({
+        ...point, kind, angle: 0, flightDistance: 100, remainingDistance: 50, attackerId: tower.id,
+      })),
+      itemEffects: ['requiem', 'requiem_heal', 'feast', 'blood_grenade', 'neutral_lightning',
+        'neutral_frost', 'neutral_heal', 'heal'].map((id) => ({
+        ...point, id, endX: x + 50, endY: y, expiresAt: state.matchTime + ITEM_EFFECT_DURATION * .65,
+      })),
+    };
+    draw(sample, null, null, 0);
+  };
   draw.clear = () => {
     collapseStart = undefined;
     soulOrbit.count = 0;

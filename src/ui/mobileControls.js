@@ -4,7 +4,8 @@ import { JOYSTICK_DEADZONE } from '../engine/touchControls.js';
 import { findTreeAt, TANGO_RANGE } from '../engine/trees.js';
 import { nearbyTrees } from '../engine/treeSpatial.js';
 import { isEntityVisible, isPointVisible } from '../engine/vision.js';
-import { toggleFullscreen } from './fullscreen.js';
+import { fullscreenElement, supportsFullscreen, toggleFullscreen } from './fullscreen.js';
+import { itemDescriptionText } from './shop.js';
 import { bindPress, DOUBLE_TAP_INTERVAL, movedBeyondTap, outsideViewport, touchFeedback } from './mobileInput.js';
 import { MOBILE_ICONS } from './mobileIcons.js';
 
@@ -53,10 +54,10 @@ export function createMobileControls(root, surface, engine, camera, hud) {
   const sandbox = root.querySelector('.sandbox-panel');
   const orientation = doc.querySelector('.mobile-orientation');
   const fullscreen = orientation.querySelector('button');
-  fullscreen.hidden = typeof doc.documentElement.requestFullscreen !== 'function';
+  fullscreen.hidden = !supportsFullscreen(doc);
   fullscreen.addEventListener('click', async () => {
     await toggleFullscreen(doc);
-    if (doc.fullscreenElement) {
+    if (fullscreenElement(doc)) {
       try { await doc.defaultView.screen.orientation?.lock?.('landscape'); } catch { /* Rotation is also handled by resize. */ }
     }
   });
@@ -107,8 +108,10 @@ export function createMobileControls(root, surface, engine, camera, hud) {
   });
 
   function closeItemMenu() {
+    if (!managed) return false;
     managed = null;
     itemMenu.hidden = true;
+    return true;
   }
   itemMenu.querySelector('[data-item-close]').addEventListener('click', closeItemMenu);
   itemMenu.addEventListener('change', () => { if (managed) managed.selected = destination.value; });
@@ -124,6 +127,8 @@ export function createMobileControls(root, surface, engine, camera, hud) {
   });
   function drawItemMenu() {
     if (!managed) return;
+    if (!hud.shopOpen) return closeItemMenu();
+    if (managed.storage === 'tpSlot') return;
     const { state } = engine;
     const { hero } = state;
     const item = hero[managed.storage][managed.slot];
@@ -158,20 +163,24 @@ export function createMobileControls(root, surface, engine, camera, hud) {
   }
   function openItemMenu(button) {
     const dataset = button.dataset;
-    const storage = dataset.backpackSlot !== undefined ? 'backpack' : dataset.stashSlot !== undefined ? 'stash' : 'inventory';
+    const tp = button.classList.contains('tp-slot');
+    const storage = tp ? 'tpSlot' : dataset.backpackSlot !== undefined ? 'backpack' : dataset.stashSlot !== undefined ? 'stash' : 'inventory';
     const slot = Number(dataset.backpackSlot ?? dataset.stashSlot ?? dataset.itemSlot);
-    const item = engine.state.hero[storage][slot];
+    const stored = engine.state.hero[storage];
+    const item = tp ? stored : stored[slot];
     if (!item) return;
     managed = { storage, slot, id: item.id };
-    itemMenu.querySelector('strong').textContent = ITEMS[item.id].name;
-    itemMenu.querySelector('p').textContent = ITEMS[item.id].description ?? '';
+    const spec = ITEMS[item.id];
+    itemMenu.querySelector('strong').textContent = spec.name;
+    itemMenu.querySelector('p').textContent = itemDescriptionText(spec);
+    itemMenu.classList.toggle('read-only', tp);
     itemMenu.hidden = false;
     drawItemMenu();
   }
   root.addEventListener('click', (event) => {
-    if (!playable()) return;
-    const button = event.target.closest('[data-item-slot],[data-backpack-slot],[data-stash-slot]');
-    if (!button || (button.dataset.itemSlot !== undefined && !hud.shopOpen && !root.classList.contains('mobile-items-open'))) return;
+    if (!playable() || !hud.shopOpen || hud.inspectedUnit) return;
+    const button = event.target.closest('[data-item-slot],[data-backpack-slot],[data-stash-slot],.tp-slot');
+    if (!button) return;
     openItemMenu(button);
   });
 
@@ -382,11 +391,28 @@ export function createMobileControls(root, surface, engine, camera, hud) {
   doc.addEventListener('visibilitychange', () => { if (doc.hidden) reset(); });
   return {
     reset,
+    shopChanged(open) {
+      if (open) {
+        stopMovement();
+        endAim(true);
+      } else closeItemMenu();
+    },
+    dismissDescriptions() {
+      const hadItemMenu = closeItemMenu();
+      const hadPack = root.classList.contains('mobile-items-open');
+      if (hadPack) root.classList.remove('mobile-items-open');
+      return hadItemMenu || hadPack;
+    },
+    hide() {
+      reset();
+      layer.hidden = true;
+      orientation.hidden = true;
+    },
     setMode(enabled, rotated) {
       if (mobile !== enabled || portrait !== rotated) reset();
       mobile = enabled;
       portrait = rotated;
-      orientation.hidden = !portrait;
+      orientation.hidden = !portrait || hud.menuOpen;
     },
     explore(active) {
       exploringMap = active;
@@ -395,6 +421,7 @@ export function createMobileControls(root, surface, engine, camera, hud) {
     frame(dt, now) {
       const hero = engine.state.hero;
       const active = playable();
+      orientation.hidden = !portrait || hud.menuOpen;
       if (observedHero !== hero || wasPlayable && !active) reset();
       observedHero = hero;
       wasPlayable = active;

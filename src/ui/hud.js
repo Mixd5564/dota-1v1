@@ -25,9 +25,11 @@ import { createQuickbuyPanel, QUICKBUY_MARKUP } from './quickbuyPanel.js';
 import { MATCH_RESULTS_MARKUP, renderMatchResults } from './matchResults.js';
 import { formatMatchClock } from './matchClock.js';
 import { createSandboxPanel, SANDBOX_MARKUP } from './sandboxPanel.js';
+import { FULLSCREEN_BUTTON } from './fullscreen.js';
 import { createTalentPanel, TALENT_MARKUP } from './talentPanel.js';
 import { bindPress } from './mobileInput.js';
 import { MOBILE_ICONS } from './mobileIcons.js';
+import { castSectorPath, getCastProgress } from './castProgress.js';
 
 const DEBUG_INTERVAL_MS = 100;
 const SOUL_STAGES = NECROMASTERY.damageLevels.map((level) => ({ level, damage: soulDamagePerSoul({ level }) }));
@@ -173,6 +175,12 @@ function drawCooldown(target, timer, remaining, duration) {
   setText(timer, remaining > 0 ? Math.ceil(remaining) : '');
 }
 
+function castMarkup(slot) {
+  return `<span class="cast-progress" data-field="cast-${slot}" aria-hidden="true" hidden>
+    <svg viewBox="0 0 100 100" preserveAspectRatio="none"><path fill="#42ed759c"/></svg>
+  </span>`;
+}
+
 function describe(slot, stats) {
   if (slot === 'D') return describeFeast(stats);
   if (slot === 'P') {
@@ -188,7 +196,7 @@ export function createHUD(root, engine, onRematch = () => {}, {
   onUseItem = (slot) => engine.useItem(engine.state.hero.id, slot),
   onSoundTest = () => {},
   onPauseChange = () => {}, onTp = () => {}, isTpAiming = () => false, onMenu = () => {}, isMenuOpen = () => false,
-  isMobile = () => false,
+  isMobile = () => false, onShopChange = () => {},
 } = {}) {
   root.innerHTML = `
     <canvas id="minimap" class="minimap" aria-label="Мини-карта"></canvas>
@@ -242,6 +250,7 @@ export function createHUD(root, engine, onRematch = () => {}, {
           <path class="sound-off-line" d="m4 20 16-16"/>
         </svg>
       </button>
+      ${FULLSCREEN_BUTTON}
       <div class="creep-score"><span>LH/DN</span> <strong data-field="creepScore"></strong></div>
     </section>
     ${SANDBOX_MARKUP}
@@ -341,7 +350,8 @@ export function createHUD(root, engine, onRematch = () => {}, {
                 <button type="button" class="ability-icon" aria-label="${name}, ${slot}" aria-describedby="ability-tip-${slot}">
                   ${iconMarkup(slot === 'D' ? 'feast' : slot === 'P' ? 'D' : slot)}
                   ${slot === 'P' ? '' : `<kbd class="ability-hotkey" data-field="bind-ability${slot}"></kbd>`}
-                  <span class="cooldown"></span>${slot !== 'P' ? '<small class="mana-cost"></small>' : ''}
+                  <span class="cooldown"></span>${slot !== 'P'
+                    ? `${castMarkup(slot)}<small class="mana-cost"></small>` : ''}
                 </button>
                 <div class="ability-rank" aria-hidden="true"></div>
                 <div class="ability-tooltip" id="ability-tip-${slot}" role="tooltip">
@@ -385,10 +395,13 @@ export function createHUD(root, engine, onRematch = () => {}, {
               ${iconMarkup(null, '', `backpack-icon-${index}`)}<small data-field="backpack-count-${index}"></small>
             </button>`).join('')}
         </div>
-        <button type="button" class="item-slot tp-slot filled" aria-label="Town Portal Scroll" title="${ITEMS.tp_scroll.description}">
-          <span class="tp-disc">${iconMarkup('tp_scroll')}<span class="tp-tint"></span><span class="cooldown" data-field="tp-cooldown"></span></span>
+        <button type="button" class="item-slot tp-slot filled" aria-label="Town Portal Scroll" aria-describedby="tp-tip">
+          <span class="tp-disc">${iconMarkup('tp_scroll')}<span class="tp-tint"></span><span class="cooldown" data-field="tp-cooldown"></span>
+            ${castMarkup('TP')}</span>
           <kbd data-field="bind-tp"></kbd>
           <small class="tp-mana">${TP_MANA}</small><small data-field="tp-count"></small>
+          <span class="ability-tooltip" id="tp-tip" role="tooltip"><strong>Town Portal Scroll</strong>
+            <span>${ITEMS.tp_scroll.description}</span></span>
         </button>
       </section>
     </div>
@@ -452,6 +465,7 @@ export function createHUD(root, engine, onRematch = () => {}, {
   let altPressed = false;
   let rangeHover = null;
   const pausePanel = root.querySelector('.quick-pause');
+  const pauseLabel = pausePanel.querySelector('span');
   pausePanel.querySelector('button').addEventListener('click', toggleQuickPause);
   let shownResult = null;
   const matchTools = root.querySelector('.match-tools');
@@ -481,9 +495,12 @@ export function createHUD(root, engine, onRematch = () => {}, {
   }, onSoundTest, onMenu, isMenuOpen);
 
   function syncOverlay() {
-    if (isMenuOpen() || engine.state.matchResult) quickPaused = false;
-    const blocked = modal.open || isMenuOpen() || quickPaused;
+    const menuOpen = isMenuOpen();
+    root.classList.toggle('game-ui-hidden', menuOpen);
+    if (menuOpen || engine.state.matchResult) quickPaused = false;
+    const blocked = modal.open || menuOpen || quickPaused;
     pausePanel.hidden = !quickPaused || modal.open;
+    if (engine.state.mode !== 'multiplayer') setText(pauseLabel, isMobile() ? 'ПАУЗА' : 'ПАУЗА · F9');
     if (blocked) {
       rangeHover = null;
       resetItemDrag();
@@ -493,6 +510,14 @@ export function createHUD(root, engine, onRematch = () => {}, {
     if (blocked) setShopOpen(false);
     matchTools.inert = heroConsole.inert = economyDock.inert = endScreen.inert = blocked;
     sandboxPanel.setInert(blocked);
+    if (menuOpen) {
+      sandboxPanel.hide();
+      shownResult = null;
+      endScreen.hidden = true;
+      altPressed = false;
+      root.classList.toggle('alt-pressed', false);
+      drawRuneCountdown();
+    }
   }
   function drawRuneCountdown() {
     const badge = fields['rune-countdown'];
@@ -526,61 +551,97 @@ export function createHUD(root, engine, onRematch = () => {}, {
   });
 
   function setShopOpen(open) {
+    const previous = shopOpen;
     shopOpen = open && !engine.state.matchResult && !modal.open;
     shopPanel.hidden = !shopOpen;
+    if (!shopOpen && previous) drawShop.dismissDescription();
     if (!shopOpen && shopPanel.contains?.(root.ownerDocument?.activeElement)) root.ownerDocument.activeElement.blur();
     shopToggle.setAttribute('aria-expanded', String(shopOpen));
+    if (previous !== shopOpen) onShopChange(shopOpen);
   }
 
   shopToggle.addEventListener('click', () => setShopOpen(!shopOpen));
   root.querySelector('.shop-close').addEventListener('click', () => setShopOpen(false));
   const drawShop = createShop(root, engine, fields);
-  let dragged, highlightedDrop;
+  const tooltipTriggers = '[aria-describedby], .hero-attributes, .hero-stat-list, .aghanim-panel';
+  root.addEventListener('pointerover', (event) => {
+    if (!isMobile() && event.target.closest(tooltipTriggers)) root.classList.toggle('descriptions-dismissed', false);
+  });
+  root.addEventListener('focusin', (event) => {
+    if (event.target.closest(tooltipTriggers)) root.classList.toggle('descriptions-dismissed', false);
+  });
+  function dismissDescriptions() {
+    const open = drawShop.dismissDescription() || talentPanel.open
+      || Array.from(root.querySelectorAll('.ability-tooltip, .xp-tooltip'))
+        .some((tip) => tip.checkVisibility?.({ visibilityProperty: true })
+          ?? (tip.getClientRects().length > 0 && getComputedStyle(tip).visibility === 'visible'));
+    talentPanel.close();
+    root.classList.toggle('descriptions-dismissed', true);
+    const focused = root.ownerDocument?.activeElement;
+    if (focused?.closest?.(tooltipTriggers) && root.contains(focused)) focused.blur();
+    return open;
+  }
+  const itemSlots = new Map();
+  let dragged, highlightedDrop, suppressItemClick;
   function clearDrop() {
     highlightedDrop?.classList.toggle('drop-target', false);
     highlightedDrop = null;
   }
   function resetItemDrag() {
+    const previous = dragged;
     dragged = null;
+    if (previous?.button.hasPointerCapture?.(previous.pointerId)) previous.button.releasePointerCapture(previous.pointerId);
     clearDrop();
   }
+  function canDragItems() {
+    return !isMobile() && !inspectedUnit() && engine.state.hero.alive && !engine.paused
+      && !engine.state.matchResult && !isMenuOpen() && !modal.open;
+  }
+  function dropTarget(event) {
+    if (!canDragItems()) return null;
+    const button = root.ownerDocument.elementFromPoint(event.clientX, event.clientY)?.closest('.item-slot');
+    const ref = itemSlots.get(button);
+    if (!ref || ref === dragged.ref
+      || ((dragged.ref.storage === 'stash' || ref.storage === 'stash') && !isInBaseShop(engine.state.hero))) return null;
+    return button;
+  }
+  root.ownerDocument?.addEventListener('pointermove', (event) => {
+    if (!dragged || dragged.pointerId !== event.pointerId) return;
+    if (!dragged.active) {
+      if (Math.hypot(event.clientX - dragged.x, event.clientY - dragged.y) < 5) return;
+      dragged.active = true;
+      dragged.button.setPointerCapture?.(event.pointerId);
+    }
+    const target = dropTarget(event);
+    if (target === highlightedDrop) return;
+    clearDrop();
+    highlightedDrop = target;
+    target?.classList.toggle('drop-target', true);
+  });
+  root.ownerDocument?.addEventListener('pointerup', (event) => {
+    if (!dragged || dragged.pointerId !== event.pointerId) return;
+    if (dragged.active) {
+      suppressItemClick = dragged.button;
+      const target = dropTarget(event);
+      const hero = engine.state.hero;
+      if (target && hero[dragged.ref.storage][dragged.ref.slot]?.id === dragged.itemId) {
+        engine.moveItem(hero.id, dragged.ref, itemSlots.get(target));
+      }
+    }
+    resetItemDrag();
+  });
   function bindItemSlot(button, storage, slot) {
     const ref = { storage, slot };
-    const validDrop = () => dragged && !inspectedUnit() && (dragged.ref.storage !== storage || dragged.ref.slot !== slot)
-      && engine.state.hero.alive && !engine.paused && !engine.state.matchResult
-      && ((dragged.ref.storage !== 'stash' && storage !== 'stash') || isInBaseShop(engine.state.hero));
-    button.addEventListener('dragstart', (event) => {
+    itemSlots.set(button, ref);
+    button.addEventListener('pointerdown', (event) => {
+      suppressItemClick = null;
       const item = engine.state.hero[storage][slot];
-      if (!item || inspectedUnit() || !engine.state.hero.alive || engine.paused || engine.state.matchResult) {
-        event.preventDefault();
-        return;
-      }
-      dragged = { ref, item };
-      event.dataTransfer?.setData('text/plain', ITEMS[item.id].name);
-      if (event.dataTransfer) event.dataTransfer.effectAllowed = 'move';
+      if (event.button !== 0 || !item || !canDragItems()) return;
+      dragged = { ref, button, itemId: item.id, pointerId: event.pointerId, x: event.clientX, y: event.clientY, active: false };
     });
-    button.addEventListener('dragover', (event) => {
-      if (!validDrop()) return;
-      event.preventDefault();
-      if (event.dataTransfer) event.dataTransfer.dropEffect = 'move';
-      if (highlightedDrop !== button) {
-        clearDrop();
-        highlightedDrop = button;
-        button.classList.toggle('drop-target', true);
-      }
+    for (const type of ['pointercancel', 'lostpointercapture']) button.addEventListener(type, (event) => {
+      if (dragged?.pointerId === event.pointerId) resetItemDrag();
     });
-    button.addEventListener('dragleave', (event) => {
-      if (highlightedDrop === button && !button.contains(event.relatedTarget)) clearDrop();
-    });
-    button.addEventListener('drop', (event) => {
-      if (!dragged) return;
-      event.preventDefault();
-      if (validDrop() && engine.state.hero[dragged.ref.storage][dragged.ref.slot] === dragged.item) {
-        engine.moveItem(engine.state.hero.id, dragged.ref, ref);
-      }
-      resetItemDrag();
-    });
-    button.addEventListener('dragend', resetItemDrag);
     button.addEventListener('contextmenu', (event) => {
       event.preventDefault();
       if (storage === 'stash' || !inspectedUnit()) engine.sellItem(engine.state.hero.id, slot, storage);
@@ -590,7 +651,11 @@ export function createHUD(root, engine, onRematch = () => {}, {
   const inventory = Array.from({ length: INVENTORY_SIZE }, (_, index) => {
     const button = root.querySelector(`[data-item-slot="${index}"]`);
     trackRangeHover(button, { itemIndex: index });
-    button.addEventListener('click', () => { if (!inspectedUnit()) onUseItem(index); });
+    button.addEventListener('click', (event) => {
+      const draggedClick = event.detail && suppressItemClick === button;
+      suppressItemClick = null;
+      if (!draggedClick && !inspectedUnit()) onUseItem(index);
+    });
     return bindItemSlot(button, 'inventory', index);
   });
   const stashPanel = root.querySelector('.stash-panel');
@@ -613,7 +678,6 @@ export function createHUD(root, engine, onRematch = () => {}, {
       setIcon(fields[`${location}-icon-${index}`], getItemIcon(item));
       setText(fields[`${location}-count-${index}`], item?.charges ?? '');
       button.dataset.treadAttr = item?.treadAttr ?? '';
-      button.draggable = Boolean(item && !readOnly);
       button.classList.toggle('filled', Boolean(item));
       const reserved = item && isItemReserved(hero, item, engine.state);
       button.dataset.sellSeconds = item?.fullSellTimer > 0 && item.id !== AGHANIM.shard.id && !readOnly && !reserved
@@ -724,6 +788,23 @@ export function createHUD(root, engine, onRematch = () => {}, {
   settings.subscribe(renderBindings);
   renderBindings(settings.getSettings());
 
+  let castIndicator, castPath, castSweep;
+  function drawCast() {
+    const cast = !inspectedUnit() && !isMenuOpen() && !engine.state.matchResult && getCastProgress(engine.state.hero);
+    const next = cast ? fields[`cast-${cast.slot}`] : null;
+    if (next !== castIndicator) {
+      if (castIndicator) castIndicator.hidden = true;
+      castIndicator = next;
+      castPath = next?.querySelector('path');
+      castSweep = undefined;
+      if (next) next.hidden = false;
+    }
+    if (next) {
+      const sweep = Math.round(cast.progress * 1000);
+      if (castSweep !== sweep) castPath.setAttribute('d', castSectorPath(sweep / 1000));
+      castSweep = sweep;
+    }
+  }
   return {
     settings,
     get menuOpen() { return isMenuOpen(); },
@@ -731,6 +812,9 @@ export function createHUD(root, engine, onRematch = () => {}, {
     get shopOpen() { return shopOpen; },
     toggleSettings: modal.toggle,
     syncOverlay,
+    setSettingsMode: modal.setMobile,
+    dismissDescriptions,
+    drawCast,
     resetItemDrag,
     toggleQuickPause,
     inspect,
@@ -776,7 +860,8 @@ export function createHUD(root, engine, onRematch = () => {}, {
       if (dragged && !player.alive) resetItemDrag();
       if (engine.state.mode === 'multiplayer') {
         pausePanel.hidden = !engine.paused || modal.open || Boolean(engine.state.matchResult);
-        pausePanel.querySelector('span').textContent = 'Пауза · ' + engine.pauseBy;
+        const by = engine.pauseBy;
+        setText(pauseLabel, by ? `ПАУЗА · ${by}` : 'ПАУЗА');
         const players = engine.room?.players ?? [];
         rematch.textContent = players.find(p => p.side === player.team)?.rematch ? 'Ожидание соперника...' :
           players.some(p => p.rematch) ? 'Соперник предлагает реванш' : 'Реванш';
@@ -924,7 +1009,6 @@ export function createHUD(root, engine, onRematch = () => {}, {
         setText(fields[`item-type-${index}`], spec ? itemType(spec) : '');
         setText(fields[`item-detail-${index}`], item?.treadAttr?.toUpperCase() ?? item?.charges ?? '');
         button.dataset.treadAttr = item?.treadAttr ?? '';
-        button.draggable = Boolean(item && !readOnly);
         setAttribute(button, 'aria-disabled', String(readOnly));
         button.classList.toggle('filled', Boolean(item));
         button.classList.toggle('backpack-locked', delay > 0);
@@ -1004,7 +1088,6 @@ export function createHUD(root, engine, onRematch = () => {}, {
         wrapper.classList.toggle('unlearned', stats.rank === 0);
         wrapper.classList.toggle('low-mana', lowMana);
         wrapper.classList.toggle('low-souls', lowSouls);
-        wrapper.classList.toggle('casting', hero.casting?.slot === slot);
         setAttribute(icon, 'aria-disabled', String(readOnly || slot === 'P' || !hero.alive || !stats.rank || lowMana || lowSouls
           || cooldown > 0 || Boolean(hero.casting || hero.tpChannel || hero.modifiers.cyclone || hero.modifiers.fear)));
         const key = ABILITY_KEYS[slot];

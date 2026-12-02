@@ -21,6 +21,12 @@ export function itemStatsText({ stats } = {}) {
     ? `+${value * 100}% макс. маны` : `+${value} ${STAT_LABELS[id]}`).join(', ');
 }
 
+export function itemDescriptionText(item) {
+  const attributes = Object.entries(item.attributes ?? {}).map(([key, value]) =>
+    `+${value} ${{ all: 'ко всем атрибутам', str: 'силы', agi: 'ловкости', int: 'интеллекта' }[key]}`);
+  return [itemStatsText(item), ...attributes, item.description].filter(Boolean).join(' · ');
+}
+
 export function shopMarkup(attributeMarkup, itemType) {
   return `<header><strong>Магазин</strong><button type="button" class="shop-close" aria-label="Закрыть магазин">×</button></header>
     <small class="shop-destination" data-field="shop-destination"></small>
@@ -59,7 +65,9 @@ export function createShop(root, engine, fields) {
   const tree = root.querySelector('.shop-build');
   const catalog = root.querySelector('.shop-list');
   const search = root.querySelector('.shop-search');
+  const isMobile = () => Boolean(root.closest?.('[data-interface="mobile"]'));
   let selected = 'magic_wand';
+  let descriptionOpen = false;
   let lastTree;
   let lastCatalog;
   let hoveredTip, focusedTip;
@@ -81,7 +89,8 @@ export function createShop(root, engine, fields) {
     button.addEventListener('blur', () => { if (focusedTip === placeTip) focusedTip = null; });
     button.addEventListener('click', (event) => {
       select(id, event.shiftKey);
-      if (!root.closest?.('[data-interface="mobile"]') || event.shiftKey) return;
+      if (!isMobile() || event.shiftKey) return;
+      showDescription();
       const now = performance.now();
       if (lastTap === id && now - lastTapAt <= 320) {
         purchase(id);
@@ -124,9 +133,16 @@ export function createShop(root, engine, fields) {
     drawTree(engine.state.hero);
   }
 
+  function showDescription() {
+    descriptionOpen = true;
+    tree.classList.toggle('show-description', true);
+  }
+
   tree.addEventListener('click', (event) => {
     const id = event.target.closest('[data-shop-part]')?.dataset.shopPart;
-    if (id) select(id, event.shiftKey);
+    if (!id) return;
+    select(id, event.shiftKey);
+    if (isMobile()) showDescription();
   });
   tree.addEventListener('contextmenu', (event) => {
     const id = event.target.closest('[data-shop-part]')?.dataset.shopPart;
@@ -177,16 +193,12 @@ export function createShop(root, engine, fields) {
     };
     const item = ITEMS[selected];
     tree.innerHTML = `<div class="shop-build-parent">${node(selected, false)}<strong>${escapeLabel(item.name)}</strong></div>
-      <div class="mobile-shop-description mobile-only">${escapeLabel([
-        itemStatsText(item), ...Object.entries(item.attributes ?? {}).map(([key, value]) =>
-          `+${value} ${{ all: 'ко всем атрибутам', str: 'силы', agi: 'ловкости', int: 'интеллекта' }[key]}`),
-        item.description,
-      ].filter(Boolean).join(' · '))}</div>
+      <div class="mobile-shop-description mobile-only">${escapeLabel(itemDescriptionText(item))}</div>
       ${parts.length ? `<div class="shop-build-parts">${parts.map(({ id, owned }) => node(id, owned)).join('')}</div>` : ''}`;
     attachIconFallbacks(tree);
   }
 
-  return function drawShop(hero) {
+  function drawShop(hero) {
     const { state } = engine;
     const slots = [hero.inventory, hero.backpack, hero.stash, state.couriers[hero.team].cargo];
     const signature = [hero.id, Math.floor(hero.gold), isInBaseShop(hero), hero.hasAghsShard,
@@ -207,5 +219,13 @@ export function createShop(root, engine, fields) {
       } else price.textContent = id === 'power_treads' ? getItemPrice(hero, id, state) : ITEMS[id].cost;
     }
     drawTree(hero);
+  }
+  drawShop.dismissDescription = () => {
+    if (!descriptionOpen) return false;
+    descriptionOpen = false;
+    lastTap = null;
+    tree.classList.toggle('show-description', false);
+    return true;
   };
+  return drawShop;
 }

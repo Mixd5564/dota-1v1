@@ -162,7 +162,7 @@ export function createMinimap(surface, camera, input, fog, blocked, onExplore = 
       context.setTransform(1, 0, 0, 1, 0, 0);
       context.drawImage(terrain, 0, 0);
       context.setTransform(scale, 0, 0, scale, 0, 0);
-      fog.draw(context, state);
+      fog.draw(context);
       if (campTrees !== state.trees) {
         campTrees = state.trees;
         knownCamps.clear();
@@ -205,10 +205,13 @@ export function createMinimap(surface, camera, input, fog, blocked, onExplore = 
           dot(context, rune.x, rune.y, 27, rune.type === 'water' ? '#7aeeed' : '#f5ce6c');
         }
       }
-      for (const hero of state.units.filter((unit) => unit.type === 'hero')) {
-        if (hero.alive && isEntityVisible(state, state.hero.team, hero)) dot(context, hero.x, hero.y, 37, COLORS[hero.team === state.hero.team ? 'radiant' : 'dire'], '#fff');
-        const landing = hero.tpChannel?.destination;
-        if (landing && (hero.team === state.hero.team || isPointVisible(state, state.hero.team, landing.x, landing.y))) {
+      for (const unit of state.units) {
+        if (unit.type !== 'hero') continue;
+        if (unit.alive && isEntityVisible(state, state.hero.team, unit)) {
+          dot(context, unit.x, unit.y, 37, COLORS[unit.team === state.hero.team ? 'radiant' : 'dire'], '#fff');
+        }
+        const landing = unit.tpChannel?.destination;
+        if (landing && (unit.team === state.hero.team || isPointVisible(state, state.hero.team, landing.x, landing.y))) {
           dot(context, landing.x, landing.y, 39 + 8 * Math.sin(state.matchTime * 10), '#4266ad', '#a6ddff');
         }
       }

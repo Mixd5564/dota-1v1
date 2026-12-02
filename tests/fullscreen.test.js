@@ -4,7 +4,7 @@ import { createFullscreenPrompt, setSkipFullscreenPrompt, skipsFullscreenPrompt,
 
 function setup() {
   const stored = new Map();
-  const doc = { fullscreenElement: null, documentElement: {}, defaultView: { localStorage: {
+  const doc = { fullscreenElement: null, exitFullscreen() {}, documentElement: { requestFullscreen() {} }, defaultView: { localStorage: {
     getItem: (key) => stored.get(key), setItem: (key, value) => stored.set(key, value), removeItem: (key) => stored.delete(key),
   } } };
   const selectors = new Map();

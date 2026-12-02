@@ -47,7 +47,7 @@
 .match-score time { border-inline: 1px solid #a389524d; letter-spacing: .09em; }
 .quick-pause {
   position: fixed;
-  top: 56px;
+  top: 80px;
   left: 50%;
   transform: translateX(-50%);
   display: flex;
@@ -195,6 +195,7 @@
 }
 
 .sound-toggle { width: 24px; }
+.match-tools .fullscreen-toggle { display: none; }
 .sound-off-line, .sound-toggle[aria-pressed="true"] .sound-waves { display: none; }
 .sound-toggle[aria-pressed="true"] .sound-off-line { display: inline; }
 .sound-toggle[aria-pressed="true"] { color: #c5a4a0; }
@@ -613,6 +614,9 @@
 }
 .rematch { padding: 7px 18px; }
 .shop-panel[hidden], .match-end[hidden] { display: none; }
+#hero-hud.game-ui-hidden > :is(.minimap, .glyph-button, .match-score, .quick-pause, .debug-panel,
+  .match-tools, .sandbox-panel, .hero-console, .economy-dock, .match-end, .mobile-control-layer) { display: none; }
+body:has(#hero-hud.game-ui-hidden) #world-overlay { visibility: hidden; }
 
 .hero-actions { display: grid; min-width: 0; gap: var(--hud-cell-gap); }
 .ability-grid {
@@ -825,7 +829,6 @@
   background: linear-gradient(#3581be28, #094d9b88);
   pointer-events: none;
 }
-.ability.casting .ability-icon { box-shadow: 0 0 9px #ffd49a; border-color: #ffd5ad; }
 .item-slot kbd, .soul-count, .mana-cost, .item-slot small {
   position: absolute;
   z-index: 2;
@@ -862,6 +865,16 @@
   text-shadow: 0 1px 3px #000, 0 0 5px #000;
 }
 .item-slot .cooldown { font-size: 14px; }
+.cast-progress {
+  position: absolute;
+  z-index: 2;
+  inset: 0;
+  overflow: hidden;
+  border-radius: inherit;
+  pointer-events: none;
+}
+.cast-progress svg { display: block; width: 100%; height: 100%; }
+.cast-progress[hidden] { display: none; }
 .ability-rank { display: flex; gap: 2px; }
 .ability-rank i { flex: 1; height: 100%; box-sizing: border-box; background: #3b3730; border: 1px solid #514637; }
 .ability-rank .learned { background: linear-gradient(#f9daa0, #a77837); border-color: #d0a760; }
@@ -966,6 +979,8 @@
 .effect-icon:is(:hover, :focus-visible) ~ .ability-tooltip,
 .item-slot:is(:hover, :focus-visible) ~ .ability-tooltip:not([hidden]),
 .shop-entry:is(:hover, :focus-within) .ability-tooltip { display: block; }
+:root:not([data-interface="mobile"]) .tp-slot:is(:hover, :focus-visible) .ability-tooltip { display: block; }
+#hero-hud.descriptions-dismissed :is(.ability-tooltip, .xp-tooltip) { visibility: hidden; }
 .inventory-cell .ability-tooltip {
   bottom: calc(100% + 88px);
   left: auto;
@@ -1108,6 +1123,7 @@
   background: #1a2027;
 }
 .settings-tabs button { padding: 7px 16px; border-radius: 4px 4px 0 0; }
+.settings-tabs button[hidden], .settings-modal [data-desktop-option][hidden] { display: none; }
 .settings-tabs button[aria-selected="true"] {
   border-color: var(--hud-edge);
   border-bottom-color: #6d5a42;
@@ -1150,7 +1166,7 @@
 .settings-slider output { color: var(--hud-gold); white-space: nowrap; }
 .settings-modal > footer { border-top: 1px solid var(--hud-trim); }
 .settings-status { min-height: 1.3em; margin: 0 0 8px; color: #e7c992; font-size: 11px; }
-.settings-footer-actions { display: flex; align-items: center; gap: 8px; }
+.settings-footer-actions { display: flex; align-items: stretch; gap: 8px; }
 .settings-footer-actions button { min-height: 36px; padding: 5px 12px; }
 .settings-modal .settings-menu { border-color: #9c6e5e; background: linear-gradient(#56362e, #362726); color: #ffe3c3; }
 .settings-modal .settings-resume { margin-inline-start: auto; border-color: #82a87a; background: linear-gradient(#496647, #2c4233); color: #f0ffe3; }

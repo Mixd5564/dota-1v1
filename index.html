@@ -7,6 +7,19 @@
   <title>1v1 Mid</title>
   <style>
     html, body { margin: 0; overflow: hidden; background: #101318; }
+    * {
+      user-select: none;
+      -webkit-user-select: none;
+      -moz-user-select: none;
+      -webkit-touch-callout: none;
+      -webkit-tap-highlight-color: transparent;
+    }
+    :is(input, textarea, [contenteditable="true"]) {
+      user-select: text;
+      -webkit-user-select: text;
+      -moz-user-select: text;
+    }
+    :is(img, svg, button) { -webkit-user-drag: none; }
     canvas { display: block; width: 100vw; height: 100vh; height: 100dvh; }
   </style>
 </head>

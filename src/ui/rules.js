@@ -35,7 +35,8 @@ export function createRules(root) {
         Home: 0, End: count - 1 }[event.key];
       if (target === undefined) return;
       event.preventDefault();
-      select(target, true);
+      tabs[target].click();
+      tabs[target].focus();
     });
   });
   dialog.querySelector('.rules-close').addEventListener('click', close);
