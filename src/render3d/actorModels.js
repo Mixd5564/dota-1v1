@@ -198,6 +198,8 @@ function buildCourier(dark) {
   return { body: baked(body), limbs, wings, ears, cargo };
 }
 
+export const LANE_CREEP_MODEL_SCALE = 1.18;
+
 function buildCreep(dark, ranged, detailed) {
   const cloth = dark ? 0x4c263d : 0x385c4d;
   const metal = dark ? 0x443c50 : 0x878d67;
@@ -369,14 +371,22 @@ export function createActorModel(type, team) {
     const variants = [[body, design.body, low.body], [weapon, design.weapon, low.weapon]];
     const legs = design.legs.map(({ side, geometry }, index) => {
       const leg = mesh(root, geometry, shell, false);
-      leg.position.set(-1, 9, side * 3.6);
+      geometry.computeBoundingBox();
+      low.legs[index].geometry.computeBoundingBox();
+      leg.position.set(-1, -geometry.boundingBox.min.y, side * 3.6);
       leg.userData.side = side;
       variants.push([leg, geometry, low.legs[index].geometry]);
       return leg;
     });
     const spark = design.glow ? mesh(arm, design.glow, staffGlow, false) : null;
+    const muzzle = ranged ? new T.Object3D() : null;
+    if (muzzle) {
+      muzzle.position.set(8, 17.6, 2);
+      arm.add(muzzle);
+    }
+    root.scale.setScalar(LANE_CREEP_MODEL_SCALE);
     root.userData.geometryVariants = variants;
-    root.userData.rig = { laneCreep: true, arm, legs, ranged, spark };
+    root.userData.rig = { laneCreep: true, arm, legs, ranged, spark, muzzle };
     return root;
   }
   templates ??= { hero: buildHero(true), heroLow: buildHero(false), radiant: buildCourier(false), dire: buildCourier(true) };
@@ -391,9 +401,10 @@ export function createActorModel(type, team) {
 export function setActorLow(root, low) {
   if (!root.userData.geometryVariants) return;
   for (const [part, highGeometry, lowGeometry] of root.userData.geometryVariants) part.geometry = low ? lowGeometry : highGeometry;
-  const { motes, spark } = root.userData.rig;
+  const { motes, spark, laneCreep, legs } = root.userData.rig;
   if (motes) motes.visible = !low;
   if (spark) spark.visible = !low;
+  if (laneCreep) for (const leg of legs) leg.position.y = -leg.geometry.boundingBox.min.y;
 }
 
 export function animateActorModel(rig, unit, time, speed, stride, attack, cast, progress) {

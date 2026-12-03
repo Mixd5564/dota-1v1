@@ -203,3 +203,6 @@
   font: inherit;
 }
 .start-menu .win-choice select:disabled { opacity: 1; }
+.changelog-details { margin-top: 10px; }
+.changelog-details summary { width: fit-content; padding: 6px 10px; border: 1px solid #8e7654; border-radius: 3px; color: #ffe3b4; cursor: pointer; }
+.changelog-details[open] summary { background: #44392a; }

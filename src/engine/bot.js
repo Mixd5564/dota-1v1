@@ -2,6 +2,7 @@ import { estimateRequiemDamage, getAbilityStats, prepareCast, soulDamage } from 
 import { magicDamage } from './attributes.js';
 import { BOT_THINK_INTERVALS, isItemEnabled } from './config.js';
 import { createBotEconomy } from './botEconomy.js';
+import { createBotMapPlan } from './botMapPlan.js';
 import { CREEP_AGGRO_RANGE } from './creeps.js';
 import { isPudge } from './heroes/pudge.js';
 import { createPudgeBotSkills, visibleIncomingHook } from './heroes/pudgeBot.js';
@@ -13,7 +14,7 @@ import { distanceBetween } from './movement.js';
 import { canDeny, inRange } from './targeting.js';
 import { TANGO_RANGE } from './trees.js';
 import { TALENT_TIERS } from './talents.js';
-import { isEntityVisible, isPointVisible } from './vision.js';
+import { createBotVision } from './vision.js';
 import { hasBackdoor, isStructureInvulnerable } from './structures.js';
 
 const RAZE_BANDS = [['Q', 30, 175], ['W', 155, 300], ['E', 280, 425]];
@@ -50,41 +51,49 @@ function razeKillValue(state, hero, angle, cast, enemies) {
   return value;
 }
 
-function lanePosition(state, allies, enemies) {
-  const highGround = state.map.direStairs.highAlong;
-  const along = ({ x, y }) => worldToLane(x, y).along;
-  const direFront = Math.min(...allies.map(along));
-  const radiantFront = Math.max(...enemies.map(along));
-  const clash = Number.isFinite(direFront) && Number.isFinite(radiantFront)
-    && Math.abs(direFront - radiantFront) <= 300;
-  return laneToWorld(clash ? Math.max(highGround, (direFront + radiantFront) / 2 + 210) : highGround);
-}
-
-export function createBot(engine) {
+export function createBot(engine, team = 'dire') {
   const { state } = engine;
-  const { direHero: hero, radiantHero: rival, radiantT1: enemyT1, radiantFountain: enemyFountain } = state.entities;
-  const fountain = state.map.bases.find(({ faction }) => faction === hero.team);
-  const enemyLimit = worldToLane(enemyFountain.x, enemyFountain.y).along + enemyFountain.attackRange + 42;
-  const safe = (unit) => worldToLane(unit.x, unit.y).along >= enemyLimit;
-  const front = (team) => ['T1', 'T2', 'T3', 'T4Left', 'T4Right', 'Ancient']
-    .map((kind) => state.entities[team + kind]).find((building) => building.alive);
+  const enemyTeam = team === 'dire' ? 'radiant' : 'dire';
+  const side = team === 'dire' ? 1 : -1;
+  const along = ({ x, y }) => worldToLane(x, y).along * side;
+  const lanePoint = (distance, across = 0) => laneToWorld(distance * side, across * side);
+  const hero = state.entities[team + 'Hero'];
+  const rivalId = enemyTeam + 'Hero';
+  const enemyT1 = state.entities[enemyTeam + 'T1'];
+  const enemyFountain = state.entities[enemyTeam + 'Fountain'];
+  const fountain = state.map.bases.find(({ faction }) => faction === team);
+  const highGround = state.map[team + 'Stairs'].highAlong * side;
+  const enemyLimit = along(enemyFountain) + enemyFountain.attackRange + 42;
+  const safe = (unit) => along(unit) >= enemyLimit;
+  const vision = createBotVision(state, team);
+  const front = (faction) => ['T1', 'T2', 'T3', 'T4Left', 'T4Right', 'Ancient']
+    .map((kind) => state.entities[faction + kind]).find((building) => vision.unit(building) && building.alive);
   const { botDifficulty } = state;
   const easy = botDifficulty === 'easy';
   const unfair = botDifficulty === 'unfair';
   const hard = botDifficulty === 'hard' || unfair;
   const micro = MICRO[botDifficulty];
-  const economy = createBotEconomy(engine, hero, rival, fountain);
-  const pudge = isPudge(hero) ? createPudgeBotSkills(engine, hero, rival, safe) : null;
-  const counterPudge = !easy && !pudge && isPudge(rival);
+  const economy = createBotEconomy(engine, hero, fountain, vision);
+  const pudge = isPudge(hero) ? createPudgeBotSkills(engine, hero, safe, vision) : null;
+  const counterPudge = !easy && !pudge && state[enemyTeam + 'HeroId'] === 'pudge';
+  const plan = createBotMapPlan(state, hero, vision, moveTo);
   let usedGlyph = false;
   let nextThink = 0;
   let retreatingToFountain = false;
   let nextStrafeAt = -Infinity, stepSide = 1, dodgeUntil = -Infinity;
   let nextHeroRazeAt = -Infinity;
-  let observedFacing = rival.angle;
+  let observed;
+
+  function lanePosition(allies, enemies) {
+    const allyFront = Math.min(...allies.map(along));
+    const enemyFront = Math.max(...enemies.map(along));
+    const clash = Number.isFinite(allyFront) && Number.isFinite(enemyFront) && Math.abs(allyFront - enemyFront) <= 320;
+    return lanePoint(clash ? Math.max(along(enemyT1) + 60,
+      (allyFront + enemyFront) / 2 + (pudge ? 52 : 175)) : highGround);
+  }
 
   function moveTo(point, tolerance = POSITION_TOLERANCE) {
-    if (!safe(point)) point = laneToWorld(enemyLimit);
+    if (!safe(point)) point = lanePoint(enemyLimit);
     if (distanceBetween(hero, point) <= tolerance) {
       if (hero.waypoints.length || hero.attackTargetId || hero.faceTarget || hero.casting) {
         engine.issueStopCommand(hero.id);
@@ -98,25 +107,25 @@ export function createBot(engine) {
     if (hero.attackTargetId !== target.id) engine.issueAttackCommand(target.id, deny, hero.id);
   }
 
-  function strafe(rivalNearby, anchor) {
+  function strafe(rival, anchor) {
     if (state.matchTime < nextStrafeAt) return true;
-    const facing = rivalNearby ? rival.angle : hero.spawnAngle;
+    const facing = rival?.angle ?? hero.spawnAngle;
     stepSide *= -1;
     nextStrafeAt = state.matchTime + micro.delay;
     const heading = facing + stepSide * Math.PI / 2;
-    const distance = rivalNearby ? distanceBetween(hero, rival) : Infinity;
-    const spacing = distance < 190 ? micro.stride * .48 : distance > 310 && rivalNearby ? -24 : 0;
-    const away = headingTo(rival, hero);
+    const distance = rival ? distanceBetween(hero, rival) : Infinity;
+    const spacing = distance < 190 ? micro.stride * .48 : distance > 310 && rival ? -24 : 0;
+    const away = rival ? headingTo(rival, hero) : 0;
     const point = {
       x: anchor.x + Math.cos(heading) * micro.stride + Math.cos(away) * spacing,
       y: anchor.y + Math.sin(heading) * micro.stride + Math.sin(away) * spacing,
     };
-    if (getElevation(point.x, point.y) < getElevation(hero.x, hero.y) && !rivalNearby) return false;
+    if (getElevation(point.x, point.y) < getElevation(hero.x, hero.y) && !rival) return false;
     moveTo(point, 11);
     return true;
   }
 
-  function dodgeRaze() {
+  function dodgeRaze(rival) {
     const cast = rival.casting;
     if (easy || isPudge(rival) || !RAZE_BANDS.some(([slot]) => slot === cast?.slot)) return false;
     const center = razeCenter(rival, cast.angle, cast);
@@ -151,7 +160,7 @@ export function createBot(engine) {
     return true;
   }
 
-  function usePositionItems(rivalNearby, underTower, retreating) {
+  function usePositionItems(rival, rivalNearby, underTower, retreating) {
     if (!hard) return false;
     if (retreating) {
       engine.useItem(hero.id, economy.activeSlot('phase_boots'));
@@ -165,7 +174,7 @@ export function createBot(engine) {
         && engine.issueCycloneCommand(economy.activeSlot('cyclone'), rival.id, hero.id)) return true;
       return !underTower && !rivalNearby && distance > 660 && engine.issueTpToFountain(hero.id);
     }
-    const cyclone = rival.modifiers.cyclone;
+    const cyclone = rival?.modifiers.cyclone;
     if (cyclone?.attackerId === hero.id && hero.souls >= 5) {
       const cast = prepareCast(hero, 'R');
       if (!cast) return false;
@@ -217,9 +226,9 @@ export function createBot(engine) {
     return true;
   }
 
-  function useAbilities(enemies, rivalVisible, retreatOnly = false) {
-    if (pudge) return pudge.attack(rivalVisible, hero.hp / hero.maxHp, retreatOnly);
-    const distance = rivalVisible ? distanceBetween(hero, rival) : Infinity;
+  function useAbilities(enemies, rival, retreatOnly = false, clearing = false, velocity = null) {
+    if (pudge) return pudge.attack(rival, hero.hp / hero.maxHp, retreatOnly);
+    const distance = rival ? distanceBetween(hero, rival) : Infinity;
     const requiem = distance <= hero.attackRange && hero.souls >= 6 && prepareCast(hero, 'R');
     if (requiem &&
       ((distance < 165 && rival.hp < rival.maxHp) || rival.hp < rival.maxHp * 0.55
@@ -232,31 +241,34 @@ export function createBot(engine) {
     }
     const razes = RAZE_BANDS.map(([slot, min, max]) => ({ slot, min, max, cast: prepareCast(hero, slot) }))
       .filter(({ cast }) => cast);
-    const heroRaze = rivalVisible && state.matchTime >= nextHeroRazeAt
-      && razes.filter(({ min, max }) => distance >= min && distance <= max)
-      .sort((a, b) => {
-        const alignment = Math.abs(distance - a.cast.distance) - Math.abs(distance - b.cast.distance);
-        if (easy) return alignment;
-        const angle = headingTo(hero, rival);
-        return alignment + 38 * (razeKillValue(state, hero, angle, b.cast, enemies)
-          - razeKillValue(state, hero, angle, a.cast, enemies));
-      })[0];
+    const heroRaze = rival && state.matchTime >= nextHeroRazeAt && razes.flatMap((raze) => {
+      const { slot, cast, min, max } = raze;
+      const lead = easy || !velocity ? 0 : cast.castPoint * (hard ? .85 : .55);
+      const point = lead ? { x: rival.x + velocity.x * lead, y: rival.y + velocity.y * lead } : rival;
+      const range = distanceBetween(hero, point);
+      if (range < min || range > max) return [];
+      const angle = headingTo(hero, point);
+      return [{ slot, cast, point, value: 38 * razeKillValue(state, hero, angle, cast, enemies)
+        - Math.abs(range - cast.distance) }];
+    }).sort((a, b) => b.value - a.value)[0];
     if (heroRaze) {
-      const { slot, cast } = heroRaze;
-      const used = aimRaze(slot, rival, (angle) => distanceBetween(razeCenter(hero, angle, cast), rival) <= cast.radius);
+      const { slot, cast, point } = heroRaze;
+      const used = aimRaze(slot, point, (angle) => distanceBetween(razeCenter(hero, angle, cast), point) <= cast.radius);
       if (easy && hero.casting) nextHeroRazeAt = state.matchTime + 5;
       return used;
     }
 
-    if (retreatOnly || hero.mana <= hero.maxMana * 0.55) return false;
+    if (retreatOnly || !clearing && hero.mana <= hero.maxMana * .55) return false;
+    const valueAt = (angle, cast) => razeKillValue(state, hero, angle, cast, enemies)
+      + (clearing ? .5 * enemies.filter((unit) => distanceBetween(razeCenter(hero, angle, cast), unit) <= cast.radius).length : 0);
     let best;
     for (const { slot, cast } of razes) {
       for (const target of enemies) {
-        const value = razeKillValue(state, hero, headingTo(hero, target), cast, enemies);
+        const value = valueAt(headingTo(hero, target), cast);
         if (value > (best?.value ?? 0)) best = { slot, cast, target, value };
       }
     }
-    return best ? aimRaze(best.slot, best.target, (angle) => razeKillValue(state, hero, angle, best.cast, enemies) >= best.value) : false;
+    return best ? aimRaze(best.slot, best.target, (angle) => valueAt(angle, best.cast) >= best.value) : false;
   }
 
   function findLastHit(creeps) {
@@ -275,14 +287,14 @@ export function createBot(engine) {
         for (const shot of state.projectiles) {
           if (shot.targetId === creep.id && shot.attackerId !== hero.id && !shot.isMiss
             && (distanceBetween(shot, creep) - creep.radius) / shot.speed < impact
-            && isPointVisible(state, hero.team, shot.x, shot.y)) {
+            && vision.point(shot)) {
             hp -= physicalDamage(state, creep, shot.damage);
           }
         }
         if (hard) for (const unit of state.creeps) {
           if (unit.projectileSpeed || unit.attackTargetId !== creep.id || unit.windupRemaining == null
             || unit.windupRemaining >= impact || !inRange(unit, creep)
-            || !isEntityVisible(state, hero.team, unit)) continue;
+            || !vision.unit(unit)) continue;
           hp -= physicalDamage(state, creep, getAttackDamage(unit));
         }
       }
@@ -295,38 +307,26 @@ export function createBot(engine) {
     return target;
   }
 
-  function contestRune() {
-    const visible = state.runes.filter((rune) => isEntityVisible(state, hero.team, rune));
-    const rune = visible.sort((a, b) => distanceBetween(hero, a) - distanceBetween(hero, b))[0];
-    if (rune) {
-      if (pudge?.hookRune(rune)) return true;
-      engine.issueRuneCommand(rune.id, hero.id);
-      return true;
-    }
-    if (!easy && state.nextRuneAt - state.matchTime <= (hard ? 3.5 : 1.6)) {
-      const spot = [...state.map.runeSpots].sort((a, b) => distanceBetween(hero, a) - distanceBetween(hero, b))[0];
-      moveTo(spot, 55);
-      return true;
-    }
-    return false;
-  }
-
   return {
     resetOrders() {
       retreatingToFountain = false;
       nextThink = 0;
       nextStrafeAt = dodgeUntil = -Infinity;
+      observed = null;
+      plan.reset();
     },
     shiftClock(delta) {
       nextHeroRazeAt += delta;
       nextStrafeAt += delta;
       dodgeUntil += delta;
+      if (observed) observed.time += delta;
       economy.shiftClock(delta);
       pudge?.shiftClock(delta);
     },
     update(dt) {
       if (state.sandbox.botFrozen) return;
-      const ownTower = state.winCondition === 'ancient' ? front('dire') ?? state.entities.direT1 : state.entities.direT1;
+      const ownT1 = state.entities[team + 'T1'];
+      const ownTower = state.winCondition === 'ancient' ? front(team) ?? ownT1 : ownT1;
       if (hard && !usedGlyph && ownTower.alive && ownTower.hp < ownTower.maxHp * 0.35
         && state.matchTime - ownTower.lastDamageAt <= 1) {
         usedGlyph = engine.triggerGlyph(ownTower.team);
@@ -337,41 +337,47 @@ export function createBot(engine) {
       if (hero.modifiers.fear || hero.tpChannel || isRestrained(hero)) return;
       levelAbilities();
       if (!safe(hero)) {
-        moveTo(laneToWorld(enemyLimit + 64));
+        moveTo(lanePoint(enemyLimit + 64));
         return;
       }
 
       const health = hero.hp / hero.maxHp;
       if (hero.casting && health >= 0.12) {
-        pudge?.rot(true, health, true);
+        pudge?.rot(null, health, true);
         return;
       }
       if (health < 0.26) retreatingToFountain = true;
       const tower = state.map.towers.map(({ id }) => state.entities[id])
-        .find((unit) => unit.team === 'radiant' && unit.alive && inRange(unit, hero)) ?? enemyT1;
-      const underTower = tower.alive && inRange(tower, hero);
-      const rivalVisible = rival.alive && safe(rival) && !rival.modifiers.cyclone && isEntityVisible(state, hero.team, rival);
-      const rivalNearby = rivalVisible && distanceBetween(hero, rival) <= 430;
-      if (pudge && retreatingToFountain) pudge.rot(false, health);
-      economy.update(health, underTower || rivalNearby);
+        .find((unit) => unit.team === enemyTeam && inRange(unit, hero) && vision.unit(unit) && unit.alive);
+      const underTower = Boolean(tower);
+      const opponent = vision.entity(rivalId);
+      const seen = opponent?.alive && safe(opponent) ? opponent : null;
+      const rival = seen && !seen.modifiers.cyclone ? seen : null;
+      const rivalNearby = rival && distanceBetween(hero, rival) <= 430;
+      const sampleTime = state.matchTime - (observed?.time ?? state.matchTime);
+      const velocity = rival && sampleTime > 0 && sampleTime < .8 && distanceBetween(rival, observed) < 280 * sampleTime
+        ? { x: (rival.x - observed.x) / sampleTime, y: (rival.y - observed.y) / sampleTime } : null;
+      const turning = rival && observed && Math.cos(observed.angle - rival.angle) < .91;
+      observed = rival ? { x: rival.x, y: rival.y, angle: rival.angle, time: state.matchTime } : null;
+      if (retreatingToFountain) pudge?.rot(null, health);
+      economy.update(health, underTower || rivalNearby, seen);
       if (!retreatingToFountain && state.matchTime < dodgeUntil) return;
-      const incoming = counterPudge && visibleIncomingHook(state, hero, rival);
+      const incoming = counterPudge && visibleIncomingHook(state, hero, rivalId, vision);
       if (incoming) {
         const angle = incoming.angle + stepSide * Math.PI / 2;
         moveTo({ x: hero.x + Math.cos(angle) * micro.stride, y: hero.y + Math.sin(angle) * micro.stride }, 8);
         dodgeUntil = state.matchTime + micro.delay * .65;
         return;
       }
-      if (!retreatingToFountain && rivalVisible && dodgeRaze()) return;
+      if (!retreatingToFountain && rival && dodgeRaze(rival)) return;
       if (hero.treeOrder && !underTower && !retreatingToFountain) return;
       const tango = hero.inventory.findIndex((item, slot) => item?.id === 'tango' && getTreeItem(state, hero, slot));
       if (health < 0.7 && !hero.modifiers.tango && tango >= 0) {
         let nearest;
         let best = Infinity;
         for (const tree of state.trees) {
-          if (!tree.alive || (tree.isPlanted && !isPointVisible(state, hero.team, tree.x, tree.y))) continue;
           const distance = distanceBetween(hero, tree);
-          if (distance >= best) continue;
+          if (distance >= best || !vision.point(tree) || !tree.alive) continue;
           nearest = tree;
           best = distance;
         }
@@ -382,8 +388,8 @@ export function createBot(engine) {
         const atFountain = distanceBetween(hero, fountain) <= state.map.fountainRadius;
         if (!atFountain || health < 0.82 || hero.mana < hero.maxMana * 0.65) {
           if (hard && !atFountain && !underTower && health > 0.14 && rivalNearby
-            && useAbilities([], rivalVisible, true)) return;
-          if (!pudge && !atFountain && usePositionItems(rivalNearby, underTower, true)) return;
+            && useAbilities([], rival, true)) return;
+          if (!atFountain && usePositionItems(rival, rivalNearby, underTower, true)) return;
           moveTo(atFountain ? hero : fountain);
           return;
         }
@@ -391,16 +397,14 @@ export function createBot(engine) {
       }
 
       const allies = state.creeps.filter((creep) => creep.alive && creep.team === hero.team);
-      if (tower.alive && (tower.attackTargetId === hero.id
-        || (underTower && !allies.some((creep) => inRange(tower, creep))))) {
-        const escape = worldToLane(tower.x, tower.y).along + tower.attackRange + 48;
-        moveTo(laneToWorld(escape));
+      if (tower && (tower.attackTargetId === hero.id || !allies.some((creep) => inRange(tower, creep)))) {
+        pudge?.rot(null, health);
+        moveTo(lanePoint(along(tower) + tower.attackRange + 48));
         return;
       }
 
-      const enemies = state.creeps.filter((creep) => creep.alive && creep.team !== hero.team && safe(creep)
-        && isEntityVisible(state, hero.team, creep));
-      if (!pudge && isEntityVisible(state, hero.team, rival) && usePositionItems(rivalNearby, underTower, false)) return;
+      const enemies = state.creeps.filter((creep) => creep.team !== team && vision.unit(creep) && creep.alive && safe(creep));
+      if (!pudge && seen && usePositionItems(seen, rivalNearby, underTower, false)) return;
       if (counterPudge && rivalNearby && distanceBetween(hero, rival) < getPudgeAbilityStats(rival, 'W').radius + 38) {
         const angle = headingTo(rival, hero);
         const cover = allies.find((creep) => distanceBetween(creep, rival) < distanceBetween(hero, rival)
@@ -410,8 +414,19 @@ export function createBot(engine) {
         return;
       }
       if (hero.windupRemaining != null && hero.attackTargetId) return;
-      if (hard && !underTower && health > 0.45 && contestRune()) return;
-      if (useAbilities(enemies, rivalVisible)) return;
+      const urgent = ownTower.alive && enemies.some((creep) => distanceBetween(creep, ownTower) < 455);
+      if (!underTower && health > .45 && !urgent) {
+        const rune = plan.visibleRune();
+        if (rune && (easy ? distanceBetween(hero, rune) < 180 : distanceBetween(hero, rune) < 740 || !rivalNearby)) {
+          pudge?.rot(null, health);
+          if (!pudge?.hookRune(rune) && hero.runeTargetId !== rune.id) engine.issueRuneCommand(rune.id, hero.id);
+          return;
+        }
+        if (!easy && plan.scoutRune()) { pudge?.rot(null, health); return; }
+      }
+      const previousTarget = state.entities[hero.attackTargetId];
+      const fightingNeutral = previousTarget?.type === 'neutral' && vision.unit(previousTarget) && previousTarget.alive;
+      if ((!pudge || !fightingNeutral || rival) && useAbilities(enemies, rival, false, plan.pushingForRune, velocity)) return;
       const lastHit = findLastHit(enemies);
       if (lastHit) {
         attack(lastHit, false);
@@ -422,59 +437,75 @@ export function createBot(engine) {
         attack(deny, true);
         return;
       }
-      const lane = lanePosition(state, allies, enemies);
-      if (!easy && rivalNearby && getElevation(rival.x, rival.y) > getElevation(hero.x, hero.y)
-        && isEntityVisible(state, rival.team, hero)) {
+      const lane = lanePosition(allies, enemies);
+      if (!easy && rivalNearby && getElevation(rival.x, rival.y) > getElevation(hero.x, hero.y)) {
         moveTo(lane);
         return;
       }
-      if ((hard || pudge && !easy) && rivalNearby && worldToLane(hero.x, hero.y).along < state.map.direStairs.highAlong
+      if ((hard || pudge && !easy) && rivalNearby && along(hero) < highGround
         && state.matchTime >= hero.creepAggroReadyAt && enemies.filter((creep) =>
           creep.kind === 'melee' && distanceBetween(hero, creep) <= CREEP_AGGRO_RANGE).length >= 2) {
         engine.issueAttackCommand(rival.id, false, hero.id);
-        moveTo(laneToWorld(state.map.direStairs.highAlong + 30));
+        moveTo(lanePoint(highGround + 30));
         return;
       }
-      if (rivalVisible && !underTower && health > 0.4
+      if (rival && !underTower && health > 0.4
         && distanceBetween(hero, rival) <= hero.attackRange + 60
         && enemies.filter((creep) => distanceBetween(hero, creep) <= 200).length < 3) {
-        const facingChange = Math.cos(observedFacing - rival.angle);
-        observedFacing = rival.angle;
-        if ((hero.cooldownRemaining > hero.attackPoint + .05 || (hard && facingChange < .91))
-          && strafe(true, hero)) return;
+        if ((hero.cooldownRemaining > hero.attackPoint + .05 || (hard && turning))
+          && strafe(rival, hero)) return;
         attack(rival, false);
         return;
       }
-      if (state.winCondition === 'ancient') {
-        if (enemies.some((creep) => distanceBetween(creep, ownTower) < 420) && distanceBetween(hero, ownTower) > 250) {
-          moveTo(ownTower, 170);
-          return;
-        }
-        const objective = front('radiant');
+      if (urgent && distanceBetween(hero, ownTower) > 400) {
+        moveTo(ownTower, 170);
+        return;
+      }
+      if (!rivalNearby && !urgent) {
+        const objective = state.winCondition === 'ancient' ? front(enemyTeam)
+          : vision.unit(enemyT1) && enemyT1.alive ? enemyT1 : null;
         if (objective && safe(objective) && !isStructureInvulnerable(state, objective)
           && allies.some((creep) => distanceBetween(creep, objective) < 430)) {
           if (!hasBackdoor(state, objective)) attack(objective, false);
           else moveTo(objective, hero.attackRange);
           return;
         }
-        if (!enemyT1.alive && objective && allies.length && !underTower) {
-          const lead = Math.min(...allies.map((creep) => worldToLane(creep.x, creep.y).along));
-          moveTo(laneToWorld(Math.max(worldToLane(objective.x, objective.y).along + 315, lead + 160)));
+        if (objective && state.winCondition === 'ancient' && objective !== enemyT1 && allies.length && !underTower) {
+          const lead = Math.min(...allies.map(along));
+          moveTo(lanePoint(Math.max(along(objective) + 315, lead + 160)));
           return;
         }
+      }
+      const laneThreat = enemies.some((creep) => along(creep) > highGround - 250);
+      const waveApproaching = allies.some((creep) => along(creep) > highGround && along(creep) < highGround + 550);
+      if (!underTower && !plan.pushingForRune && plan.farmCamp({
+        urgent: urgent || laneThreat, waveApproaching, lane, health, rivalNearby,
+      }, (targets) => {
+        const [target] = targets;
+        if (pudge) pudge.rot(target, health);
+        else if (useAbilities(targets, null, false, true)) return;
+        attack(target, false);
+      })) return;
+      if (fightingNeutral) pudge?.rot(null, health);
+      const advance = enemies.filter((creep) => distanceBetween(hero, creep) < hero.attackRange + 115)
+        .sort((a, b) => a.hp - b.hp)[0];
+      if (advance && (plan.pushingForRune || urgent || !rivalNearby && enemies.length <= allies.length)
+        && (pudge || hero.hp > hero.maxHp * .55)) {
+        pudge?.rot(advance, health);
+        attack(advance, false);
+        return;
       }
       if (hard && !underTower) {
         if (hero.wardOrder) return;
         const slot = hero.inventory.findIndex((item) => (item?.id === 'observer_ward' || item?.id === 'ward_sentry')
           && item.charges > 0 && isItemEnabled(item));
         if (slot >= 0) {
-          const ward = laneToWorld(state.map.direStairs.highAlong + 65, 125);
+          const ward = lanePoint(highGround + 65, 125);
           if (engine.issueWardCommand(slot, ward.x, ward.y, hero.id)) return;
         }
       }
-      if (!easy && !hard && !underTower && health > 0.4 && contestRune()) return;
       if (!rivalNearby && distanceBetween(hero, lane) > 54) moveTo(lane);
-      else if (!strafe(rivalNearby, rivalNearby ? hero : lane)) moveTo(lane);
+      else if (!strafe(rivalNearby ? rival : null, rivalNearby ? hero : lane)) moveTo(lane);
     },
   };
 }

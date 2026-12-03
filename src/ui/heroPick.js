@@ -1,4 +1,5 @@
 import { DEFAULT_HERO_ID, HEROES, getHeroDef, isHeroPlayable } from '../engine/heroes/index.js';
+import { heroAvailability } from './abilityScales.js';
 import './heroPick.css';
 
 const ATTRIBUTE = {
@@ -11,7 +12,7 @@ const attrIcon = (key) => `<svg class="pick-attr ${key}" viewBox="0 0 24 24" rol
   aria-label="${ATTRIBUTE[key][0]}"><path d="${ATTRIBUTE[key][1]}"/></svg>`;
 const heroTile = (hero) => `<button type="button" class="pick-hero" data-hero="${hero.id}" aria-pressed="false">
   <img src="${hero.portrait}" alt=""><span class="pick-hero-name">${attrIcon(hero.primaryAttribute)} ${hero.name}</span>
-  ${hero.comingSoon ? `<small>${lock} Скоро</small>` : ''}
+  ${hero.comingSoon ? `<small>${lock} ${heroAvailability(hero)}</small>` : ''}
 </button>`;
 const abilityTile = (ability, innate) => `<li>
   <img src="${ability.icon}" alt=""><div><strong>${ability.name}</strong>
@@ -59,7 +60,7 @@ export function createHeroPick(root, { network = false, onConfirm, onPick = () =
     }
     confirm.textContent = network ? ready ? 'Снять готовность' : 'Готов' : 'Начать дуэль';
     confirm.disabled = !ready && !hero.playable;
-    hint.textContent = hero.comingSoon ? 'Доступно в следующем этапе v5.0.0' : '';
+    hint.textContent = heroAvailability(hero);
   }
   function reset(options = {}) {
     mirrorOnly = options.mirrorOnly ?? true;

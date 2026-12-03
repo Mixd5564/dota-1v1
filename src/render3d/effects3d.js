@@ -1,4 +1,5 @@
 import { hoverColors, TOWER_CRYSTAL_Y } from './models3d.js';
+import { LANE_CREEP_MODEL_SCALE } from './actorModels.js';
 import { DEFAULT_HERO_ID } from '../engine/heroes/index.js';
 import { heroProjectileHeight } from './glbHeroLoader.js';
 import { particles } from './particles3d.js';
@@ -172,14 +173,16 @@ export function effects(scene) {
       const tower = p.kind === 'tower';
       const color = projectileColor(p.kind, p.team);
       const source = p.kind === 'hero' ? state.entities[p.attackerId]?.heroId ?? state[p.team + 'HeroId'] : null;
-      const height = tower ? 37 : heroProjectileHeight(source) ?? 26;
-      if (source === 'shadow_fiend') {
+      const laneShot = p.kind === 'lane_ranged';
+      const height = tower ? 37 : laneShot ? 28 * LANE_CREEP_MODEL_SCALE : heroProjectileHeight(source) ?? 26;
+      if (laneShot || source === 'shadow_fiend') {
         const time = state.matchTime;
         const actor = actors?.get(state.entities[p.attackerId]);
+        const rig = actor?.mesh.userData.rig;
         let flight = attackFlights.get(p.id);
         if (!flight && p.id !== undefined) {
-          const hand = actor?.mesh.userData.rig?.attackHands?.[actor.attackHand ?? 0];
-          const fromHand = hand && time - (actor.attackReleasedAt ?? -Infinity) < .14;
+          const hand = laneShot ? rig?.muzzle : rig?.attackHands?.[actor.attackHand ?? 0];
+          const fromHand = hand && (laneShot || time - (actor.attackReleasedAt ?? -Infinity) < .14);
           if (fromHand) hand.getWorldPosition(palmPoint);
           flight = { time, x: fromHand ? palmPoint.x - p.x : 0, z: fromHand ? palmPoint.z - p.y : 0,
             y: fromHand ? palmPoint.y - terrainHeight(p.x, p.y) - height : 0, frame: flightFrame };
@@ -193,6 +196,11 @@ export function effects(scene) {
         fireball.y = p.y + (flight?.z ?? 0) * offset;
         fireball.angle = p.angle;
         const y = terrainHeight(p.x, p.y) + height + (flight?.y ?? 0) * offset - terrainHeight(fireball.x, fireball.y);
+        if (laneShot) {
+          mark(fireball, 4.7, color, shard, y).rotation.y = -p.angle;
+          if (fadeIn > .1) trail(fireball, 3.2, 20 * fadeIn, color, y);
+          continue;
+        }
         const length = 28 * fadeIn;
         if (length > 2) {
           fade(trail(fireball, 6, length, 0x210b14, y), .74);

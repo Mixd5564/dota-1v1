@@ -51,11 +51,13 @@
 .pick-abilities strong { color: #eed4a7; font-size: .86em; }
 .pick-abilities small { margin-left: .5em; color: #bbd4be; font-size: .72em; }
 .pick-abilities span { display: block; color: #d7d0c3; font-size: .79em; line-height: 1.22; }
-.pick-footer { grid-column: 1 / -1; display: flex; align-items: center; gap: 10px; }
-.pick-footer [data-action='back'] { margin-inline-start: auto; flex: none; }
+.pick-footer { grid-column: 1 / -1; display: grid; grid-template-columns: max-content 1fr; gap: 4px 10px; }
+.pick-footer .pick-confirm { grid-area: 1 / 1; }
+.pick-footer [data-action='back'] { grid-area: 1 / 2; justify-self: end; }
 .start-menu form:is([data-screen='pick'], [data-screen='lobby']) [data-page]:not([hidden]) { margin-bottom: 0; }
 .start-menu form .pick-confirm:disabled { opacity: .53; cursor: default; }
-.pick-hint { color: #dbc39c; font-size: .82em; }
+.pick-hint { grid-area: 2 / 1; color: #dbc39c; font-size: .82em; text-align: center; }
+.pick-hint:empty { display: none; }
 .pick-room-bar { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; align-items: center; gap: 5px 12px; }
 .pick-room-bar .room-slots div { padding: 4px 8px; }
 .pick-room-bar .room-slots strong { overflow-wrap: anywhere; }

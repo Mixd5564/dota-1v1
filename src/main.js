@@ -93,6 +93,7 @@ const mobile = createMobileControls(hudRoot, canvas, engine, camera, hud);
 document.addEventListener('pointerdown', (event) => {
   if (event.target.closest(editable)) return;
   window.getSelection()?.removeAllRanges();
+  if (isMobile() && event.target === canvas) return;
   if (event.button !== 0 || event.target.closest(
     'button, select, label, summary, [tabindex]:not(#game), [role="dialog"], .ability-tooltip, .xp-tooltip, .mobile-item-menu, .mobile-shop-description, .talent-tree',
   )) return;

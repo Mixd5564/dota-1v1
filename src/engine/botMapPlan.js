@@ -1,0 +1,80 @@
+import { getMoveSpeed, toWorldSpeed } from './modifiers.js';
+import { distanceBetween } from './movement.js';
+import { getNextRuneInfo, RUNE_INTERVAL } from './runes.js';
+
+export function createBotMapPlan(state, hero, vision, moveTo) {
+  const camp = state.map.camps.find(({ faction }) => faction === hero.team);
+  const spots = state.map.runeSpots;
+  const leadTime = state.botDifficulty === 'easy' ? 5 : 8;
+  let runeCycle, activeCamp = false, checkCampAt = 60;
+
+  function runeWindow() {
+    const next = getNextRuneInfo(state.matchTime);
+    if (next.remaining <= leadTime) return next.time;
+    const previous = next.time - RUNE_INTERVAL;
+    return previous > 0 && state.matchTime - previous <= 14 ? previous : null;
+  }
+
+  return {
+    reset() {
+      runeCycle = null;
+      activeCamp = false;
+    },
+    get pushingForRune() {
+      const { remaining } = getNextRuneInfo(state.matchTime);
+      return remaining <= leadTime + 7 && remaining > leadTime;
+    },
+    visibleRune() {
+      return vision.runes()
+        .sort((a, b) => distanceBetween(hero, a) - distanceBetween(hero, b))[0];
+    },
+    scoutRune() {
+      const time = runeWindow();
+      if (time == null) return false;
+      if (time !== runeCycle?.time) {
+        const order = [...spots].sort((a, b) => distanceBetween(hero, a) - distanceBetween(hero, b));
+        runeCycle = { time, order, index: 0 };
+      }
+      while (runeCycle.index < spots.length) {
+        const spot = runeCycle.order[runeCycle.index];
+        if (state.matchTime >= time && vision.point(spot)) {
+          runeCycle.index++;
+          continue;
+        }
+        moveTo(spot, 24);
+        return true;
+      }
+      return false;
+    },
+    farmCamp({ urgent, waveApproaching, lane, health, rivalNearby }, fight) {
+      if (!camp || urgent || rivalNearby || health < (activeCamp ? .44 : .66)
+        || (!activeCamp && hero.mana < hero.maxMana * .25)) {
+        activeCamp = false;
+        return false;
+      }
+      if (!activeCamp && state.matchTime < checkCampAt) return false;
+      const travel = (distanceBetween(hero, camp) + distanceBetween(camp, lane))
+        / toWorldSpeed(getMoveSpeed(hero));
+      if (!activeCamp && travel > 13) return false;
+      const targets = vision.camp(camp.id)
+        .sort((a, b) => (a.hp + distanceBetween(hero, a) * .5) - (b.hp + distanceBetween(hero, b) * .5));
+      if (waveApproaching && (!activeCamp || !targets.some((unit) => unit.hp < 130))) {
+        activeCamp = false;
+        return false;
+      }
+      if (targets.length) {
+        activeCamp = true;
+        fight(targets);
+        return true;
+      }
+      if (vision.point(camp) && distanceBetween(hero, camp) < 125) {
+        activeCamp = false;
+        checkCampAt = state.nextNeutralAt;
+        return false;
+      }
+      activeCamp = true;
+      moveTo(camp, 42);
+      return true;
+    },
+  };
+}

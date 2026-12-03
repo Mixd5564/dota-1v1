@@ -102,7 +102,7 @@ function spawnCamp(state, camp, random) {
       attackDamage: damage, attackRange: range ?? 72, attackCooldown: 1.65, attackPoint: .33,
       projectileSpeed: range ? 730 : 0, moveSpeed: 315, turnRate: 9, radius: 15, armor: 0,
       visionRadius: LEASH_RADIUS,
-      waypoints: [], pathDestination: null, aggroTargetId: null, outsideSince: null, returning: false,
+      waypoints: [], pathDestination: null, campState: 'idle', aggroTargetId: null, outsideSince: null, returning: false,
       healReadyAt: state.matchTime, lightningReadyAt: state.matchTime,
     });
     state.neutrals.push(unit);
@@ -143,7 +143,20 @@ export function aggroNeutralCamp(state, target, attacker) {
     || attacker.team === target.team) return;
   for (const unit of state.neutrals) {
     if (unit.campId !== target.campId || !unit.alive || unit.returning) continue;
+    unit.campState = 'aggro';
     unit.aggroTargetId = attacker.id;
+  }
+}
+
+function returnCamp(state, unit) {
+  for (const member of state.neutrals) {
+    if (!member.alive || member.campId !== unit.campId || member.campState !== 'aggro') continue;
+    member.campState = 'returning';
+    member.proximityBlockId = member.aggroTargetId;
+    member.aggroTargetId = null;
+    member.outsideSince = null;
+    member.returning = true;
+    setAttackTarget(member);
   }
 }
 
@@ -212,11 +225,12 @@ function chainLightning(state, caster, target, dealMagicDamage) {
 
 export function updateNeutral(state, unit, dt, attack, dealMagicDamage) {
   const camp = state.map.camps.find(({ id }) => id === unit.campId);
-  if (!unit.returning && !unit.aggroTargetId && state.matchTime >= (unit.reaggroAt ?? -Infinity)) {
+  if (unit.campState === 'idle' && state.matchTime >= (unit.reaggroAt ?? -Infinity)) {
     let nearest, range = PROXIMITY_AGGRO;
     for (const id of ['radiantHero', 'direHero']) {
       const hero = state.entities[id];
-      if (!hero.alive || isInvisible(hero) || hero.modifiers.cyclone) continue;
+      if (!hero.alive || isInvisible(hero) || hero.modifiers.cyclone
+        || !isInsideCamp(camp, hero.x, hero.y)) continue;
       const distance = distanceBetween(unit, hero);
       if (id === unit.proximityBlockId) {
         if (distance <= PROXIMITY_AGGRO + 32) continue;
@@ -231,19 +245,16 @@ export function updateNeutral(state, unit, dt, attack, dealMagicDamage) {
   }
   const target = state.entities[unit.aggroTargetId];
   const inside = isInsideCamp(camp, unit.x, unit.y);
-  if (unit.aggroTargetId) {
+  if (unit.campState === 'aggro') {
     if (inside) unit.outsideSince = null;
     else unit.outsideSince ??= state.matchTime;
     if (!target?.alive || isInvisible(target) || distanceBetween(camp, target) > LEASH_RADIUS
       || (unit.outsideSince != null && state.matchTime - unit.outsideSince >= LEASH_TIME - EPSILON)) {
-      unit.proximityBlockId = unit.aggroTargetId;
-      unit.aggroTargetId = null;
-      unit.outsideSince = null;
-      unit.returning = true;
+      returnCamp(state, unit);
     }
   }
   if (!unit.returning && unit.variant === 'trollPriest') healCamp(state, unit);
-  if (unit.aggroTargetId) {
+  if (unit.campState === 'aggro') {
     if (unit.variant === 'harpyStormcrafter') chainLightning(state, unit, target, dealMagicDamage);
     if (target.alive && !target.modifiers.cyclone) {
       setAttackTarget(unit, target.id);
@@ -258,10 +269,11 @@ export function updateNeutral(state, unit, dt, attack, dealMagicDamage) {
     return;
   }
   setAttackTarget(unit);
-  if (!unit.returning) return;
+  if (unit.campState !== 'returning') return;
   followPath(unit, unit.home.x, unit.home.y, dt, 0, 0, state.trees);
   if (distanceBetween(unit, unit.home) <= 1e-7) {
     unit.returning = false;
+    unit.campState = 'idle';
     unit.reaggroAt = state.matchTime + RETURN_GRACE;
   }
 }

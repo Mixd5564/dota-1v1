@@ -5,7 +5,7 @@ import { instantiateHeroModel, tintGlbHero } from './glbHeroLoader.js';
 import { createPudgeActor } from './pudgeModel.js';
 import { loadModel } from './modelLoader.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { createActorModel, HERO_MODEL_SCALE } from './actorModels.js';
+import { createActorModel, HERO_MODEL_SCALE, LANE_CREEP_MODEL_SCALE } from './actorModels.js';
 const shapes = {
   arch: new T.TorusGeometry(1, .16, 5, 12, Math.PI),
   roof: new T.ConeGeometry(1, 2, 4).rotateY(Math.PI / 4),
@@ -104,8 +104,8 @@ export const heights = {
   tower: 116,
   building: 110,
   fountain: 110,
-  creep_melee: 27,
-  creep_ranged: 32,
+  creep_melee: 33 * LANE_CREEP_MODEL_SCALE,
+  creep_ranged: 36 * LANE_CREEP_MODEL_SCALE,
   courier: 42,
   ward: 32,
   rune: 38,

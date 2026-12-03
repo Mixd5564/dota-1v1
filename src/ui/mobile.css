@@ -251,6 +251,20 @@
 [data-interface="mobile"] .ability-grid > .aghanim-panel { left: calc(var(--m-vitals-left) + 231px); }
 [data-interface="mobile"] .talent-plus { border-radius: 50%; min-width: 13px; padding: 0; text-align: center; }
 [data-interface="mobile"] .hero-actions .ability-tooltip { display: none; }
+[data-interface="mobile"] .hero-actions .mobile-description .ability-tooltip {
+  display: block;
+  position: fixed;
+  inset: auto auto calc(var(--m-bottom) + 52px) 50%;
+  transform: translateX(-50%);
+  width: min(292px, calc(100vw - 24px));
+  max-height: calc(100dvh - var(--m-top) - var(--m-bottom) - 70px);
+  overflow: auto;
+  overscroll-behavior: contain;
+  touch-action: pan-y;
+  pointer-events: auto;
+  z-index: 8;
+}
+[data-interface="mobile"] .ability-grid > .mobile-description { z-index: 6; }
 [data-interface="mobile"] .hero-actions :is(.aghanim-panel:focus, .innate:focus-within) .ability-tooltip {
   display: block;
   top: calc(100% + 6px);
@@ -272,8 +286,9 @@
 [data-interface="mobile"] .talent-row button { min-height: 39px; }
 [data-interface="mobile"] .talent-row kbd { display: none; }
 [data-interface="mobile"] .hero-effects {
+  --m-effect-top: calc(var(--m-top) + 104px);
   position: fixed;
-  inset: calc(var(--m-top) + 104px) auto auto 50%;
+  inset: var(--m-effect-top) auto auto 50%;
   width: min(390px, 60vw);
   transform: translateX(-50%);
   min-height: 0;
@@ -281,17 +296,23 @@
   gap: 4px;
 }
 [data-interface="mobile"] .quick-pause:not([hidden]) ~ .hero-console .hero-effects {
-  top: calc(var(--m-top) + 142px);
+  --m-effect-top: calc(var(--m-top) + 142px);
 }
+[data-interface="mobile"] .hero-effects:has(.innate-effect:is(.mobile-description, :focus-within)) { z-index: 6; }
 [data-interface="mobile"] .effect-icon { width: 26px; height: 26px; pointer-events: none; }
 [data-interface="mobile"] .innate-effect .effect-icon { pointer-events: auto; }
-[data-interface="mobile"] .innate-effect .effect-icon:focus ~ .ability-tooltip {
+[data-interface="mobile"] .innate-effect:is(.mobile-description, :focus-within) .ability-tooltip {
   display: block;
   top: calc(100% + 4px);
   bottom: auto;
   left: 50%;
   transform: translateX(-50%);
-  width: min(230px, 42vw);
+  width: min(310px, calc(100vw - 24px));
+  max-height: calc(100dvh - var(--m-effect-top) - 38px - var(--m-dock-y) - var(--m-item));
+  overflow: auto;
+  overscroll-behavior: contain;
+  touch-action: pan-y;
+  pointer-events: auto;
   z-index: 7;
 }
 [data-interface="mobile"] .ability-grid > .ability[data-slot] {
@@ -527,6 +548,12 @@
   --m-bevel: inset 0 0 0 2px #10181b, inset 0 2px 3px #8fbec166, 0 2px 4px #000b;
 }
 [data-interface="mobile"] .mobile-deny svg { color: #acdad9; }
+[data-interface="mobile"] .mobile-control-layer > .mobile-stop {
+  right: calc(var(--m-right) + var(--m-attack) + 120px);
+  bottom: var(--m-bottom);
+  width: 44px;
+  height: 36px;
+}
 [data-interface="mobile"] :is(.mobile-center, .mobile-pause) { top: calc(var(--m-top) + 39px); height: var(--m-utility-size); }
 [data-interface="mobile"] .mobile-control-layer > .mobile-center { right: var(--m-right); width: 68px; grid-auto-flow: column; align-items: center; gap: 4px; }
 [data-interface="mobile"] .mobile-pause { right: calc(var(--m-right) + 72px); width: var(--m-utility-size); }

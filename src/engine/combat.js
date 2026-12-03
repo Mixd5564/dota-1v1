@@ -3,7 +3,7 @@ import {
 } from './config.js';
 import { gainSouls, soulDamage, updateAbilities } from './abilities.js';
 import { getAttackPoint, getFrostAttackTimeFactor, magicDamage, syncAttackCooldown } from './attributes.js';
-import { chooseCreepTarget } from './creeps.js';
+import { updateLaneCreepOrder } from './creeps.js';
 import { COURIER_BOUNTY, COURIER_RESPAWN_TIME } from './courier.js';
 import { checkMatchResult } from './gameState.js';
 import { gainGraftFlesh, isPudge } from './heroes/pudge.js';
@@ -177,15 +177,15 @@ function updateHero(state, hero, dt, random) {
 
 function updateCreep(state, creep, dt, random) {
   const { x, y } = creep;
-  const target = chooseCreepTarget(state, creep);
-  setAttackTarget(creep, target?.id);
+  const target = updateLaneCreepOrder(state, creep);
   if (!target) {
-    followPath(creep, creep.destination.x, creep.destination.y, dt, 0, 0, state.trees);
+    const point = creep.laneReturn ?? creep.destination;
+    followPath(creep, point.x, point.y, dt, 0, 0, state.trees);
   } else if (inRange(creep, target)) {
     aimAndAttack(state, creep, target, dt, random);
   } else {
     creep.windupRemaining = null;
-    followPath(creep, target.x, target.y, dt, creep.attackRange, 0, state.trees);
+    followPath(creep, target.x, target.y, dt, creep.attackRange, 12, state.trees);
   }
   const ally = state.entities[`${creep.team}Hero`];
   if (ally.alive && resolveAlliedHeroCollision(creep, ally, x, y, state.trees)) {

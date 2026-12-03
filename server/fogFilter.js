@@ -45,6 +45,8 @@ export function fogFilter(state, side, knownTrees = new Map(), knownCamps = new 
       targetY,
       pathDestination,
       lastSeenAttackPoint,
+      chaseOrigin,
+      laneReturn,
       wardOrder,
       faceTarget,
       runeTargetId,

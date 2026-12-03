@@ -465,10 +465,11 @@
   align-items: center;
   justify-content: center;
   gap: 1px;
-  color: #ff9291;
+  color: #ddd5c8;
 }
-.hero-attribute.agi { color: #a4e5a1; background: #263d2b; }
-.hero-attribute.int { color: #9bd4ff; }
+[data-primary-attribute="str"] .hero-attribute.str { color: #ff9a91; background: #492927; }
+[data-primary-attribute="agi"] .hero-attribute.agi { color: #a4e5a1; background: #263d2b; }
+[data-primary-attribute="int"] .hero-attribute.int { color: #9bd4ff; background: #223b52; }
 .hero-attribute svg { flex: 0 0 11px; aspect-ratio: 1; fill: currentColor; fill-opacity: .18; stroke: currentColor; stroke-width: 1.65; }
 .hero-identity .ability-tooltip { left: 0; transform: none; width: min(250px, calc(100vw - 24px)); }
 .hero-attribute + .hero-attribute { border-left: 1px solid #a68e6735; }
@@ -966,6 +967,8 @@ body:has(#hero-hud.game-ui-hidden) #world-overlay { visibility: hidden; }
 .ability-tooltip span { display: block; white-space: pre-line; margin-top: 3px; }
 .ability-tooltip strong { display: block; color: var(--hud-gold); font-size: 13px; }
 .ability-tooltip small { color: var(--hud-muted); }
+.ability-scale:not(:empty) { margin-top: 6px; color: #c4bcb0; line-height: 1.4; }
+.ability-scale .active-rank { color: #fff0c9; }
 .attribute-row { margin-top: 3px; color: #e5e5db; }
 .attribute-row.current-attribute { color: var(--hud-gold); }
 .attribute-breakdown {
@@ -1521,6 +1524,7 @@ body:has(#hero-hud.game-ui-hidden) #world-overlay { visibility: hidden; }
 .changelog-list {
   overflow-y: auto;
   overscroll-behavior: contain;
+  touch-action: pan-y;
   scrollbar-width: thin;
   scrollbar-color: #8b7455 #171b21;
   padding: 14px clamp(10px, 3vw, 22px) 20px;

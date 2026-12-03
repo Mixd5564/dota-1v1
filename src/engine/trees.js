@@ -242,6 +242,22 @@ export function treeDetour(unit, waypoint, trees) {
     best = { x: candidateX, y: candidateY };
     cost = length;
   }
+  // Two touching collision circles can block both of the usual tangent points.
+  for (const distance of [32, 16, 8]) {
+    if (best) break;
+    for (let step = 1; step <= 12; step++) {
+      const direction = heading + step * Math.PI / 6;
+      const candidate = { x: x + Math.cos(direction) * distance, y: y + Math.sin(direction) * distance };
+      if (!isGroundPointWalkable(candidate.x, candidate.y, radius)
+        || firstTreeHit(unit, candidate.x, candidate.y, trees)) continue;
+      const edge = resolveCliffCollision(x, y, candidate.x, candidate.y, radius, false);
+      if (Math.hypot(edge.x - candidate.x, edge.y - candidate.y) > 1e-7) continue;
+      const length = Math.hypot(candidate.x - waypoint.x, candidate.y - waypoint.y);
+      if (length >= cost) continue;
+      best = candidate;
+      cost = length;
+    }
+  }
   return best;
 }
 

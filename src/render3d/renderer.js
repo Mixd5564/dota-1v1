@@ -11,7 +11,7 @@ import { makeTerrain } from './terrain3d.js';
 import { model, heights, tintModel, warmHeroTints, animateTower, disposeModel, TOWER_CRYSTAL_Y, INVISIBILITY_STEPS } from './models3d.js';
 import { animateNeutral, createNeutralModel, neutralHeights } from './neutralModels.js';
 import { animateActor } from './animations3d.js';
-import { HERO_MODEL_SCALE, setActorLow } from './actorModels.js';
+import { HERO_MODEL_SCALE, LANE_CREEP_MODEL_SCALE, setActorLow } from './actorModels.js';
 import { loadModel } from './modelLoader.js';
 import { disposeGlbHero, fadeGlbHero, preloadHeroModel, setGlbHeroShadows, setGlbWingProgress } from './glbHeroLoader.js';
 import { RUNES } from '../engine/runes.js';
@@ -371,7 +371,8 @@ export function createRenderer(canvas, fog, camera) {
             if (fade < 1) {
               const rig = a.mesh.userData.rig;
               if (rig?.glb) fadeGlbHero(rig, rig.pudgeSkin ? 1 - T.MathUtils.smoothstep(fade, .38, 1) : 1 - fade);
-              else a.mesh.scale.setScalar((u.type === 'hero' ? HERO_MODEL_SCALE : 1) * (1 - fade));
+              else a.mesh.scale.setScalar((u.type === 'hero' ? HERO_MODEL_SCALE
+                : rig?.laneCreep ? LANE_CREEP_MODEL_SCALE : 1) * (1 - fade));
               const fall = rig?.pudgeSkin ? T.MathUtils.smoothstep(fade, 0, .74) : fade;
               a.mesh.rotation.z = fall * 1.4;
               a.mesh.position.y = terrainHeight(u.x, u.y) + (rig?.pudgeSkin ? fall * 15 - fade * 5 : -fade * 12);
@@ -393,7 +394,7 @@ export function createRenderer(canvas, fog, camera) {
           applyActorGraphics(mesh, graphics);
           const rig = mesh.userData.rig;
           if (rig?.glb) fadeGlbHero(rig, 1);
-          mesh.scale.setScalar(1);
+          mesh.scale.setScalar(rig?.laneCreep ? LANE_CREEP_MODEL_SCALE : 1);
           mesh.rotation.set(0, 0, 0);
           a = {
             mesh,
@@ -421,7 +422,7 @@ export function createRenderer(canvas, fog, camera) {
         if (a.deathTime !== undefined) {
           if (rig?.glb) fadeGlbHero(rig, 1);
           delete a.deathTime;
-          a.mesh.scale.setScalar(1);
+          a.mesh.scale.setScalar(rig?.laneCreep ? LANE_CREEP_MODEL_SCALE : 1);
           a.mesh.rotation.x = a.mesh.rotation.z = 0;
           a.lift = 0;
           a.x = u.x;
@@ -442,7 +443,8 @@ export function createRenderer(canvas, fog, camera) {
         if (u.structure) animateTower(a.mesh, t, night);
         a.hit.position.copy(a.mesh.position);
         a.hit.position.y += a.height / 2 + (rig?.glb ? lift : 0);
-        a.hit.scale.set(u.radius || 12, a.height / 2, u.radius || 12);
+        const hitRadius = (u.radius || 12) * (rig?.laneCreep ? LANE_CREEP_MODEL_SCALE : 1);
+        a.hit.scale.set(hitRadius, a.height / 2, hitRadius);
         a.hit.updateMatrixWorld();
         if (u.alive) camera.colliders.push(a.hit);
         if (blobs.visible && blobs.count < blobs.instanceMatrix.count

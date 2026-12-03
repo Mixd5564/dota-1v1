@@ -4,7 +4,6 @@ import { canBuyItem, getAvailableItems, getEnergyItem, isItemReserved, ITEMS } f
 import { distanceBetween } from './movement.js';
 import { getNextAffordableQuickbuyItem } from './quickbuy.js';
 import { inRange } from './targeting.js';
-import { isEntityVisible } from './vision.js';
 
 const BUILDS = {
   medium: ['bottle', 'boots', 'wraith_band'],
@@ -17,7 +16,7 @@ const PUDGE_BUILDS = {
   unfair: ['bottle', 'phase_boots', 'blink_dagger', 'kaya_and_sange', 'cyclone', AGHANIM.scepter.id],
 };
 
-export function createBotEconomy(engine, hero, rival, fountain) {
+export function createBotEconomy(engine, hero, fountain, vision) {
   const { state } = engine;
   const courier = state.couriers[hero.team];
   const difficulty = state.botDifficulty;
@@ -78,13 +77,12 @@ export function createBotEconomy(engine, hero, rival, fountain) {
     if (advanced && time >= 0 && upgrade >= 3 && !hero.hasAghsShard && !has(AGHANIM.shard.id)) buy(AGHANIM.shard.id);
   }
 
-  function dispatch(inCombat) {
+  function dispatch(inCombat, rival) {
     if (!courier.alive) return;
     const time = state.matchTime;
-    const rivalVisible = rival.alive && isEntityVisible(state, hero.team, rival);
-    const danger = advanced && ((rivalVisible && distanceBetween(courier, rival) < rival.attackRange + 100)
+    const danger = advanced && ((rival && distanceBetween(courier, rival) < rival.attackRange + 100)
       || state.map.towers.some(({ id, faction }) => faction !== hero.team
-        && state.entities[id].alive && inRange(state.entities[id], courier)));
+        && inRange(state.entities[id], courier) && vision.unit(state.entities[id]) && state.entities[id].alive));
     if (danger) {
       if (courier.status === 'delivering') {
         engine.commandCourierReturn(hero.team);
@@ -93,7 +91,7 @@ export function createBotEconomy(engine, hero, rival, fountain) {
       holdCourierUntil = time + 2.5;
       return;
     }
-    if (time < holdCourierUntil || (advanced && inCombat && rivalVisible && distanceBetween(hero, rival) < 160)) return;
+    if (time < holdCourierUntil || (advanced && inCombat && rival && distanceBetween(hero, rival) < 160)) return;
     if (hero.stash.some(Boolean) || (courier.cargo.length && hero.inventory.concat(hero.backpack).includes(null))) {
       const sent = engine.commandCourierDeliver(hero.team);
       if (sent && advanced && distanceBetween(courier, hero) > 720) engine.commandCourierBoost(hero.team);
@@ -137,9 +135,9 @@ export function createBotEconomy(engine, hero, rival, fountain) {
   }
 
   return {
-    update(health, inCombat) {
+    update(health, inCombat, rival) {
       shop(health, inCombat);
-      dispatch(inCombat);
+      dispatch(inCombat, rival);
       equipSupply(health, inCombat);
       use(health, inCombat);
     },

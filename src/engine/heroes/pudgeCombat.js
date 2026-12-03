@@ -44,10 +44,12 @@ export function getPudgeAbilityStats(hero, slot) {
   };
   const shard = hero.hasAghsShard ? PUDGE.aghanim.shard : null;
   const bonusTime = getTalentBonus(hero, 'dismemberDuration');
+  const strengthScale = dismember.strength[i];
   return {
     ...base, range: dismember.range + (shard?.extraRange ?? 0),
     duration: dismember.duration + bonusTime, creepDuration: dismember.creepDuration + bonusTime,
-    dps: (dismember.dps[i] + dismember.strength[i] * getAttribute(hero, 'str').total) * (1 + getTalentBonus(hero, 'dismemberDamage')),
+    strengthScale,
+    dps: (dismember.dps[i] + strengthScale * getAttribute(hero, 'str').total) * (1 + getTalentBonus(hero, 'dismemberDamage')),
     mana: getManaCost(hero, dismember.mana[i]), cooldown: getCooldown(hero, dismember.cooldown[i] - (shard?.cooldownReduction ?? 0)),
   };
 }

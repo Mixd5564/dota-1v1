@@ -77,9 +77,10 @@ function isRevealed(state, entity, team) {
   return entity.alive && entity.revealUntil?.[team] > state.matchTime + EPSILON;
 }
 
-function visitSources(state, team, visit) {
+function visitSources(state, team, visit, alliedOnly = false) {
   for (const unit of state.units) {
     if (!unit.alive) continue;
+    if (alliedOnly && (unit.team !== team || unit.type === 'courier')) continue;
     const radius = unit.team === team ? unit.visionRadius ?? getVisionRadius(unit.type, state.dayNight?.phase)
       : isRevealed(state, unit, team) && state.units.some((ally) => ally.team === team && ally.alive
         && (ally.x - unit.x) ** 2 + (ally.y - unit.y) ** 2 <= (unit.attackRange ?? 0) ** 2
@@ -100,6 +101,26 @@ export function isPointVisible(state, team, x, y) {
     sourceCanSee(state, sx, sy, radius, height, flying, x, y, elevation));
 }
 
+export function createBotVision(state, team) {
+  const point = ({ x, y }) => {
+    const elevation = getElevation(x, y);
+    return visitSources(state, team, (sx, sy, radius, height, flying) =>
+      sourceCanSee(state, sx, sy, radius, height, flying, x, y, elevation), true);
+  };
+  const unit = (entity) => entity?.team === team || Boolean(entity && point(entity)
+    && (!isInvisible(entity) || hasTrueSight(state, team, entity.x, entity.y)));
+  return {
+    point,
+    unit,
+    entity(id) {
+      const entity = state.entities[id];
+      return unit(entity) ? entity : null;
+    },
+    runes: () => state.runes.filter(unit),
+    camp: (id) => state.neutrals.filter((neutral) => neutral.campId === id && unit(neutral) && neutral.alive),
+  };
+}
+
 export function hasTrueSight(state, team, x, y) {
   const inRange = (source, radius) => source?.alive !== false && source?.team === team
     && (source.x - x) ** 2 + (source.y - y) ** 2 <= radius ** 2 + EPSILON;
@@ -107,7 +128,7 @@ export function hasTrueSight(state, team, x, y) {
     const source = state.entities[id];
     if (source && inRange(source, source.trueSight)) return true;
   }
-  return state.wards.some((ward) => ward.sentry
+  return state.wards.some((ward) => ward.team === team && ward.sentry
     && ward.expiresAt > state.matchTime + EPSILON && inRange(ward, SENTRY_TRUE_SIGHT));
 }
 

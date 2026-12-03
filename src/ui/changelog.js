@@ -1,6 +1,7 @@
 import { GAME_VERSION } from '../engine/config.js';
-import { CHANGELOG } from './changelogData.js';
+import { CHANGELOG, hasReleaseDetails, RELEASE_DETAILS } from './changelogData.js';
 import { escapeLabel } from './labels.js';
+import { bindPress } from './mobileInput.js';
 
 export function createChangelog(root) {
   root.insertAdjacentHTML('beforeend', `
@@ -22,13 +23,17 @@ export function createChangelog(root) {
               <h3>${escapeLabel(title)}</h3>
             </header>
             <ul>${items.map((item) => `<li>${escapeLabel(item)}</li>`).join('')}</ul>
+            ${hasReleaseDetails(version) ? `<details class="changelog-details">
+              <summary>Подробнее</summary>
+              <ul>${RELEASE_DETAILS[version].map((item) => `<li>${escapeLabel(item)}</li>`).join('')}</ul>
+            </details>` : ''}
           </article>
         `).join('')}
       </div>
     </dialog>`);
   const dialog = root.querySelector('#game-changelog');
   const list = dialog.querySelector('.changelog-list');
-  dialog.querySelector('.changelog-close').addEventListener('click', () => dialog.close());
+  bindPress(dialog.querySelector('.changelog-close'), () => dialog.close());
   dialog.addEventListener('click', (event) => {
     if (event.target !== dialog) return;
     const { left, top, right, bottom } = dialog.getBoundingClientRect();

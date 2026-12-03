@@ -1,6 +1,6 @@
-import { LANE_CREEP_MOVE_SPEED } from './config.js';
+import { ITEM_RANGE_SCALE, LANE_CREEP_MOVE_SPEED } from './config.js';
 import { createUnit } from './entities.js';
-import { laneToWorld } from './map.js';
+import { laneToWorld, worldToLane } from './map.js';
 import { distanceBetween, moveUnit, resolveAlliedHeroCollision } from './movement.js';
 import { getMoveSpeed, toWorldSpeed } from './modifiers.js';
 import { inRange, isEnemy, setAttackTarget } from './targeting.js';
@@ -8,7 +8,7 @@ import { hasLineOfSight, isEntityVisible, isInvisible } from './vision.js';
 import { isStructure, isStructureInvulnerable } from './structures.js';
 
 const WAVE_INTERVAL = 30;
-export const CREEP_AGGRO_RANGE = 285;
+export const CREEP_AGGRO_RANGE = Math.round(500 * ITEM_RANGE_SCALE);
 const CHASE_RANGE = 440;
 const AGGRO_DURATION = 2.3;
 const AGGRO_COOLDOWN = 3;
@@ -39,7 +39,7 @@ function spawnWave(state) {
         kind, destination, moveSpeed: LANE_CREEP_MOVE_SPEED, turnRate: 12,
         waypoints: [], pathDestination: null,
         angle: direction === 1 ? -Math.PI / 4 : 3 * Math.PI / 4,
-        aggroTargetId: null, aggroUntil: 0,
+        laneState: 'march', laneOffset: across, aggroTargetId: null, aggroUntil: 0,
       };
       state.creeps.push(creep);
       state.units.push(creep);
@@ -61,9 +61,12 @@ export function updateWaves(state, dt) {
 export function drawCreepAggro(state, hero) {
   if (state.matchTime < hero.creepAggroReadyAt - 1e-8) return;
   for (const creep of state.creeps) {
-    if (!isEnemy(hero, creep) || distanceBetween(hero, creep) > CREEP_AGGRO_RANGE + 1e-8) continue;
+    if (!isEnemy(hero, creep) || distanceBetween(hero, creep) > CREEP_AGGRO_RANGE + 1e-8
+      || !canSee(state, creep, hero)) continue;
     creep.aggroTargetId = hero.id;
     creep.aggroUntil = state.matchTime + AGGRO_DURATION;
+    creep.laneState = 'heroAggro';
+    creep.chaseOrigin ??= { x: creep.x, y: creep.y };
     setAttackTarget(creep, hero.id);
     hero.creepAggroReadyAt = state.matchTime + AGGRO_COOLDOWN;
   }
@@ -102,7 +105,7 @@ function nearbyCreepTarget(state, creep, excludedId) {
 export function chooseCreepTarget(state, creep) {
   const forced = state.entities[creep.aggroTargetId];
   if (state.matchTime < creep.aggroUntil - 1e-8 && isEnemy(creep, forced) && !forced.modifiers?.cyclone
-    && distanceBetween(creep, forced) <= CHASE_RANGE && canSee(state, creep, forced)) return forced;
+    && withinLeash(creep, forced) && canSee(state, creep, forced)) return forced;
   creep.aggroTargetId = null;
   const excluded = state.matchTime < creep.deaggroUntil ? creep.deaggroId : null;
   const candidate = nearbyCreepTarget(state, creep, excluded);
@@ -112,10 +115,35 @@ export function chooseCreepTarget(state, creep) {
   const current = state.entities[creep.attackTargetId];
   // Keep the wave in combat with its engaged target until it loses contact or a hero needs defense.
   if (!defendingHero && current?.type === 'creep' && current.id !== excluded && isEnemy(creep, current)
-    && !current.modifiers?.cyclone && distanceBetween(creep, current) <= CHASE_RANGE && canSee(state, creep, current)) {
+    && !current.modifiers?.cyclone && withinLeash(creep, current) && canSee(state, creep, current)) {
     return current;
   }
-  return candidate;
+  return candidate && withinLeash(creep, candidate) ? candidate : undefined;
+}
+
+function withinLeash(creep, target) {
+  return distanceBetween(creep, target) <= CHASE_RANGE
+    && (!creep.chaseOrigin || distanceBetween(creep.chaseOrigin, target) <= CHASE_RANGE);
+}
+
+export function updateLaneCreepOrder(state, creep) {
+  const target = chooseCreepTarget(state, creep);
+  if (target) {
+    creep.chaseOrigin ??= { x: creep.x, y: creep.y };
+    creep.laneState = target.id === creep.aggroTargetId ? 'heroAggro' : 'combat';
+    creep.laneReturn = null;
+  } else if (creep.laneState === 'combat' || creep.laneState === 'heroAggro') {
+    const { along } = worldToLane(creep.x, creep.y);
+    creep.laneReturn = laneToWorld(along, creep.laneOffset ?? worldToLane(creep.destination.x, creep.destination.y).across);
+    creep.chaseOrigin = null;
+    creep.laneState = 'returnToLane';
+  }
+  if (creep.laneReturn && distanceBetween(creep, creep.laneReturn) <= 8) {
+    creep.laneReturn = null;
+    creep.laneState = 'march';
+  }
+  setAttackTarget(creep, target?.id);
+  return target;
 }
 
 export function dropCreepAggro(state, hero) {
@@ -146,9 +174,20 @@ export function separateCreeps(creeps, dt, entities, trees) {
       const minimum = a.radius + b.radius;
       if (Math.abs(dx) >= minimum || Math.abs(dy) >= minimum) continue;
       const distance = Math.hypot(dx, dy);
-      const push = Math.max(0, minimum - distance) * Math.min(0.5, 10 * dt);
-      const x = distance ? dx / distance * push : push;
-      const y = distance ? dy / distance * push : 0;
+      const push = Math.max(0, minimum - distance) * Math.min(0.5, 14 * dt);
+      let x = distance ? dx / distance * push : push;
+      let y = distance ? dy / distance * push : 0;
+      const target = a.kind === 'melee' && b.kind === 'melee' && a.team === b.team
+        && a.attackTargetId === b.attackTargetId && entities?.[a.attackTargetId];
+      if (target) {
+        const tx = target.x - (a.x + b.x) / 2, ty = target.y - (a.y + b.y) / 2;
+        const length = Math.hypot(tx, ty);
+        if (length > 1e-6) {
+          const sign = dx * -ty + dy * tx < 0 ? -1 : 1;
+          x = x * .5 - ty / length * push * sign;
+          y = y * .5 + tx / length * push * sign;
+        }
+      }
       moveUnit(a, a.x - x, a.y - y, false, trees);
       moveUnit(b, b.x + x, b.y + y, false, trees);
     }

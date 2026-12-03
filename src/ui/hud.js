@@ -34,6 +34,7 @@ import { createTalentPanel, TALENT_MARKUP } from './talentPanel.js';
 import { bindPress } from './mobileInput.js';
 import { MOBILE_ICONS } from './mobileIcons.js';
 import { castSectorPath, getCastProgress } from './castProgress.js';
+import { getAbilityScale, getInnateScale, primaryAttribute, scaleMarkup } from './abilityScales.js';
 
 const DEBUG_INTERVAL_MS = 100;
 const compactDecimal = (value) => Number(value.toFixed(1));
@@ -212,10 +213,17 @@ function describe(slot, stats) {
 }
 
 function describePudge(slot, stats) {
-  if (slot === 'Q') return `${compactDecimal(stats.damage)} чистого урона · дальность ${compactDecimal(stats.range)}, радиус захвата ${compactDecimal(stats.radius)}.\nРуна возвращает затраченную ману.`;
+  if (slot === 'Q') return `${compactDecimal(stats.damage)} чистого урона · дальность ${stats.range}, радиус захвата ${stats.radius}.\nРуна возвращает затраченную ману.`;
   if (slot === 'W') return `${compactDecimal(stats.dps)} маг. урона/с · радиус ${compactDecimal(stats.radius)} · −${Math.round(stats.slow * 100)}% скорости.`;
   if (slot === 'E') return `Блокирует ${compactDecimal(stats.block)} урона за попадание в течение ${compactDecimal(stats.duration)} с.`;
   return `${compactDecimal(stats.dps)} маг. урона/с и лечение · ${compactDecimal(stats.duration)} с на герое, ${compactDecimal(stats.creepDuration)} с на крипе.\nДальность ${compactDecimal(stats.range)}.`;
+}
+
+function drawAbilityScale(element, rows) {
+  const markup = scaleMarkup(rows);
+  if (element.scaleMarkup === markup) return;
+  element.scaleMarkup = markup;
+  element.innerHTML = markup;
 }
 
 export function createHUD(root, engine, onRematch = () => {}, {
@@ -282,7 +290,7 @@ export function createHUD(root, engine, onRematch = () => {}, {
       <div class="creep-score"><span>LH/DN</span> <strong data-field="creepScore"></strong></div>
     </section>
     ${SANDBOX_MARKUP}
-    <div class="hero-console">
+    <div class="hero-console" data-duelist="${defaultHero.id}" data-primary-attribute="${defaultHero.primaryAttribute}">
       <span class="inspection-label" data-field="inspection-label" hidden>ОСМОТР · F1 — свой герой</span>
       <div class="hero-effects" aria-label="Эффекты героя">
         <div class="hero-effect innate-effect" data-effect="innate" hidden>
@@ -295,6 +303,7 @@ export function createHUD(root, engine, onRematch = () => {}, {
                 <div><strong data-field="innate-name">${escapeLabel(defaultHero.innate.name)}</strong><small>ВРОЖДЁННАЯ СПОСОБНОСТЬ</small></div>
               </div>
               <p class="graft-tooltip" data-field="graft-detail"></p>
+              <div class="ability-scale graft-tooltip" data-field="graft-scale"></div>
               <p>Добивания, денаи и убийства героев дают души. Каждая душа увеличивает урон атаки.</p>
               <dl class="innate-current">
                 <div><dt>Души</dt><dd data-field="soul-total"></dd></div>
@@ -358,6 +367,7 @@ export function createHUD(root, engine, onRematch = () => {}, {
           ${Object.entries(HERO_ATTRIBUTE_DETAILS).map(([key, [title]]) =>
             `<span class="hero-attribute ${key}" aria-label="${title}">${STAT_ICONS[key]}<b data-field="hero-${key}"></b></span>`).join('')}
           <div class="ability-tooltip" id="hero-attributes-tip" role="tooltip"><strong>Атрибуты героя</strong>
+            <span data-field="primary-attribute-label">Основной атрибут — ${HERO_ATTRIBUTE_DETAILS[defaultHero.primaryAttribute][0]}</span>
             ${Object.entries(HERO_ATTRIBUTE_DETAILS).map(([key, [, detail]]) =>
               `<span><b data-field="${key}-breakdown"></b><br>${detail}</span>`).join('')}
           </div>
@@ -373,6 +383,7 @@ export function createHUD(root, engine, onRematch = () => {}, {
             <div class="ability-tooltip" id="ability-tip-innate" role="tooltip">
               <strong data-field="innate-button-name"></strong>
               <span data-field="innate-description"></span>
+              <div class="ability-scale" data-field="innate-scale"></div>
             </div>
           </div>
           ${ABILITY_SLOTS.map((slot) => {
@@ -391,6 +402,7 @@ export function createHUD(root, engine, onRematch = () => {}, {
                   <strong>${name}</strong><small>${slot === 'P' ? 'Пассивная' : 'Активная'}</small>
                   <div class="tooltip-costs" ${slot === 'P' ? 'hidden' : ''}><b data-field="mana-tip-${slot}"></b><b data-field="cooldown-tip-${slot}"></b></div>
                   <span></span>
+                  <div class="ability-scale" data-field="ability-scale-${slot}"></div>
                 </div>
               </div>`;
           }).join('')}
@@ -599,6 +611,16 @@ export function createHUD(root, engine, onRematch = () => {}, {
   root.querySelector('.shop-close').addEventListener('click', () => setShopOpen(false));
   const drawShop = createShop(root, engine, fields);
   const tooltipTriggers = '[aria-describedby], .hero-attributes, .hero-stat-list, .aghanim-panel';
+  let mobileDescription;
+  function showMobileDescription(wrapper) {
+    mobileDescription?.classList.toggle('mobile-description', false);
+    mobileDescription = wrapper;
+    mobileDescription.classList.toggle('mobile-description', true);
+    root.classList.toggle('descriptions-dismissed', false);
+  }
+  bindPress(innateEffect.querySelector('.effect-icon'), () => {
+    if (isMobile()) showMobileDescription(innateEffect);
+  }, isMobile);
   root.addEventListener('pointerover', (event) => {
     if (!isMobile() && event.target.closest(tooltipTriggers)) root.classList.toggle('descriptions-dismissed', false);
   });
@@ -611,6 +633,8 @@ export function createHUD(root, engine, onRematch = () => {}, {
         .some((tip) => tip.checkVisibility?.({ visibilityProperty: true })
           ?? (tip.getClientRects().length > 0 && getComputedStyle(tip).visibility === 'visible'));
     talentPanel.close();
+    mobileDescription?.classList.toggle('mobile-description', false);
+    mobileDescription = null;
     root.classList.toggle('descriptions-dismissed', true);
     const focused = root.ownerDocument?.activeElement;
     if (focused?.closest?.(tooltipTriggers) && root.contains(focused)) focused.blur();
@@ -763,9 +787,9 @@ export function createHUD(root, engine, onRematch = () => {}, {
       const { hero } = engine.state;
       if (!inspectedUnit()) engine.levelUpAbility(hero.id, heroDefinition(hero.heroId).abilities[slot]?.key);
     }, isMobile);
-    if (slot !== 'P') bindPress(icon, () => {
-      if (!inspectedUnit() && !(isMobile() && (isPudge(engine.state.hero) || 'QWE'.includes(slot)))) onUseAbility(slot);
-    }, () => isMobile() && !isPudge(engine.state.hero) && (slot === 'D' || slot === 'R'));
+    if (slot !== 'P') icon.addEventListener('click', () => {
+      if (!inspectedUnit() && !isMobile()) onUseAbility(slot);
+    });
     return {
       slot, wrapper, icon, upgrade, timer: wrapper.querySelector('.cooldown'),
       rank: wrapper.querySelector('.ability-rank'),
@@ -857,6 +881,9 @@ export function createHUD(root, engine, onRematch = () => {}, {
     syncOverlay,
     setSettingsMode: modal.setMobile,
     dismissDescriptions,
+    showMobileAbilityDescription(button) {
+      showMobileDescription(button.closest('.ability'));
+    },
     drawCast,
     resetItemDrag,
     toggleQuickPause,
@@ -927,6 +954,9 @@ export function createHUD(root, engine, onRematch = () => {}, {
       if (shownHero !== definition) {
         shownHero = definition;
         heroConsole.dataset.duelist = definition.id;
+        const primary = primaryAttribute(definition.id);
+        heroConsole.dataset.primaryAttribute = primary;
+        setText(fields['primary-attribute-label'], `Основной атрибут — ${HERO_ATTRIBUTE_DETAILS[primary][0]}`);
         heroConsole.dataset.abilityCount = slots.filter(({ slot }) => definition.abilities[slot]).length;
         for (const id of AGHANIM_ITEMS) setText(fields[`aghanim-detail-${id}`], heroItemDescription(ITEMS[id], hero));
         const innate = definition.innate;
@@ -1160,6 +1190,9 @@ export function createHUD(root, engine, onRematch = () => {}, {
       const manaRegen = isHero ? getEffectiveManaRegen(hero) : unit.modifiers.neutralManaAura?.manaPerSecond ?? 0;
       setText(fields['mana-regen'], formatRegen(manaRegen));
       const wtf = isWtfMode(engine.state, hero);
+      const innateScale = getInnateScale(hero);
+      drawAbilityScale(fields['innate-scale'], innateScale);
+      drawAbilityScale(fields['graft-scale'], pudge ? innateScale : []);
       for (const { slot, wrapper, icon, upgrade, timer, rank, tooltip, manaCost } of slots) {
         const ability = definition.abilities[slot];
         if (!ability) continue;
@@ -1194,6 +1227,12 @@ export function createHUD(root, engine, onRematch = () => {}, {
         const next = requiredLevel && hero.level < requiredLevel ? `\nСледующий ранг с уровня ${requiredLevel}` : '';
         const shortage = lowSouls ? `\nНужно ${stats.souls} душ · сейчас ${hero.souls}` : '';
         setText(tooltip, (pudge ? describePudge(slot, stats) : describe(slot, stats)) + next + shortage);
+        const scale = fields[`ability-scale-${slot}`];
+        if (scale.heroId !== hero.heroId || Object.keys(stats).some((field) => stats[field] !== scale.stats[field])) {
+          scale.heroId = hero.heroId;
+          scale.stats = stats;
+          drawAbilityScale(scale, getAbilityScale(hero, slot, stats));
+        }
       }
     },
   };
