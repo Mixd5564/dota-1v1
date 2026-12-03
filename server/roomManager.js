@@ -61,13 +61,15 @@ export function createRoomManager({ graceMs = 45000, loadTimeoutMs = 15000, pick
     tokens.delete(p.token);
     peers.delete(p.socket);
     room.match?.forfeit(p.side);
+    room.match?.stop();
+    room.match = null;
     room.players = room.players.filter((player) => player !== p);
     room.host = room.players[0];
     if (!room.host) {
-      room.match?.stop();
       rooms.delete(room.code);
     } else {
       room.host.ready = false;
+      room.host.rematch = false;
       broadcast(room);
     }
   }

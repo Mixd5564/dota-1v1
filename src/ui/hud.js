@@ -933,9 +933,14 @@ export function createHUD(root, engine, onRematch = () => {}, {
         const by = engine.pauseBy;
         setText(pauseLabel, by ? `ПАУЗА · ${by}` : 'ПАУЗА');
         const players = engine.room?.players ?? [];
-        rematch.textContent = players.find(p => p.side === player.team)?.rematch ? 'Ожидание соперника...' :
-          players.some(p => p.rematch) ? 'Соперник предлагает реванш' : 'Реванш';
-      } else rematch.textContent = 'Реванш';
+        rematch.disabled = players.length < 2;
+        rematch.textContent = rematch.disabled ? 'Соперник вышел'
+          : players.find(p => p.side === player.team)?.rematch ? 'Ожидание соперника...'
+            : players.some(p => p.rematch) ? 'Соперник предлагает реванш' : 'Реванш';
+      } else {
+        rematch.disabled = false;
+        rematch.textContent = 'Реванш';
+      }
       root.querySelector('.swap-rematch').hidden = engine.state.mode !== 'multiplayer';
       drawMatchResult();
       sandboxPanel.draw(isMenuOpen());

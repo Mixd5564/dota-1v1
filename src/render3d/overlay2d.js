@@ -1,6 +1,6 @@
 import { COMBAT_TEXT_DURATION } from '../engine/config.js';
 import { getArmorReduction } from '../engine/modifiers.js';
-import { isPointVisible } from '../engine/vision.js';
+import { isEntityVisible, isPointVisible } from '../engine/vision.js';
 import { DEFAULT_HERO_ID, getHeroDef } from '../engine/heroes/index.js';
 const TEXT_COLORS = { gold: '#ffda74', damage: '#ff9a86', deny: '#92e8ff', camp_stack: '#ffe099' };
 const DAMAGE_OFFSETS = [[0, 0], [-18, -11], [18, -11], [-28, -23], [28, -23], [0, -35], [-20, -44], [20, -44]];
@@ -188,7 +188,8 @@ export function overlay(canvas) {
       ctx.lineWidth = 3.5;
       ctx.lineJoin = 'round';
       for (const t of state.combatTexts) {
-        if (!isPointVisible(state, state.hero.team, t.x, t.originY ?? t.y)) continue;
+        if (!state.serverVisibility && ((t.unitId && !isEntityVisible(state, state.hero.team, state.entities[t.unitId]))
+          || !isPointVisible(state, state.hero.team, t.x, t.originY ?? t.y))) continue;
         const damage = t.kind === 'damage';
         const height = damage ? 39 + t.age * 30 : 45 + t.age * 40;
         const p = camera.worldToScreen(t.x, t.y, height, screenPoint);

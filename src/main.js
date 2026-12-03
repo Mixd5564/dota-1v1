@@ -285,7 +285,7 @@ function frame(now) {
     camera.tick(dt);
   }
   input.updateRightRepeat();
-  sound.playEvents(engine.consumeSoundEvents());
+  sound.playEvents(engine.consumeSoundEvents(), engine.state.entities);
   const options = settings.getSettings();
   if (portrait) {
     nextMobileFrame = undefined;

@@ -19,7 +19,8 @@ export function getLevelProgress({ level, xp }) {
 }
 
 export function addCombatText(state, unit, text, kind, offset = 24) {
-  state.combatTexts.push({ originY: unit.y, x: unit.x, y: unit.y - unit.radius - offset, text, kind, age: 0 });
+  state.combatTexts.push({ originY: unit.y, x: unit.x, y: unit.y - unit.radius - offset,
+    ...(unit.type === 'hero' && { unitId: unit.id }), text, kind, age: 0 });
 }
 
 export function grantXp(state, hero, amount) {

@@ -7,7 +7,7 @@ import { queueVisual } from './visualEvents.js';
 import { addItemEffect, chargeEnergyItem } from './items.js';
 import { clearPath } from './movement.js';
 import { getFeastAttackSpeed, getFeastCastSpeed, getSoulLimit, getTalentBonus } from './talents.js';
-import { cancelTpOrder } from './tp.js';
+import { interruptChannels } from './channels.js';
 import { isStructure } from './structures.js';
 
 import { SHADOW_FIEND } from './heroes/shadowFiend.js';
@@ -185,14 +185,18 @@ export function estimateRequiemDamage(hero, target, cast) {
   return cast.damage * hits.length;
 }
 
-function releaseRequiem(state, hero, cast) {
+function releaseRequiem(state, hero, cast, deathSouls) {
   queueSound(state, 'requiem_release', hero);
-  addItemEffect(state, 'requiem', hero, false);
-  const canReturn = hasActiveScepter(hero);
+  if (!deathSouls) addItemEffect(state, 'requiem', hero, false);
+  const canReturn = !deathSouls && hasActiveScepter(hero);
   const castEffects = { collapsed: false, healed: false };
   const slowDuration = 2.5 + getTalentBonus(hero, 'requiemSlowDuration');
-  for (const angle of requiemAngles(hero, cast)) {
+  const angles = deathSouls
+    ? Array.from({ length: deathSouls }, (_, i) => cast.angle + i * Math.PI * 2 / deathSouls)
+    : requiemAngles(hero, cast);
+  for (const angle of angles) {
     state.soulWaves.push({
+      id: state.soulWaveSequence = (state.soulWaveSequence ?? 0) + 1,
       x: hero.x, y: hero.y, angle, distance: 0, radius: WAVE_RADIUS,
       casterId: hero.id, damage: cast.damage, hitIds: new Set(), canReturn,
       casterDeaths: state.matchStats[hero.team].deaths,
@@ -201,18 +205,26 @@ function releaseRequiem(state, hero, cast) {
   }
 }
 
+export function loseSoulsOnDeath(state, hero) {
+  const lost = Math.floor(hero.souls * NECROMASTERY.deathLossFraction);
+  hero.souls -= lost;
+  if (!isPudge(hero) && hero.abilities.requiem && lost > 0) {
+    releaseRequiem(state, hero, { ...getAbilityStats(hero, 'R'), angle: hero.angle }, lost);
+  }
+}
+
 function fearHero(state, target) {
   const previous = target.modifiers.fear?.remaining ?? 0;
   const duration = Math.min(REQUIEM_FEAR.cap, previous + REQUIEM_FEAR.perWave);
   target.modifiers.fear = { remaining: duration, duration };
   if (previous > 0) return;
-  target.casting = target.faceTarget = target.runeTargetId = target.wardOrder = target.treeOrder = target.itemOrder = null;
+  interruptChannels(state, target);
+  target.faceTarget = target.runeTargetId = target.wardOrder = target.treeOrder = target.itemOrder = target.dismemberOrder = null;
   target.joystick = null;
   target.lastSeenAttackPoint = target.windupRemaining = null;
   target.holdPosition = target.directionalMove = false;
   setAttackTarget(target);
   clearPath(target);
-  cancelTpOrder(target);
   target.attackMove = false;
   if (target === state.hero) state.attackMove = false;
 }
@@ -295,6 +307,7 @@ export function updateAbilities(state, dt, dealMagicDamage, dealAttackDamage) {
       continue;
     }
     if (!wtf) hero.mana -= cast.mana;
+    hero.lastSpell = { slot: cast.slot, time: state.matchTime };
     const cooldown = cast.slot === 'R'
       ? requiemCooldown(cast.rank - 1, cast.cooldownMultiplier, hasActiveScepter(hero)) : cast.cooldown;
     hero.abilityCooldowns[cast.slot] = wtf ? 0 : cooldown;

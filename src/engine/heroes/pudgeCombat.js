@@ -7,7 +7,7 @@ import { pickupRune } from '../runes.js';
 import { queueSound } from '../soundEvents.js';
 import { getTalentBonus } from '../talents.js';
 import { isEnemy, setAttackTarget } from '../targeting.js';
-import { finishTp } from '../tp.js';
+import { endDismember, interruptChannels } from '../channels.js';
 import { queueVisual } from '../visualEvents.js';
 import { isEntityVisible } from '../vision.js';
 import { isPudge, PUDGE, PUDGE_SPELLS } from './pudge.js';
@@ -68,8 +68,8 @@ export function canDismemberTarget(state, hero, target) {
 
 function interrupt(state, target) {
   if (target.type === 'hero') {
-    finishTp(state, target);
-    target.casting = target.faceTarget = target.runeTargetId = target.wardOrder = target.treeOrder = target.itemOrder = null;
+    interruptChannels(state, target);
+    target.faceTarget = target.runeTargetId = target.wardOrder = target.treeOrder = target.itemOrder = null;
     target.dismemberOrder = target.joystick = null;
     target.holdPosition = target.directionalMove = target.attackMove = false;
     if (target === state.hero) state.attackMove = false;
@@ -188,6 +188,7 @@ function advanceHook(state, hook, dt, damage, kill) {
         }
         if (target.alive) {
           hook.targetId = target.id;
+          hook.targetTeleport = target.teleportSequence;
           target.modifiers.hookPull = { permanent: true, attackerId: caster.id, hookId: hook.id,
             duration: hook.distance / hook.speed, remaining: hook.distance / hook.speed };
         }
@@ -204,11 +205,15 @@ function advanceHook(state, hook, dt, damage, kill) {
   const fraction = hook.latchDistance > EPS ? hook.distance / hook.latchDistance : 0;
   const x = hook.x + (hook.offsetX ?? 0) * fraction;
   const y = hook.y + (hook.offsetY ?? 0) * fraction;
-  if (unit?.alive && unit.modifiers.hookPull?.hookId === hook.id) {
+  if (unit?.alive && !unit.modifiers.cyclone && unit.teleportSequence === hook.targetTeleport
+    && unit.modifiers.hookPull?.hookId === hook.id) {
     displace(unit, x, y);
     unit.modifiers.hookPull.remaining = hook.distance / hook.speed;
     if (hook.distance <= EPS) delete unit.modifiers.hookPull;
-  } else if (hook.targetId) delete hook.targetId;
+  } else if (hook.targetId) {
+    if (unit?.modifiers.hookPull?.hookId === hook.id) delete unit.modifiers.hookPull;
+    delete hook.targetId;
+  }
   if (rune) {
     rune.x = x;
     rune.y = y;
@@ -228,9 +233,7 @@ function updateDismember(state, hero, dt, magicDamage) {
   const debuff = target?.modifiers.dismembered;
   if (!target?.alive || target.modifiers.cyclone || debuff?.attackerId !== hero.id
     || !hero.alive || isDisabled(hero) || cast?.kind !== 'dismember') {
-    if (debuff?.attackerId === hero.id) delete target.modifiers.dismembered;
-    if (cast?.kind === 'dismember') hero.casting = null;
-    hero.channelTargetId = null;
+    endDismember(state, hero);
     return;
   }
   const dtUsed = Math.min(dt, cast.remaining);
@@ -244,13 +247,12 @@ function updateDismember(state, hero, dt, magicDamage) {
   if (cast.elapsed + EPS >= PUDGE_SPELLS.dismember.tick || cast.remaining <= EPS) {
     const amount = magicDamage(state, hero, target, cast.dps * cast.elapsed);
     if (amount > 0 && hero.alive) restoreHealth(hero, amount);
-    queueVisual(state, 'dismember_hit', target, { endX: hero.x, endY: hero.y });
+    if (target.alive) queueVisual(state, 'dismember_hit', target, { endX: hero.x, endY: hero.y,
+      unitId: target.id, casterId: hero.id });
     cast.elapsed = 0;
   }
   if (!target.alive || cast.remaining <= EPS) {
-    delete target.modifiers.dismembered;
-    hero.casting = null;
-    hero.channelTargetId = null;
+    endDismember(state, hero, !target.alive);
   }
 }
 

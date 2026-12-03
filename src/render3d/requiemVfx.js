@@ -214,11 +214,12 @@ export function createRequiemVfx(scene) {
     },
     draw(p) {
       if (body.count >= CAPACITY) return;
-      const progress = p.distance / WAVE_RANGE;
+      const distance = p.distance ?? WAVE_RANGE * .5;
+      const progress = distance / WAVE_RANGE;
       const returning = Boolean(p.returning);
       const opacity = returning || p.canReturn ? 1 : Math.min(1, (1 - progress) * 6 + .1);
-      const turn = returning ? Math.max(0, 1 - p.distance / 58) : 0;
-      const length = Math.min(63, 24 + p.distance * .52);
+      const turn = returning ? Math.max(0, 1 - distance / 58) : 0;
+      const length = Math.min(63, 24 + distance * .52);
       const height = terrainHeight(p.x, p.y);
       const index = body.count++;
       style.setXYZW(index, p.angle * 1.8, opacity, Number(returning), turn);

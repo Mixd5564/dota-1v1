@@ -160,7 +160,7 @@ test('T1 prefers an attacking unit and an initial allied-hero defense beats that
   assert.equal(game.direT1.attackTargetId, game.radiantHero.id);
 });
 
-test('T1 prefers creeps, defends a hero on hit, and drops aggro on a full-HP ally click', () => {
+test('T1 prefers creeps, defends a hero on the attack order, and drops aggro on a full-HP ally click', () => {
   const game = setup();
   placeHero(game, 550);
   Object.assign(game.direHero, laneToWorld(690));
@@ -171,8 +171,7 @@ test('T1 prefers creeps, defends a hero on hit, and drops aggro on a full-HP all
   game.update(0.01);
   assert.equal(game.direT1.attackTargetId, nearest.id);
   game.issueAttackCommand(game.direHero.id);
-  game.update(0.25);
-  assert.equal(game.direT1.attackTargetId, nearest.id);
+  assert.equal(game.direT1.attackTargetId, game.radiantHero.id);
   game.update(0.4);
   assert.equal(game.direT1.attackTargetId, game.radiantHero.id);
   assert.equal(full.hp, full.maxHp);

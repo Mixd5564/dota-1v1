@@ -25,7 +25,8 @@ import { isStructureInvulnerable, updateBackdoor } from './structures.js';
 import { getSoulLimit, learnTalent, nextTalentTier } from './talents.js';
 import { canDeny, isEnemy, setAttackTarget } from './targeting.js';
 import { JOYSTICK_LEASE, joystickIntent, pickDenyTarget, pickLastHitTarget, pickSmartAttackTarget } from './touchControls.js';
-import { dropTowerAggro } from './towers.js';
+import { defendAgainstHeroHit, dropTowerAggro } from './towers.js';
+import { endDismember, releaseDismemberTarget } from './channels.js';
 import { canPlantTree, findTreeApproachPath, updateTrees } from './trees.js';
 import { cancelTpOrder, finishTp, getTpTargets, startTp } from './tp.js';
 import { isEntityVisible, isPointVisible } from './vision.js';
@@ -73,6 +74,7 @@ export function createEngine({ random = Math.random, botEnabled = true, mode, bo
   }
 
   function halt(unit) {
+    endDismember(state, unit);
     unit.casting = null;
     unit.dismemberOrder = null;
     unit.directionalMove = false;
@@ -203,9 +205,11 @@ export function createEngine({ random = Math.random, botEnabled = true, mode, bo
       }
     } else if (target.type === 'hero') {
       drawCreepAggro(state, unit);
+      defendAgainstHeroHit(state, unit, target);
     }
     unit.attackMove = false;
     unit.mobileDeny = mobileDeny;
+    endDismember(state, unit);
     unit.casting = null;
     unit.faceTarget = null;
     unit.runeTargetId = null;
@@ -309,9 +313,12 @@ export function createEngine({ random = Math.random, botEnabled = true, mode, bo
     for (const id of effects) delete target.modifiers[id];
     if (hero !== target) halt(hero);
     halt(target);
+    releaseDismemberTarget(state, target);
+    delete target.modifiers.hookPull;
     target.holdPosition = false;
     cancelTpOrder(target);
     target.modifiers.cyclone = { remaining: spec.duration, duration: spec.duration, attackerId: hero.id, self: hero === target };
+    state.projectiles = state.projectiles.filter(({ targetId }) => targetId !== target.id);
     aggroNeutralCamp(state, target, hero);
     return true;
   }
@@ -337,6 +344,7 @@ export function createEngine({ random = Math.random, botEnabled = true, mode, bo
     hero.teleportSequence = (hero.teleportSequence ?? 0) + 1;
     hero.x = hero.targetX = destination.x;
     hero.y = hero.targetY = destination.y;
+    state.projectiles = state.projectiles.filter(({ targetId }) => targetId !== hero.id);
     item.cooldown = isWtfMode(state, hero) ? 0 : getCooldown(hero, BLINK_COOLDOWN);
     item.fullSellTimer = 0;
     addItemEffect(state, 'blink', origin, false, true);
@@ -461,6 +469,8 @@ export function createEngine({ random = Math.random, botEnabled = true, mode, bo
         'flightStartedAt', 'boostUntil', 'boostReadyAt', 'fortifiedHitAt', 'backdoorHitAt',
         'aggroUntil', 'deaggroUntil', 'reaggroAt']) shift(unit, field);
       shift(unit.treeOrder ?? unit.wardOrder ?? unit.itemOrder, 'checkedAt');
+      shift(unit.lastAttack, 'time');
+      shift(unit.lastSpell, 'time');
       if (unit.type === 'neutral') {
         for (const field of ['outsideSince', 'healReadyAt', 'lightningReadyAt']) shift(unit, field);
       }

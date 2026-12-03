@@ -81,11 +81,20 @@ export function prepareShadowFiendRig(scene) {
 
 export function shadowFiendCast(actor, unit, time, state) {
   const cast = unit.casting;
+  const spell = unit.lastSpell;
+  if (spell && actor.spellTime !== spell.time) {
+    actor.spellTime = spell.time;
+    actor.releasedSlot = spell.slot;
+    actor.releasedAt = spell.time;
+    if (spell.slot === 'R') actor.wingReleasedAt = spell.time;
+  }
   if (actor.sfCast && (!cast || actor.sfCast.slot !== cast.slot)) {
     const previous = actor.sfCast;
     const earliest = previous.ends - .075;
     let released;
-    if (previous.slot === 'R') {
+    if (spell?.slot === previous.slot && spell.time >= earliest) {
+      released = spell.time;
+    } else if (previous.slot === 'R') {
       const cue = state?.itemEffects.find((effect) => effect.id === 'requiem' && effect.team === unit.team
         && effect.expiresAt - ITEM_EFFECT_DURATION >= earliest);
       if (cue) released = cue.expiresAt - ITEM_EFFECT_DURATION;

@@ -22,7 +22,42 @@ function observedTrees(state, point, known) {
   return result;
 }
 
-export function fogFilter(state, side, knownTrees = new Map(), knownCamps = new Set()) {
+function visibleHook(state, hook, side, point, knownId, visible) {
+  const { id, x, y, angle, team, casterId, targetId, returning } = hook;
+  const caster = knownId(casterId);
+  const rune = hook.runeId && state.runes.find((rune) => rune?.id === hook.runeId);
+  const base = { id, angle, team, casterId: caster, targetId: knownId(targetId), returning,
+    runeId: rune && visible(rune) ? rune.id : null };
+  if (team === side) return { ...base, x, y, originX: hook.originX, originY: hook.originY, handVisible: true };
+
+  const distance = Math.hypot(x - hook.originX, y - hook.originY);
+  if (!caster && distance < 36) return null;
+  const samples = Math.max(1, Math.ceil(distance / 16));
+  const tipVisible = point(hook);
+  const segments = [];
+  let segment;
+  for (let n = 0; n <= samples; n++) {
+    const t = n / samples;
+    // Sight of the ground beneath an unseen caster does not expose the attachment point.
+    if (!caster && t > 0 && distance * (1 - t) < 36) break;
+    const sample = { x: x + (hook.originX - x) * t, y: y + (hook.originY - y) * t };
+    if (point(sample)) {
+      if (!segment) {
+        segment = { x: sample.x, y: sample.y, originX: sample.x, originY: sample.y };
+        segments.push(segment);
+      }
+      segment.originX = sample.x;
+      segment.originY = sample.y;
+    } else segment = null;
+  }
+  const front = segments[0];
+  if (!front) return null;
+  const back = segments.at(-1);
+  const handVisible = Boolean(caster && back.originX === hook.originX && back.originY === hook.originY);
+  return { ...base, ...front, tipVisible, segments, handVisible };
+}
+
+export function fogFilter(state, side, knownTrees = new Map(), knownCamps = new Set(), knownRunes = new Map()) {
   const visible = (u) => isEntityVisible(state, side, u);
   const point = (p) => isPointVisible(state, side, p.x, p.y);
   const hero = state.entities[side + 'Hero'];
@@ -37,6 +72,15 @@ export function fogFilter(state, side, knownTrees = new Map(), knownCamps = new 
   const visibleIds = new Set(visibleUnits.map(({ id }) => id));
   for (const ward of wards) visibleIds.add(ward.id);
   const knownId = (id) => visibleIds.has(id) ? id : null;
+  const runes = state.runes.map((rune, i) => {
+    if (visible(rune)) {
+      knownRunes.set(i, { ...rune });
+      return rune;
+    }
+    const remembered = knownRunes.get(i);
+    if (remembered && point(remembered)) knownRunes.delete(i);
+    return null;
+  });
   const entities = visibleUnits.map((unit) => {
     // Movement orders and paths can point into fog even while their owner is visible.
     const {
@@ -47,6 +91,9 @@ export function fogFilter(state, side, knownTrees = new Map(), knownCamps = new 
       lastSeenAttackPoint,
       chaseOrigin,
       laneReturn,
+      laneState,
+      laneOffset,
+      campState,
       wardOrder,
       faceTarget,
       runeTargetId,
@@ -147,35 +194,27 @@ export function fogFilter(state, side, knownTrees = new Map(), knownCamps = new 
     wardShop: { [side]: state.wardShop[side] },
     nextRuneAt: state.nextRuneAt,
     nextWaveAt: state.nextWaveAt,
-    runes: state.runes.map((r) => (visible(r) ? r : null)),
+    runes,
+    runeMemory: [...knownRunes].filter(([i]) => !runes[i]).map(([, rune]) => rune),
     wards,
     neutralCampMarkers: observeNeutralCamps(state, side, knownCamps),
     trees: observedTrees(state, point, knownTrees),
-    projectiles: state.projectiles.filter(point).map(({ id, x, y, angle, kind, team, attackerId, flightDistance, remainingDistance }) =>
-      ({ id, x, y, angle, kind, team, attackerId: knownId(attackerId), flightDistance, remainingDistance })),
-    hooks: state.hooks.filter((hook) => hook.team === side || point(hook)).map((hook) => {
-      const { id, x, y, angle, team, casterId, targetId, returning } = hook;
-      let originX = hook.originX, originY = hook.originY;
-      if (team !== side && !point({ x: originX, y: originY })) {
-        originX = x;
-        originY = y;
-        const samples = Math.ceil(hook.distance / 20);
-        for (let i = 1; i < samples; i++) {
-          const sample = { x: x + (hook.originX - x) * i / samples, y: y + (hook.originY - y) * i / samples };
-          if (!point(sample)) break;
-          originX = sample.x;
-          originY = sample.y;
-        }
+    projectiles: state.projectiles.filter(point).map(({ id, x, y, angle, kind, team, attackerId, flightDistance, remainingDistance, launch }) => {
+      const attacker = knownId(attackerId);
+      const shot = { id, x, y, angle, kind, team, attackerId: attacker, launch: attacker ? launch ?? null : null };
+      if (kind === 'blood_grenade') {
+        const traveled = flightDistance - remainingDistance;
+        const origin = { x: x - traveled * Math.cos(angle), y: y - traveled * Math.sin(angle) };
+        const showFlight = team === side || (attacker && point(origin));
+        shot.flightDistance = showFlight ? flightDistance : null;
+        shot.remainingDistance = showFlight ? remainingDistance : null;
       }
-      const rune = hook.runeId && state.runes.find((rune) => rune?.id === hook.runeId);
-      return {
-        id, x, y, angle, team, casterId: knownId(casterId), targetId: knownId(targetId),
-        runeId: rune && visible(rune) ? rune.id : null, originX, originY, returning,
-      };
+      return shot;
     }),
+    hooks: state.hooks.map((hook) => visibleHook(state, hook, side, point, knownId, visible)).filter(Boolean),
     itemEffects: state.itemEffects.filter((effect) => {
-      if (effect.id === 'level_up') return visibleIds.has(effect.unitId);
-      if (effect.unitId && (effect.id === 'soul_gain' || effect.activation) && !visibleIds.has(effect.unitId)) return false;
+      if (effect.unitId && !knownId(effect.unitId) || effect.casterId && !knownId(effect.casterId)) return false;
+      if (effect.id === 'level_up') return true;
       return effect.id === 'ancient_collapse' || (point(effect)
         && (effect.endX === undefined || isPointVisible(state, side, effect.endX, effect.endY)));
     })
@@ -186,15 +225,20 @@ export function fogFilter(state, side, knownTrees = new Map(), knownCamps = new 
       })
       .map((effect) => effect.unitId && !knownId(effect.unitId) ? { ...effect, unitId: null } : effect),
     razeBursts: state.razeBursts.filter(point),
-    soulWaves: state.soulWaves
-      .filter(point)
-      .map(({ x, y, angle, distance, returning, canReturn }) => ({ x, y, angle, distance, returning: Boolean(returning), canReturn })),
-    combatTexts: state.combatTexts.filter((p) => isPointVisible(state, side, p.x, p.originY ?? p.y)),
+    soulWaves: state.soulWaves.filter(point).map(({ id, x, y, angle, distance, returning, canReturn, casterId, originX, originY }) => {
+      // The exact travel distance and world heading locate the origin of a spell.
+      const showDistance = state.entities[casterId]?.team === side
+        || (knownId(casterId) && point({ x: originX, y: originY }));
+      return { id, x, y, angle, distance: showDistance ? distance : null, returning: Boolean(returning), canReturn };
+    }),
+    combatTexts: state.combatTexts.filter((p) => (!p.unitId || knownId(p.unitId))
+      && isPointVisible(state, side, p.x, p.originY ?? p.y)),
     moveMarkers: state.moveMarkers.filter(marker => marker.team === side),
     soundEvents: state.soundEvents
       .filter(
         (p) =>
-          p.global || p.team === side || (!['buy', 'sell', 'error', 'gold'].includes(p.id) && point(p)),
+          p.global || p.team === side || (!['buy', 'sell', 'error', 'gold'].includes(p.id)
+            && (!p.unitId || knownId(p.unitId)) && point(p)),
       )
       .map((p) => ({
         id: ['victory', 'defeat'].includes(p.id)
@@ -203,6 +247,7 @@ export function fogFilter(state, side, knownTrees = new Map(), knownCamps = new 
             : 'defeat'
           : p.id,
         team: p.team,
+        unitId: knownId(p.unitId),
         audibleForRadiant: true,
       })),
   };

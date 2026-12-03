@@ -59,6 +59,7 @@
 .pick-hint { grid-area: 2 / 1; color: #dbc39c; font-size: .82em; text-align: center; }
 .pick-hint:empty { display: none; }
 .pick-room-bar { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; align-items: center; gap: 5px 12px; }
+.pick-room-bar:has(.pick-room-options[open]) { position: relative; z-index: 2; }
 .pick-room-bar .room-slots div { padding: 4px 8px; }
 .pick-room-bar .room-slots strong { overflow-wrap: anywhere; }
 .pick-room-options { position: relative; }

@@ -1,7 +1,8 @@
 import {
   COMBAT_TEXT_DURATION, FOUNTAIN_REJUVENATION, HERO_KILL_GOLD, HERO_RESPAWN_TIME, HIGH_GROUND_MISS_CHANCE, isItemEnabled, NECROMASTERY, SANDBOX_RESPAWN_TIME,
 } from './config.js';
-import { gainSouls, soulDamage, updateAbilities } from './abilities.js';
+import { gainSouls, loseSoulsOnDeath, soulDamage, updateAbilities } from './abilities.js';
+import { interruptChannels, releaseDismemberTarget } from './channels.js';
 import { getAttackPoint, getFrostAttackTimeFactor, magicDamage, syncAttackCooldown } from './attributes.js';
 import { updateLaneCreepOrder } from './creeps.js';
 import { COURIER_BOUNTY, COURIER_RESPAWN_TIME } from './courier.js';
@@ -19,7 +20,7 @@ import { queueSound } from './soundEvents.js';
 import { queueVisual } from './visualEvents.js';
 import { canDeny, inRange, isEnemy, nearestEnemyIn, setAttackTarget } from './targeting.js';
 import { chooseTowerTarget, defendAgainstHeroHit } from './towers.js';
-import { advanceTp, finishTp } from './tp.js';
+import { advanceTp } from './tp.js';
 import { isEntityVisible, revealAttacker } from './vision.js';
 import { updateSellTimers } from './sellback.js';
 import { isStructure, isStructureInvulnerable, mitigateBackdoor, updateStructureHealth } from './structures.js';
@@ -60,7 +61,12 @@ function aimAndAttack(state, unit, target, dt, random) {
   const damage = attackDamageAgainst(unit, target);
   aggroNeutralCamp(state, target, unit);
   revealAttacker(state, unit, target);
-  if (unit.type === 'hero') queueSound(state, 'attack_launch', unit);
+  if (unit.type === 'hero') {
+    const hand = unit.hookInFlight ? 0 : (unit.nextAttackHand ?? 0);
+    unit.lastAttack = { hand, time: state.matchTime };
+    unit.nextAttackHand = 1 - hand;
+    queueSound(state, 'attack_launch', unit);
+  }
 
   if (!unit.projectileSpeed) {
     impact(state, unit.id, target, damage, false);
@@ -76,6 +82,7 @@ function aimAndAttack(state, unit, target, dt, random) {
     attackerId: unit.id,
     targetId: target.id,
     team: unit.team,
+    ...(unit.type === 'hero' && { launch: unit.lastAttack }),
     speed: unit.projectileSpeed,
     damage,
     isMiss: unit.type !== 'fountain' && target.type !== 'ward' && isUphill && random() < HIGH_GROUND_MISS_CHANCE,
@@ -215,6 +222,8 @@ function kill(state, unit, killer) {
   setAttackTarget(unit);
   unit.windupRemaining = null;
   unit.cooldownRemaining = 0;
+  releaseDismemberTarget(state, unit);
+  if (unit.type === 'hero') interruptChannels(state, unit);
   unit.modifiers = {};
   if (unit.type === 'courier') {
     unit.status = 'dead';
@@ -231,9 +240,7 @@ function kill(state, unit, killer) {
     syncAttackCooldown(unit);
     state.matchStats[unit.team].deaths++;
     unit.respawnTimer = state.mode === 'sandbox' ? SANDBOX_RESPAWN_TIME : HERO_RESPAWN_TIME;
-    finishTp(state, unit);
     clearPath(unit);
-    unit.casting = null;
     unit.dismemberOrder = null;
     unit.faceTarget = null;
     unit.runeTargetId = null;
@@ -242,7 +249,7 @@ function kill(state, unit, killer) {
     unit.itemOrder = null;
     unit.lastSeenAttackPoint = null;
     unit.revealUntil = null;
-    unit.souls -= Math.floor(unit.souls * NECROMASTERY.deathLossFraction);
+    loseSoulsOnDeath(state, unit);
     if (killer && killer.team !== unit.team && killer.team in state.score) {
       state.score[killer.team]++;
       const type = state.score.radiant + state.score.dire === 1 ? 'first_blood' : 'hero_kill';
@@ -380,7 +387,7 @@ function impact(state, attackerId, target, attackDamage, isMiss, kind) {
   const damage = physicalDamage(state, target, attackDamage);
   dealDamage(state, attacker, target, damage);
   if (kind && kind !== 'neutral_frost') queueVisual(state, 'projectile_impact', target, {
-    kind, team: attacker?.team ?? target.team,
+    kind, team: attacker?.team ?? target.team, unitId: target.id,
   });
   if (target.alive && !target.fortified && damage > 0 && kind === 'neutral_frost') {
     const timeFactor = getFrostAttackTimeFactor(target);
@@ -455,6 +462,9 @@ export function updateCombat(state, dt, random) {
   updateBasiliusAura(state);
   for (const unit of state.units) {
     if (unit.type === 'hero') {
+      if (unit.modifiers.cyclone || unit.modifiers.fear || unit.modifiers.stun || isRestrained(unit)) {
+        if (unit.casting || unit.tpChannel || unit.channelTargetId) interruptChannels(state, unit);
+      }
       const { tpSlot } = unit;
       tpSlot.cooldown = tpSlot.cooldown > dt + EPSILON ? tpSlot.cooldown - dt : 0;
     }

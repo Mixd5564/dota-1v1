@@ -117,6 +117,7 @@ export function effects(scene) {
       return m;
     }
     const visible = (p) => isPointVisible(state, state.hero.team, p.x, p.y);
+    const visiblePacket = (p) => state.serverVisibility || visible(p);
     const nearby = (p) => !camera || Math.abs(p.x - camera.focus.x) < camera.distance * 1.3
       && Math.abs(p.y - camera.focus.y) < camera.distance * 1.1;
     function column(p, width, height, color, strength) {
@@ -152,14 +153,14 @@ export function effects(scene) {
       return m;
     }
     flightFrame++;
-    for (const p of state.projectiles) if (nearby(p) && visible(p)) {
+    for (const p of state.projectiles) if (nearby(p) && visiblePacket(p)) {
       if (p.kind === 'fountain') {
         trail(p, 9, 42, p.team === 'radiant' ? 0x72f4ff : 0xff753d, 38);
         mark(p, 8, 0xfff0b3, orb, 38);
         continue;
       }
       if (p.kind === 'blood_grenade') {
-        const progress = 1 - p.remainingDistance / Math.max(1, p.flightDistance);
+        const progress = p.flightDistance == null ? .5 : 1 - p.remainingDistance / Math.max(1, p.flightDistance);
         const height = 17 + Math.sin(Math.PI * progress) * 67;
         mark(p, 9, 0xa52539, orb, height).rotation.z = progress * 12;
         trail(p, 4, 17, 0xff5969, height);
@@ -181,8 +182,8 @@ export function effects(scene) {
         const rig = actor?.mesh.userData.rig;
         let flight = attackFlights.get(p.id);
         if (!flight && p.id !== undefined) {
-          const hand = laneShot ? rig?.muzzle : rig?.attackHands?.[actor.attackHand ?? 0];
-          const fromHand = hand && (laneShot || time - (actor.attackReleasedAt ?? -Infinity) < .14);
+          const hand = laneShot ? rig?.muzzle : rig?.attackHands?.[p.launch?.hand ?? actor.attackHand ?? 0];
+          const fromHand = hand && (laneShot || time - (p.launch?.time ?? actor.attackReleasedAt ?? -Infinity) < .14);
           if (fromHand) hand.getWorldPosition(palmPoint);
           flight = { time, x: fromHand ? palmPoint.x - p.x : 0, z: fromHand ? palmPoint.z - p.y : 0,
             y: fromHand ? palmPoint.y - terrainHeight(p.x, p.y) - height : 0, frame: flightFrame };
@@ -221,10 +222,10 @@ export function effects(scene) {
       if (detail.layers > 1) trail(p, 1.6, 27, 0xffe6bf, height + 1);
     }
     for (const [id, flight] of attackFlights) if (flight.frame !== flightFrame) attackFlights.delete(id);
-    raze(state, visible, nearby, detail.razeSmoke, flash);
-    for (const p of state.soulWaves) if (nearby(p) && visible(p)) {
+    raze(state, visiblePacket, nearby, detail.razeSmoke, flash);
+    for (const p of state.soulWaves) if (nearby(p) && visiblePacket(p)) {
       requiem.draw(p);
-      if (detail.layers > 1 && p.returning && p.distance < 30) {
+      if (detail.layers > 1 && p.returning && p.distance != null && p.distance < 30) {
         sparks.spray(p, p.distance / 30, 0xf45cba, 4, 17, 26);
       }
     }
@@ -242,7 +243,8 @@ export function effects(scene) {
         sparks.spray(owner, t, goldLight, 32, 54, 145);
         continue;
       }
-      if (p.id !== 'ancient_collapse' && (!nearby(p) || !isEntityVisible(state, state.hero.team, p))) continue;
+      if (p.id !== 'ancient_collapse' && (!nearby(p) || (!state.serverVisibility
+        && (!isEntityVisible(state, state.hero.team, p) || (p.unitId && !isEntityVisible(state, state.hero.team, owner)))))) continue;
       if (p.id === 'ancient_collapse') {
         collapseStart ??= performance.now();
         const progress = (performance.now() - collapseStart) / 1400;
@@ -408,7 +410,8 @@ export function effects(scene) {
       const p = textPoint;
       p.x = event.x;
       p.y = event.originY ?? event.y;
-      if (!nearby(p) || !visible(p) || event.age >= .45) continue;
+      if (!nearby(p) || !visiblePacket(p) || event.age >= .45
+        || (!state.serverVisibility && event.unitId && !isEntityVisible(state, state.hero.team, state.entities[event.unitId]))) continue;
       const t = event.age / .45;
       const color = combatTextColors[event.kind];
       if (!color) continue;

@@ -54,6 +54,7 @@ function createHero(id, team, spawn, angle, definition) {
     lastHits: 0,
     denies: 0,
     creepAggroReadyAt: -Infinity,
+    nextAttackHand: 0,
   };
   syncAttackCooldown(hero);
   return hero;

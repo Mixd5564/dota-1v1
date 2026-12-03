@@ -13,6 +13,7 @@ export class MatchSession {
     this.serverTick = 0;
     this.knownTrees = { radiant: new Map(), dire: new Map() };
     this.knownCamps = { radiant: new Set(), dire: new Set() };
+    this.knownRunes = { radiant: new Map(), dire: new Map() };
     this.pauseBy = '';
     this.loading = true;
     this.loaded = new Set();
@@ -50,14 +51,16 @@ export class MatchSession {
   snapshot(p) {
     p.send({
       type: 'snapshot',
+      matchId: this.id,
       serverTick: this.serverTick,
       serverTime: Date.now(),
       pauseBy: this.pauseBy,
-      state: fogFilter(this.engine.state, p.side, this.knownTrees[p.side], this.knownCamps[p.side]),
+      state: fogFilter(this.engine.state, p.side, this.knownTrees[p.side], this.knownCamps[p.side], this.knownRunes[p.side]),
     });
   }
   command(p, msg) {
     if (this.loading || this.engine.state.matchResult || this.room.players.some((player) => !player.socket)) return;
+    if (msg.matchId != null && msg.matchId !== this.id) return;
     if ((msg.side && msg.side !== p.side) || (msg.playerId && msg.playerId !== p.side + 'Hero')) return;
     if (msg.name === 'pause') {
       this.pauseBy = this.pauseBy ? '' : p.name;
@@ -86,5 +89,6 @@ export class MatchSession {
   stop() {
     clearInterval(this.timer);
     clearTimeout(this.loadTimer);
+    this.timer = this.loadTimer = null;
   }
 }

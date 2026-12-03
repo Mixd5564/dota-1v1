@@ -633,6 +633,7 @@ export function castTreeItem(state, hero, { slot, item, target }) {
 
 export function addItemEffect(state, id, source, playSound = true, departure = false) {
   state.itemEffects.push({ id, departure, x: source.x, y: source.y, team: source.team,
+    ...(source.type === 'hero' && { unitId: source.id }),
     ...(source.biome && { biome: source.biome }),
     expiresAt: state.matchTime + ITEM_EFFECT_DURATION });
   if (playSound) queueSound(state, id, source);

@@ -172,24 +172,11 @@ export function createPudgeVfx(scene) {
     put(fog, x, y, z, width, height, 1);
   }
 
-  function drawHook(slot, hook, state, actors, maxLinks) {
-    const hero = state.entities[hook.casterId];
-    const hand = hero && actors?.get(hero)?.mesh.userData.rig?.hookHand;
-    if (hand) hand.getWorldPosition(start);
-    else start.set(hook.originX, terrainHeight(hook.originX, hook.originY) + 32, hook.originY);
-    const target = state.entities[hook.targetId];
-    const capturedRune = hook.runeId && state.runes.find((rune) => rune?.id === hook.runeId);
-    const attached = actors?.has(target) ? target : capturedRune
-      && isPointVisible(state, state.hero.team, capturedRune.x, capturedRune.y) ? capturedRune : hook;
-    end.set(attached.x, terrainHeight(attached.x, attached.y) + 24, attached.y);
+  function drawChain(slot, maxLinks) {
     delta.copy(end).sub(start);
     const distance = delta.length();
-    slot.head.visible = true;
-    slot.head.position.copy(end);
-    slot.head.rotation.set(Math.sin(state.matchTime * 16) * .25, -hook.angle + (hook.returning ? Math.PI : 0), .12);
-    slot.head.scale.set(1.37, 1.18, 1.32);
-    if (distance < .5) return;
-    const length = Math.min(maxLinks, Math.max(1, Math.ceil(distance / 12.5)));
+    if (distance < .5 || slot.chain.count >= maxLinks) return;
+    const length = Math.min(maxLinks - slot.chain.count, Math.max(1, Math.ceil(distance / 12.5)));
     const spacing = distance / length;
     facing.setFromUnitVectors(xAxis, delta.normalize());
     for (let i = 0; i < length; i++) {
@@ -202,6 +189,33 @@ export function createPudgeVfx(scene) {
       slot.chain.setMatrixAt(slot.chain.count++, pose.matrix);
     }
     slot.chain.instanceMatrix.needsUpdate = true;
+  }
+
+  function drawHook(slot, hook, state, actors, maxLinks) {
+    const hero = state.entities[hook.casterId];
+    const hand = hook.handVisible !== false && hero?.alive
+      && Math.hypot(hero.x - hook.originX, hero.y - hook.originY) < 32
+      && actors?.get(hero)?.mesh.userData.rig?.hookHand;
+    const target = state.entities[hook.targetId];
+    const capturedRune = hook.runeId && state.runes.find((rune) => rune?.id === hook.runeId);
+    const tipVisible = hook.tipVisible !== false;
+    const attached = tipVisible && actors?.has(target) ? target : tipVisible && capturedRune
+      && isPointVisible(state, state.hero.team, capturedRune.x, capturedRune.y) ? capturedRune : hook;
+    const segments = hook.segments ?? [hook];
+    for (const [index, segment] of segments.entries()) {
+      if (hand && index === segments.length - 1) hand.getWorldPosition(start);
+      else start.set(segment.originX, terrainHeight(segment.originX, segment.originY) + 32, segment.originY);
+      const tip = index === 0 && tipVisible ? attached : segment;
+      end.set(tip.x, terrainHeight(tip.x, tip.y) + 24, tip.y);
+      drawChain(slot, maxLinks);
+    }
+    if (!tipVisible) return;
+    end.set(attached.x, terrainHeight(attached.x, attached.y) + 24, attached.y);
+    const distance = Math.hypot(hook.x - hook.originX, hook.y - hook.originY);
+    slot.head.visible = true;
+    slot.head.position.copy(end);
+    slot.head.rotation.set(Math.sin(state.matchTime * 16) * .25, -hook.angle + (hook.returning ? Math.PI : 0), .12);
+    slot.head.scale.set(1.37, 1.18, 1.32);
     if (hook.targetId || hook.runeId) return;
     const direction = hook.returning ? -1 : 1;
     const a = hook.angle;
@@ -266,7 +280,8 @@ export function createPudgeVfx(scene) {
     let active = 0;
     for (const hook of state.hooks ?? []) {
       if (active >= hooks.length) break;
-      if (!sample && hook.team !== state.hero.team && !isPointVisible(state, state.hero.team, hook.x, hook.y)) continue;
+      if (!state.serverVisibility && !sample && hook.team !== state.hero.team
+        && !isPointVisible(state, state.hero.team, hook.x, hook.y)) continue;
       drawHook(hooks[active++], hook, state, actors, maxLinks);
     }
     for (const unit of live) if (isPudge(unit) && (unit.modifiers.rot || unit.modifiers.fleshHeap))
@@ -276,8 +291,9 @@ export function createPudgeVfx(scene) {
         || (!sample && !isPointVisible(state, state.hero.team, cue.x, cue.y))) continue;
       const life = Math.max(0, 1 - (cue.expiresAt - time) / VISUAL_DURATION[cue.id]);
       const dismember = cue.id === 'dismember_hit';
+      if (dismember && cue.casterId && state.entities[cue.casterId]?.casting?.kind !== 'dismember') continue;
       const floor = terrainHeight(cue.x, cue.y) + (dismember ? 40 : 31);
-      if (cue.id !== 'hook_rune' && !stains.some((stain) => stain.event === cue.expiresAt && stain.x === cue.x && stain.y === cue.y)) {
+      if (cue.id === 'hook_hit' && !stains.some((stain) => stain.event === cue.expiresAt && stain.x === cue.x && stain.y === cue.y)) {
         const stain = stains.find((entry) => entry.expires <= time);
         if (stain) {
           const born = cue.expiresAt - VISUAL_DURATION[cue.id];

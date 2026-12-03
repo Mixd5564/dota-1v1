@@ -109,7 +109,7 @@ test('enemy events respect fog at emission and kill and match outcomes are globa
   const audible = engine.consumeSoundEvents();
   assert.deepEqual(audible.map(({ team, audibleForRadiant }) => [team, audibleForRadiant]),
     [['dire', false], ['dire', true], ['radiant', true]]);
-  assert.deepEqual(Object.keys(audible[0]), ['id', 'team', 'x', 'y', 'global', 'audibleForRadiant']);
+  assert.equal(audible[0].unitId, direHero.id);
 
   state.score.radiant = 1;
   impact(engine, hero, direHero);
@@ -226,4 +226,33 @@ test('a loaded MP3 wins over synthesis, shares one fetch, and cannot play after 
   assert.equal(requests, 1);
   manager.reset();
   assert.deepEqual(stopped, starts);
+});
+
+test('channel cues play once and mute on interruption, including during sample loading', async () => {
+  const { context, starts } = mockContext();
+  const played = [];
+  let reply;
+  const manager = createSoundManager({
+    createContext: () => context,
+    fetchSound: () => new Promise((resolve) => { reply = resolve; }),
+    synthesize: (_, output, id) => played.push({ output, id }),
+  });
+  await manager.unlock();
+  const hero = { alive: true, casting: { kind: 'dismember' } };
+  const entities = { radiantHero: hero };
+  const cue = { id: 'dismember', unitId: 'radiantHero', audibleForRadiant: true };
+  manager.playEvents([cue], entities);
+  manager.playEvents([cue], entities);
+  assert.equal(played.length, 1);
+  hero.casting = null;
+  manager.playEvents([], entities);
+  assert.equal(played[0].output.gain.value, 0);
+
+  hero.tpChannel = { remaining: 2 };
+  manager.playEvents([{ ...cue, id: 'tp_channel' }], entities);
+  hero.tpChannel = null;
+  manager.playEvents([], entities);
+  reply({ ok: true, arrayBuffer: async () => new ArrayBuffer(4) });
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(starts.length, 0);
 });

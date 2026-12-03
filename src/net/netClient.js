@@ -14,7 +14,8 @@ function replica(send) {
   state.serverVisibility = true;
   let index = new Map(),
     sounds = [],
-    treeSignature = '';
+    treeSignature = '',
+    lastTick = -1;
   function objects(group, rows) {
     return rows.map((row, i) => {
       if (!row) return null;
@@ -41,7 +42,7 @@ function replica(send) {
     getRuneAt: local.getRuneAt,
     setPaused() {},
     togglePause() {
-      send({ type: 'cmd', name: 'pause' });
+      cmd('pause', []);
     },
     rematch(swap) {
       send({ type: 'rematch', swap });
@@ -54,9 +55,11 @@ function replica(send) {
       sounds = [];
       return out;
     },
-    accept({ state: data, serverTime, pauseBy }) {
+    accept({ state: data, serverTime, serverTick, pauseBy }) {
+      if (serverTick <= lastTick) return;
+      lastTick = serverTick;
       next = new Map();
-      const { entities, trees, wards, runes, projectiles, hooks, soundEvents, ...rest } = data;
+      const { entities, trees, wards, runes, projectiles, hooks, soulWaves, soundEvents, ...rest } = data;
       Object.assign(state, rest);
       state.units = objects('unit', entities);
       state.entities = Object.fromEntries(state.units.map((u) => [u.id, u]));
@@ -76,6 +79,7 @@ function replica(send) {
       state.runes = objects('rune', runes);
       state.projectiles = objects('shot', projectiles);
       state.hooks = objects('hook', hooks ?? []);
+      state.soulWaves = objects('wave', soulWaves ?? []);
       index = next;
       const signature = trees.map((t) => t.id).join(',');
       if (signature !== treeSignature) {
@@ -87,11 +91,11 @@ function replica(send) {
       sounds.push(...soundEvents);
       api.paused = Boolean(pauseBy);
       api.pauseBy = pauseBy;
-      interpolation.receive([state.units, state.projectiles, state.hooks], serverTime, performance.now());
+      interpolation.receive([state.units, state.projectiles, state.hooks, state.soulWaves], serverTime, performance.now());
     },
   };
   function cmd(name, args) {
-    send({ type: 'cmd', name, args });
+    send({ type: 'cmd', name, args, matchId: api.matchup.matchId });
     return true;
   }
   for (const name of [
@@ -191,6 +195,7 @@ export function createNetClient(events) {
         if (game) game.room = msg;
         events.room(msg);
       } else if (msg.type === 'start') {
+        game?.markLive(false);
         game = replica(send);
         game.room = room;
         game.matchup = msg;
@@ -203,7 +208,7 @@ export function createNetClient(events) {
         send({ type: 'ping', time: performance.now() });
       } else if (msg.type === 'live' && game?.matchup.matchId === msg.matchId) {
         game.markLive(true);
-      } else if (msg.type === 'snapshot' && game) {
+      } else if (msg.type === 'snapshot' && game?.matchup.matchId === msg.matchId) {
         game.accept(msg);
         if (first) {
           first = false;

@@ -16,6 +16,12 @@ export function attackPose(unit) {
 }
 
 export function alternatingAttack(actor, unit, time, progress) {
+  if (unit.nextAttackHand !== undefined) {
+    actor.attackReleasedAt = unit.lastAttack?.time;
+    actor.attackHand = unit.hookInFlight ? 0
+      : progress < 0 ? unit.nextAttackHand : (unit.lastAttack?.hand ?? unit.nextAttackHand);
+    return progress < 0 ? progress : MathUtils.clamp(1 - (time - (actor.attackReleasedAt ?? -Infinity)) / .27, 0, 1);
+  }
   const readySide = unit.hookInFlight ? 0 : (actor.nextAttackHand ?? 0);
   if (progress < 0 && !(actor.lastAttackProgress < 0)) actor.attackHand = readySide;
   if (progress > 0 && (!(actor.lastAttackProgress > 0) || progress > actor.lastAttackProgress + .4)) {

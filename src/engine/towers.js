@@ -23,7 +23,8 @@ export function chooseTowerTarget(state, tower) {
 export function defendAgainstHeroHit(state, attacker, victim) {
   if (victim.type !== 'hero' || attacker?.type !== 'hero' || !isEnemy(victim, attacker)) return;
   for (const tower of state.units) {
-    if (tower.type === 'tower' && tower.alive && defendsHero(tower, victim) && inRange(tower, attacker)) {
+    if (tower.type === 'tower' && tower.alive && defendsHero(tower, victim) && inRange(tower, attacker)
+      && isEntityVisible(state, tower.team, attacker)) {
       setAttackTarget(tower, attacker.id);
     }
   }

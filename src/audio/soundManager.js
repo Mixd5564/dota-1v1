@@ -5,6 +5,12 @@ const THROTTLED = new Set(['attack_launch', 'attack_hit', 'gold', 'error', 'menu
 const PROCEDURAL = new Set(['tree_cut', 'treads_toggle', 'menu_hover', 'menu_click', 'camp_stack', 'hook_launch', 'dismember']);
 const THROTTLE_MS = 50;
 const SOUND_ROOT = `${import.meta.env?.BASE_URL ?? '/'}assets/sounds/`;
+const CHANNELS = {
+  tp_channel: (unit) => unit.tpChannel,
+  dismember: (unit) => unit.casting?.kind === 'dismember',
+  requiem_cast: (unit) => unit.casting?.slot === 'R' && unit.casting.kind !== 'dismember',
+  raze_cast: (unit) => unit.casting && 'QWE'.includes(unit.casting.slot),
+};
 
 function browserContext() {
   const Context = globalThis.AudioContext ?? globalThis.webkitAudioContext;
@@ -27,6 +33,15 @@ export function createSoundManager({
   const files = new Map();
   const lastPlayed = new Map();
   const activeSamples = new Set();
+  const activeChannels = new Map();
+
+  function closeChannel(key, channel) {
+    if (channel.output) {
+      channel.output.gain.value = 0;
+      channel.output.disconnect?.();
+    }
+    activeChannels.delete(key);
+  }
 
   function updateGain() {
     if (gain) gain.gain.setTargetAtTime(enabled ? volume / 100 : 0, context.currentTime, 0.015);
@@ -69,9 +84,10 @@ export function createSoundManager({
     lastPlayed.clear();
     for (const source of activeSamples) source.stop();
     activeSamples.clear();
+    for (const [key, channel] of activeChannels) closeChannel(key, channel);
   }
 
-  async function play(id) {
+  async function play(id, channel) {
     if (!enabled || volume <= 0 || typeof id !== 'string' || !/^[a-z_]+$/.test(id)) return false;
     const epoch = generation;
     if (context?.state !== 'running' && (!resuming || !(await resuming) || epoch !== generation)) return false;
@@ -85,20 +101,29 @@ export function createSoundManager({
       entry.buffer = PROCEDURAL.has(id) ? null : await loadSample(id);
       entry.pending = false;
     }
-    if (epoch !== generation || context.state !== 'running') return false;
+    if (epoch !== generation || context.state !== 'running'
+      || (channel && activeChannels.get(channel.key) !== channel)) return false;
     const rate = THROTTLED.has(id) ? 0.96 + random() * 0.08 : 1;
     const { buffer } = files.get(id);
     try {
+      const output = channel ? context.createGain() : gain;
+      if (channel) {
+        channel.output = output;
+        output.connect(gain);
+      }
       if (buffer) {
         const source = context.createBufferSource();
         source.buffer = buffer;
         source.playbackRate.value = rate;
-        source.connect(gain);
-        source.onended = () => activeSamples.delete(source);
+        source.connect(output);
+        source.onended = () => {
+          activeSamples.delete(source);
+          if (channel && activeChannels.get(channel.key) === channel) closeChannel(channel.key, channel);
+        };
         source.start();
         activeSamples.add(source);
       } else {
-        synthesize(context, gain, id, rate);
+        synthesize(context, output, id, rate);
       }
       if (THROTTLED.has(id)) lastPlayed.set(id, now());
       return true;
@@ -115,9 +140,21 @@ export function createSoundManager({
       if (!enabled || volume <= 0) reset();
       updateGain();
     },
-    playEvents(events) {
+    playEvents(events, entities = {}) {
+      const active = ({ id, unitId }) => entities[unitId]?.alive && CHANNELS[id]?.(entities[unitId]);
+      for (const [key, channel] of activeChannels) if (!active(channel)) closeChannel(key, channel);
       for (const event of events) {
-        if (event.audibleForRadiant) void play(event.id);
+        if (!event.audibleForRadiant) continue;
+        if (!event.unitId || !CHANNELS[event.id]) {
+          void play(event.id);
+        } else if (active(event)) {
+          const key = `${event.unitId}:${event.id}`;
+          if (!activeChannels.has(key)) {
+            const channel = { ...event, key };
+            activeChannels.set(key, channel);
+            void play(event.id, channel);
+          }
+        }
       }
     },
   };

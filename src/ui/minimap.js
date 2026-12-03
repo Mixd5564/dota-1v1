@@ -205,6 +205,11 @@ export function createMinimap(surface, camera, input, fog, blocked, onExplore = 
           dot(context, rune.x, rune.y, 27, rune.type === 'water' ? '#7aeeed' : '#f5ce6c');
         }
       }
+      if (state.runeMemory?.length) {
+        context.globalAlpha = .45;
+        for (const rune of state.runeMemory) dot(context, rune.x, rune.y, 27, rune.type === 'water' ? '#7aeeed' : '#f5ce6c');
+        context.globalAlpha = 1;
+      }
       for (const unit of state.units) {
         if (unit.type !== 'hero') continue;
         if (unit.alive && isEntityVisible(state, state.hero.team, unit)) {
