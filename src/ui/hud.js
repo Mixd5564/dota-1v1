@@ -332,7 +332,7 @@ export function createHUD(root, engine, onRematch = () => {}, {
             </div>
           </div>`).join('')}
       </div>
-      <section class="hero-identity" aria-label="Характеристики">
+      <section class="hero-identity" id="hero-hud-stats" aria-label="Характеристики">
         <header class="portrait-heading">
           <strong data-field="unit-name">${escapeLabel(defaultHero.name)}</strong>
           <span data-field="level"></span>
@@ -354,11 +354,11 @@ export function createHUD(root, engine, onRematch = () => {}, {
           <div class="xp-tooltip" id="level-xp-tooltip" data-field="xp-tooltip" role="tooltip"></div>
         </div>
         <div class="hero-stat-list" tabindex="0" aria-describedby="hero-stat-tip">
-          <span aria-label="Урон атаки">${STAT_ICONS.damage}<b data-field="damage"></b></span>
-          <span aria-label="Скорость атаки">${STAT_ICONS.attackSpeed}<b data-field="attack-speed"></b></span>
-          <span aria-label="Броня">${STAT_ICONS.armor}<b data-field="armor"></b></span>
-          <span aria-label="Сопротивление магии">${STAT_ICONS.magic}<b data-field="magic-resistance"></b></span>
-          <span aria-label="Скорость передвижения">${STAT_ICONS.speed}<b data-field="speed"></b></span>
+          <span aria-label="Урон атаки" data-short="Урон">${STAT_ICONS.damage}<b data-field="damage"></b></span>
+          <span aria-label="Скорость атаки" data-short="Скор. атаки">${STAT_ICONS.attackSpeed}<b data-field="attack-speed"></b></span>
+          <span aria-label="Броня" data-short="Броня">${STAT_ICONS.armor}<b data-field="armor"></b></span>
+          <span aria-label="Сопротивление магии" data-short="Маг. резист">${STAT_ICONS.magic}<b data-field="magic-resistance"></b></span>
+          <span aria-label="Скорость передвижения" data-short="Скор. движ.">${STAT_ICONS.speed}<b data-field="speed"></b></span>
           <div class="ability-tooltip" id="hero-stat-tip" role="tooltip"><strong>Боевые характеристики</strong>
             <span data-field="stats-detail"></span>
           </div>
@@ -372,6 +372,11 @@ export function createHUD(root, engine, onRematch = () => {}, {
               `<span><b data-field="${key}-breakdown"></b><br>${detail}</span>`).join('')}
           </div>
         </div>
+        <dl class="mobile-stats-status mobile-only">
+          <div><dt>Aghanim’s Scepter</dt><dd data-field="mobile-scepter"></dd></div>
+          <div><dt>Aghanim’s Shard</dt><dd data-field="mobile-shard"></dd></div>
+          <div><dt>Врождённая</dt><dd data-field="mobile-innate"></dd></div>
+        </dl>
       </section>
       <section class="hero-actions" aria-label="Способности и ресурсы">
         <div class="ability-grid">
@@ -464,6 +469,9 @@ export function createHUD(root, engine, onRematch = () => {}, {
         </div>
       </section>
       ${QUICKBUY_MARKUP}
+      <button type="button" class="mobile-stats-toggle mobile-only" aria-controls="hero-hud-stats" aria-expanded="false">
+        ${iconMarkup('portrait', '', 'mobile-stats-portrait')}<span>Статы</span>
+      </button>
       <section class="economy-card" aria-label="Золото и курьер">
         <button type="button" class="shop-toggle" aria-controls="item-shop" aria-expanded="false" aria-describedby="economy-gold">
           <span data-field="shop-label"></span>
@@ -518,7 +526,11 @@ export function createHUD(root, engine, onRematch = () => {}, {
   const matchTools = root.querySelector('.match-tools');
   const heroConsole = root.querySelector('.hero-console');
   const economyDock = root.querySelector('.economy-dock');
-  const sandboxPanel = createSandboxPanel(root, engine, onRematch, isMobile, closeAbilityDescription);
+  const statsToggle = root.querySelector('.mobile-stats-toggle');
+  const sandboxPanel = createSandboxPanel(root, engine, onRematch, isMobile, () => {
+    closeAbilityDescription();
+    setMobileStats(false);
+  });
   let inspectedId = null, inspectedForHero = null;
   const talentPanel = createTalentPanel(root, engine, () => Boolean(inspectedUnit()), settings);
   function inspect(id) {
@@ -550,6 +562,7 @@ export function createHUD(root, engine, onRematch = () => {}, {
     if (engine.state.mode !== 'multiplayer') setText(pauseLabel, isMobile() ? 'ПАУЗА' : 'ПАУЗА · F9');
     if (blocked) {
       rangeHover = null;
+      setMobileStats(false);
       resetItemDrag();
       talentPanel.close();
     }
@@ -601,7 +614,10 @@ export function createHUD(root, engine, onRematch = () => {}, {
     const previous = shopOpen;
     shopOpen = open && !engine.state.matchResult && !modal.open;
     shopPanel.hidden = !shopOpen;
-    if (shopOpen && !previous) closeAbilityDescription();
+    if (shopOpen && !previous) {
+      closeAbilityDescription();
+      setMobileStats(false);
+    }
     if (!shopOpen && previous) drawShop.dismissDescription();
     if (!shopOpen && shopPanel.contains?.(root.ownerDocument?.activeElement)) root.ownerDocument.activeElement.blur();
     shopToggle.setAttribute('aria-expanded', String(shopOpen));
@@ -624,6 +640,25 @@ export function createHUD(root, engine, onRematch = () => {}, {
     mobileDescription = null;
     root.classList.toggle('descriptions-dismissed', true);
   }
+  function setMobileStats(open) {
+    if ((statsToggle.getAttribute('aria-expanded') === 'true') === open) return false;
+    root.classList.toggle('mobile-stats-open', open);
+    statsToggle.setAttribute('aria-expanded', String(open));
+    return true;
+  }
+  statsToggle.addEventListener('click', () => {
+    if (!isMobile() || shopOpen) return;
+    if (statsToggle.getAttribute('aria-expanded') === 'true') {
+      setMobileStats(false);
+      return;
+    }
+    talentPanel.close();
+    closeAbilityDescription();
+    setMobileStats(true);
+  });
+  root.addEventListener('pointerdown', (event) => {
+    if (isMobile() && !statsToggle.contains(event.target)) setMobileStats(false);
+  }, true);
   bindPress(innateEffect.querySelector('.effect-icon'), () => {
     if (isMobile()) showMobileDescription(innateEffect);
   }, isMobile);
@@ -634,6 +669,7 @@ export function createHUD(root, engine, onRematch = () => {}, {
     if (event.target.closest(tooltipTriggers)) root.classList.toggle('descriptions-dismissed', false);
   });
   function dismissDescriptions() {
+    const statsClosed = setMobileStats(false);
     const open = drawShop.dismissDescription() || talentPanel.open
       || Array.from(root.querySelectorAll('.ability-tooltip, .xp-tooltip'))
         .some((tip) => tip.checkVisibility?.({ visibilityProperty: true })
@@ -642,7 +678,7 @@ export function createHUD(root, engine, onRematch = () => {}, {
     closeAbilityDescription();
     const focused = root.ownerDocument?.activeElement;
     if (focused?.closest?.(tooltipTriggers) && root.contains(focused)) focused.blur();
-    return open;
+    return statsClosed || open;
   }
   const itemSlots = new Map();
   let dragged, highlightedDrop, suppressItemClick;
@@ -813,20 +849,21 @@ export function createHUD(root, engine, onRematch = () => {}, {
   const debug = root.querySelector('.debug-panel');
   let nextDebugAt = -Infinity;
 
-  function resource(bar, current, max, text) {
+  function resource(bar, current, max, text, mobileLayout) {
     const fillPercent = Math.round(1000 * current / max) / 10;
     if (bar.percent !== fillPercent) {
       bar.percent = fillPercent;
       bar.fill.style.width = `${fillPercent}%`;
     }
-    const rounded = Math.ceil(current);
+    const rounded = mobileLayout ? Math.round(current) : Math.ceil(current);
+    const maxValue = mobileLayout ? Math.round(max) : max;
     if (bar.current !== rounded) {
       bar.current = rounded;
       bar.meter.setAttribute('aria-valuenow', rounded);
     }
-    if (bar.max !== max) {
-      bar.max = max;
-      bar.meter.setAttribute('aria-valuemax', max);
+    if (bar.max !== maxValue) {
+      bar.max = maxValue;
+      bar.meter.setAttribute('aria-valuemax', maxValue);
     }
     setText(bar.label, text);
   }
@@ -883,7 +920,10 @@ export function createHUD(root, engine, onRematch = () => {}, {
     get shopOpen() { return shopOpen; },
     toggleSettings: modal.toggle,
     syncOverlay,
-    setSettingsMode: modal.setMobile,
+    setSettingsMode(mobileLayout) {
+      if (!mobileLayout) setMobileStats(false);
+      modal.setMobile(mobileLayout);
+    },
     dismissDescriptions,
     showMobileAbilityDescription(button) {
       showMobileDescription(button.closest('.ability'));
@@ -949,6 +989,7 @@ export function createHUD(root, engine, onRematch = () => {}, {
       drawMatchResult();
       sandboxPanel.draw(isMenuOpen());
       const inspected = inspectedUnit();
+      const mobileLayout = isMobile();
       const unit = inspected ?? player;
       const isHero = unit.type === 'hero';
       const hero = isHero ? unit : player;
@@ -991,6 +1032,7 @@ export function createHUD(root, engine, onRematch = () => {}, {
       fields['unit-name'].title = name;
       setIcon(fields['unit-portrait'], isHero ? iconKey(definition.portrait, 'portrait')
         : unit.type === 'building' ? 'tower' : unit.type === 'neutral' ? 'creep' : unit.type);
+      if (mobileLayout) setIcon(fields['mobile-stats-portrait'], iconKey(heroDefinition(player.heroId).portrait, 'portrait'));
       talentPanel.draw(isHero ? hero : null, readOnly);
       for (const team of ['radiant','dire']) {
         setIcon(fields[team + '-portrait'], iconKey(heroDefinition(engine.state[team + 'HeroId']).portrait, 'portrait'));
@@ -1036,6 +1078,12 @@ export function createHUD(root, engine, onRematch = () => {}, {
       for (const [index, id] of AGHANIM_ITEMS.entries()) {
         fields[`aghanim-icon-${id}`].classList.toggle('active', index === 0 ? activeScepter : activeShard);
         setText(fields[`aghanim-status-${id}`], statuses[index]);
+      }
+      if (mobileLayout && root.classList.contains('mobile-stats-open')) {
+        setText(fields['mobile-scepter'], statuses[0]);
+        setText(fields['mobile-shard'], statuses[1]);
+        const stacks = pudge ? hero.graftFleshStacks ?? 0 : hero.souls;
+        setText(fields['mobile-innate'], `${definition.innate.name} · ${stacks}`);
       }
       if (pudge) {
         const strength = compactDecimal(graftStrength(hero));
@@ -1189,12 +1237,15 @@ export function createHUD(root, engine, onRematch = () => {}, {
         fields['ward-stock'].textContent = stock ? `В наличии: ${stock}`
           : `В наличии: 0 · пополнение через ${Math.ceil(Math.max(0, nextAt - engine.state.matchTime - 1e-8))} с`;
       }
-      resource(resources[0], unit.hp, unit.maxHp, `${Math.ceil(unit.hp)} / ${unit.maxHp}`);
+      const healthText = mobileLayout ? `${Math.round(unit.hp)} / ${Math.round(unit.maxHp)}` : `${Math.ceil(unit.hp)} / ${unit.maxHp}`;
+      const roundMana = mobileLayout ? Math.round : Math.ceil;
+      resource(resources[0], unit.hp, unit.maxHp, healthText, mobileLayout);
       if (lastMaxHp !== unit.maxHp) {
         lastMaxHp = unit.maxHp;
         health.style.setProperty('--hp-segment', `${250 / unit.maxHp * 100}%`);
       }
-      resource(resources[1], unit.mana ?? 0, unit.maxMana ?? 1, unit.maxMana ? `${Math.ceil(unit.mana)} / ${Math.ceil(unit.maxMana)}` : '');
+      resource(resources[1], unit.mana ?? 0, unit.maxMana ?? 1,
+        unit.maxMana ? `${roundMana(unit.mana)} / ${roundMana(unit.maxMana)}` : '', mobileLayout);
       setText(fields['hp-regen'], isHero ? formatRegen(getEffectiveHpRegen(hero)) : '');
       const manaRegen = isHero ? getEffectiveManaRegen(hero) : unit.modifiers.neutralManaAura?.manaPerSecond ?? 0;
       setText(fields['mana-regen'], formatRegen(manaRegen));

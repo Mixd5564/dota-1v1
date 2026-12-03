@@ -101,6 +101,52 @@ export async function auditMobile({ send, evaluate, visible, click, pointFor, se
           hero.gold = 2600;
           await resetUnits();
           await until(() => evaluate('releaseAudit().decoded.length === 39'), 'The first tap did not unlock and decode the sound pack');
+          const stats = '#hero-hud-stats', statsToggle = '.mobile-stats-toggle';
+          assert.equal(await visible(stats), false);
+          const hudLayout = await evaluate(String.raw`(() => {
+            const box = (selector) => document.querySelector(selector).getBoundingClientRect();
+            const score = box('.match-score'), hp = box('.resource.health'), mana = box('.resource.mana');
+            const buffs = box('.hero-effects'), slot = box('.tp-slot'), stats = box('.mobile-stats-toggle');
+            const pack = box('.mobile-pack');
+            const blocked = [...document.querySelectorAll('.ability-icon, .mobile-stop, .mobile-attack')].some((el) => {
+              if (!el.checkVisibility()) return false;
+              const rect = el.getBoundingClientRect();
+              return rect.left < hp.right && rect.right > hp.left && rect.top < mana.bottom && rect.bottom > buffs.top;
+            });
+            return {
+              centerClear: document.elementFromPoint(innerWidth / 2, score.bottom + 32)?.id === 'game',
+              vitalsHeight: mana.bottom - hp.top,
+              dockAligned: hp.left === mana.left && hp.width === mana.width && mana.bottom < slot.top &&
+                hp.right >= slot.right && hp.right - slot.right <= 5,
+              vitalsPassthrough: ['health', 'mana'].every((name) =>
+                getComputedStyle(document.querySelector('.resource.' + name)).pointerEvents === 'none'),
+              buffsAboveVitals: buffs.height >= 24 && buffs.height <= 26 && buffs.bottom <= hp.top,
+              statsBesidePack: stats.left > pack.right && stats.top === pack.top,
+              skillClear: !blocked,
+              rounded: [...document.querySelectorAll('.resource > span')].every((label) => /^\d+ \/ \d+$/.test(label.textContent)),
+              decimalRegen: [...document.querySelectorAll('.resource > small')].every((label) => /^[+-]\d+\.\d$/.test(label.textContent)),
+            };
+          })()`);
+          assert.deepEqual(hudLayout, {
+            centerClear: true, vitalsHeight: 25, dockAligned: true, vitalsPassthrough: true,
+            buffsAboveVitals: true, statsBesidePack: true, skillClear: true, rounded: true, decimalRegen: true,
+          });
+          if (pudge) await shot(size, 'stats-closed');
+          await click(statsToggle);
+          await until(() => visible(stats), 'Stats card did not open');
+          await until(() => evaluate(`[...document.querySelectorAll('#hero-hud-stats .mobile-stats-status dd')]
+            .every(el => el.textContent.trim())`), 'Mobile stat statuses missing');
+          assert.ok(await evaluate(`(() => {
+            const card = document.querySelector('#hero-hud-stats').getBoundingClientRect();
+            return card.bottom < innerHeight * .56 && card.right <= innerWidth &&
+              card.left > document.querySelector('.mobile-stats-toggle').getBoundingClientRect().right;
+          })()`), 'Stats card extends into the stick area or covers its toggle');
+          if (pudge) await shot(size, 'stats-open');
+          await click(statsToggle);
+          assert.equal(await visible(stats), false, 'Second tap did not close the stats card');
+          await click(statsToggle);
+          await click('#game');
+          assert.equal(await visible(stats), false, 'Field tap did not close the stats card');
           const hitboxes = await evaluate(`[...document.querySelectorAll(
             '.mobile-attack,.mobile-last-hit,.mobile-deny,.mobile-stop,.ability-icon,.tp-slot,[data-item-slot]'
           )].filter(el=>el.checkVisibility({checkVisibilityCSS:true}) && el.closest('[data-slot]')?.dataset.slot !== 'P')
@@ -113,6 +159,7 @@ export async function auditMobile({ send, evaluate, visible, click, pointFor, se
 
           // The left pointer remains down while independent right taps cast and release.
           const stickStart = { x: 121, y: height - 108 };
+          await click(statsToggle);
           left = point(stickStart, 1);
           await touch('touchStart', left);
           const beforeMove = hero.x;
@@ -123,6 +170,7 @@ export async function auditMobile({ send, evaluate, visible, click, pointFor, se
           left = point({ x: stickStart.x + 78, y: stickStart.y }, 1);
           await touch('touchMove', left);
           await until(() => hero.joystick && hero.x > beforeMove + 5, 'Movement outside stick radius did not work');
+          assert.equal(await visible(stats), false, 'The stick did not dismiss the stats card');
           if (pudge) {
             await pressRight(ability('W'));
             await until(() => hero.modifiers.rot && hero.joystick, 'Rot interrupted movement');
@@ -263,6 +311,11 @@ export async function auditMobile({ send, evaluate, visible, click, pointFor, se
           await until(() => hero.quickbuyTarget === 'boots', 'Mobile Quickbuy pin did not reach the server');
           await click('.shop-close');
           await until(() => visible('.quickbuy'), 'Mobile Quickbuy is hidden with a pinned item');
+          await click(statsToggle);
+          assert.ok(await visible(stats) && await visible('.quickbuy'), 'Quickbuy disappeared when opening the stats card');
+          await click('.shop-toggle');
+          assert.ok(!await visible(stats) && !await visible('.resource.health'), 'Stats or vitals overlap the shop');
+          await click('.shop-close');
           await shot(size, heroId + '-quickbuy');
           await click('[data-quickbuy-slot]:not([hidden])');
           await until(() => hero.quickbuyTarget === null, 'Tap did not buy the Quickbuy step');
@@ -271,6 +324,19 @@ export async function auditMobile({ send, evaluate, visible, click, pointFor, se
           assert.ok(await evaluate("document.querySelector('#ability-tip-W').getBoundingClientRect().right < innerWidth / 2"),
             'The scale tooltip covers the center of the arena');
           await shot(size, heroId + '-scale');
+          if (pudge && width === 844) {
+            await click('#game');
+            const fps = [];
+            let last = await evaluate('battleDraws()');
+            for (let i = 0; i < 5; i++) {
+              await wait(1000);
+              const sample = await evaluate('battleDraws()');
+              fps.push(Math.round(1000 * (sample.draws - last.draws) / (sample.time - last.time)));
+              last = sample;
+            }
+            assert.ok(fps.every((rate) => rate >= 55), `Low touch FPS below target: ${fps.join(', ')}`);
+            console.log('MOBILE HUD FPS', size, JSON.stringify(fps));
+          }
           await click('.settings-button');
           const volume = await pointFor('#master-volume');
           await touch('touchStart', point({ x: volume.x - 20, y: volume.y }));

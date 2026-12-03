@@ -235,7 +235,9 @@ try {
   }
   await send('Page.addScriptToEvaluateOnNewDocument', { source: `(${observePage})(${auditControls})` });
   const visualAudit = process.env.DOTA_AUDIT_VISUAL === '1';
-  if (visualAudit) {
+  const mobileAudit = process.env.DOTA_AUDIT_MOBILE === '1';
+  const desktopHudAudit = process.env.DOTA_AUDIT_DESKTOP_HUD === '1';
+  if (visualAudit || mobileAudit) {
     await send('Page.addScriptToEvaluateOnNewDocument', { source: `(${measureBattleFrames})()` });
   }
 
@@ -319,7 +321,7 @@ try {
     await until(() => visible('.match-loading'), 'VS did not appear');
     await bounds('.match-loading', '.vs-matchup');
     if (size) await shot(size, 'vs');
-    await until(() => visible('.hero-attributes'), 'HUD did not appear');
+    await until(() => visible(mobile ? '.resource.health' : '.hero-attributes'), 'HUD did not appear');
     await until(async () => !await visible('.match-loading'), 'VS did not close');
   };
   async function exercise(hero) {
@@ -351,7 +353,7 @@ try {
       await click('[aria-describedby="ability-tip-R"].ability-icon');
       await until(() => evaluate("releaseAudit().plays.includes('shadow_fiend/requiem_of_souls.wav')"), 'Requiem release was not played');
     }
-    await bounds('.hero-attributes', '.shop-toggle');
+    await bounds(mobile ? '.resource.health' : '.hero-attributes', '.shop-toggle');
   }
   async function exitMatch() {
     await click('.match-tools .settings-button');
@@ -381,7 +383,7 @@ try {
       const { matchId } = await until(() => packets.find(({ type }) => type === 'start'), 'Online session did not start');
       message('loaded', { matchId });
       await until(() => packets.some(({ type }) => type === 'live'), 'Online session did not go live');
-      await until(() => visible('.hero-attributes'), 'Online HUD is missing');
+      await until(() => visible(mobile ? '.resource.health' : '.hero-attributes'), 'Online HUD is missing');
       assert.equal(await evaluate('releaseAudit().unloadGuards'), 1);
       message('leave');
       await until(() => visible('.match-end'), 'Online match did not show results');
@@ -670,12 +672,48 @@ try {
   if (visualAudit) await auditVisuals();
   await setViewport(1920, 1080, false);
   if (auditControls) await auditFour();
-  const mobileAudit = process.env.DOTA_AUDIT_MOBILE === '1';
-  if (mobileAudit) await auditMobile({ send, evaluate, visible, click, pointFor, setViewport, until, shot });
+  if (desktopHudAudit) {
+    const snapshot = {};
+    for (const [width, height] of [[1920, 1080], [1366, 768]]) {
+      await setViewport(width, height, false);
+      await startLocal('pudge', 'shadow_fiend');
+      const size = `${width}x${height}`;
+      snapshot[size] = await evaluate(`Object.fromEntries([
+        '.match-score', '.match-tools', '.hero-identity', '.hero-emblem', '.hero-stat-list', '.hero-attributes',
+        '.hero-effects', '.resource.health', '.resource.mana', '.aghanim-panel', '.talent-slot', '.inventory', '.shop-toggle'
+      ].map(selector => {
+        const { x, y, width, height } = document.querySelector(selector).getBoundingClientRect();
+        return [selector, [x, y, width, height]];
+      }))`);
+      assert.equal(await visible('.mobile-stats-toggle'), false);
+      await shot(size, 'desktop-hud');
+      await exitMatch();
+    }
+    const file = join(output, 'desktop-hud.json');
+    const baseline = await readFile(file, 'utf8').catch((error) => {
+      if (error.code !== 'ENOENT') throw error;
+    });
+    if (baseline) assert.deepEqual(snapshot, JSON.parse(baseline));
+    else await writeFile(file, JSON.stringify(snapshot, null, 2));
+    console.log('DESKTOP HUD', Object.keys(snapshot).join(', '), baseline ? 'matched baseline' : 'baseline saved');
+  }
+  if (mobileAudit) {
+    await auditMobile({ send, evaluate, visible, click, pointFor, setViewport, until, shot });
+    await setViewport(844, 390, true);
+    await send('Page.navigate', { url: origin });
+    await startLocal('pudge', 'shadow_fiend');
+    await click('.mobile-stats-toggle');
+    assert.ok(await visible('#hero-hud-stats'));
+    await click('.sandbox-panel summary');
+    await until(async () => !await visible('#hero-hud-stats'), 'Sandbox did not close the stats card');
+    await click('.sandbox-close');
+    assert.ok(!await visible('#hero-hud-stats'), 'Stats reopened after closing Sandbox');
+    await exitMatch();
+  }
   const selectedSize = visualAudit ? 'visual' : process.env.DOTA_AUDIT_VIEWPORT;
   const cycles = [];
   const fpsFailures = [];
-  for (let i = 0; !auditControls && !mobileAudit && !selectedSize && i < 5; i++) {
+  for (let i = 0; !auditControls && !mobileAudit && !desktopHudAudit && !selectedSize && i < 5; i++) {
     const hero = i % 2 ? 'shadow_fiend' : 'pudge';
     await startLocal(hero, i % 2 ? 'pudge' : 'shadow_fiend');
     await exercise(hero);
@@ -706,7 +744,7 @@ try {
   }
 
   for (const [width, height, touch] of [[1920, 1080, false], [1366, 768, false], [1280, 720, false], [844, 390, true], [667, 375, true]]) {
-    if (auditControls || mobileAudit) break;
+    if (auditControls || mobileAudit || desktopHudAudit) break;
     const size = `${width}x${height}`;
     if (selectedSize && selectedSize !== size) continue;
     await setViewport(width, height, touch);
@@ -753,7 +791,7 @@ try {
     await shot(size, 'lobby');
     await networkResult(size);
     await startLocal('pudge', 'shadow_fiend', size);
-    await bounds('.hero-attributes', '.hero-effects');
+    await bounds(touch ? '.resource.health' : '.hero-attributes', '.hero-effects');
     await shot(size, 'hud');
     if (touch) await click('[data-slot="W"] .ability-icon', { hold: 450 });
     else await send('Input.dispatchMouseEvent', { type: 'mouseMoved', ...await pointFor('[data-slot="W"] .ability-icon') });
