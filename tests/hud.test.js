@@ -7,6 +7,7 @@ import { createEngine } from '../src/engine/engine.js';
 import { createLaneMatch } from './laneMatch.js';
 import { ITEMS } from '../src/engine/items.js';
 import { TALENT_VALUES } from '../src/engine/talents.js';
+import { grantXp } from '../src/engine/progression.js';
 import { createInputHandler } from '../src/input/inputHandler.js';
 import { Camera } from './inputCamera.js';
 import { createRangeIndicators } from '../src/render3d/rangeIndicators.js';
@@ -449,7 +450,8 @@ test('the innate tooltip uses the protected label, original icon and configured 
   const { hero } = engine.state;
   const field = (name) => root.querySelector(`[data-field="${name}"]`);
   assert.ok(root.innerHTML.includes(escapeLabel(UI_LABELS.innate)));
-  assert.ok(root.innerHTML.match(/id="ability-tip-innate"[\s\S]*?<\/div>/)[0].includes(ICONS.innate));
+  assert.ok(root.innerHTML.match(/id="effect-tip-innate"[\s\S]*?<\/div>/)[0].includes(ICONS.innate));
+  assert.ok(!root.innerHTML.match(/class="innate-medallion"[\s\S]*?<\/button>/)[0].includes('data-field="souls"'));
   assert.ok(root.innerHTML.includes(`<dd data-field="soul-gain">${NECROMASTERY.creepSouls} / ${NECROMASTERY.heroSouls}</dd>`));
   assert.ok(root.innerHTML.includes(`${NECROMASTERY.deathLossFraction * 100}%`));
   hud.draw(hero);
@@ -474,6 +476,28 @@ test('the innate tooltip uses the protected label, original icon and configured 
   assert.equal(field('souls').textContent, hero.souls);
   assert.equal(field('soul-limit').textContent, NECROMASTERY.limit);
   assert.equal(field('soul-unit-damage').textContent, `+${before + TALENT_VALUES.soulDamage}`);
+});
+
+test('Pudge displays rounded stats and keeps the fractional Graft Flesh bonus in the effects tooltip', () => {
+  const engine = createEngine({ radiantHeroId: 'pudge' });
+  const root = new MockElement();
+  const hud = createHUD(root, engine);
+  const { hero } = engine.state;
+  const field = (name) => root.querySelector(`[data-field="${name}"]`);
+  grantXp(engine.state, hero, 600);
+  hero.graftFleshStacks = 1;
+  hud.draw(hero);
+  for (const name of ['hero-str', 'hero-agi', 'hero-int', 'damage', 'attack-speed', 'speed']) {
+    assert.match(String(field(name).textContent), /^\d+$/);
+  }
+  assert.match(field('agi-breakdown').textContent, /\d+ \+ \d+$/);
+  assert.match(field('armor').textContent, /^-?\d+\.\d$/);
+  assert.match(field('hp-regen').textContent, /^\+\d+\.\d$/);
+  assert.match(field('magic-resistance').textContent, /^\d+%$/);
+  assert.equal(field('souls').textContent, 1);
+  assert.match(field('graft-detail').textContent, /\+1\.1 силы/);
+  assert.match(field('innate-effect-icon').src, /pudge_graft_flesh\.png$/);
+  assert.equal(field('innate-effect-icon').src, field('innate-button-icon').src);
 });
 
 test('the portrait countdown updates separately from the level badge and clears on respawn', () => {

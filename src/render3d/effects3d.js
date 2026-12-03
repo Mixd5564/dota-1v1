@@ -84,6 +84,7 @@ export function effects(scene) {
   const flash = new T.PointLight(0xff352f, 0, 220);
   const raze = createShadowrazeVfx(scene);
   const disc = new T.CircleGeometry(1, 48).rotateX(-Math.PI / 2);
+  const fireCore = new T.SphereGeometry(1, 12, 8);
   const arc = new T.TorusGeometry(1, .07, 4, 20, Math.PI * 0.8).rotateX(Math.PI / 2);
   const beamDirection = new T.Vector3(), up = new T.Vector3(0, 1, 0), textPoint = {};
   function fade(m, opacity) {
@@ -94,8 +95,10 @@ export function effects(scene) {
     return m;
   }
   let collapseStart, detail = VFX_DETAIL.high, lastCount = 0;
+  const attackFlights = new Map(), palmPoint = new T.Vector3(), fireball = {};
+  let flightFrame = 0;
   const scratch = {};
-  function draw(state, mouse, hover, pulse, ward, blink, tp, inspected, itemAim, hoveredSentry, liveUnits, camera) {
+  function draw(state, mouse, hover, pulse, ward, blink, tp, inspected, itemAim, hoveredSentry, liveUnits, camera, actors) {
     let count = 0;
     requiem.begin(state.matchTime, detail.layers);
     sparks.begin();
@@ -147,6 +150,7 @@ export function effects(scene) {
       m.position.z -= Math.sin(p.angle) * length * 0.6;
       return m;
     }
+    flightFrame++;
     for (const p of state.projectiles) if (nearby(p) && visible(p)) {
       if (p.kind === 'fountain') {
         trail(p, 9, 42, p.team === 'radiant' ? 0x72f4ff : 0xff753d, 38);
@@ -169,6 +173,37 @@ export function effects(scene) {
       const color = projectileColor(p.kind, p.team);
       const source = p.kind === 'hero' ? state.entities[p.attackerId]?.heroId ?? state[p.team + 'HeroId'] : null;
       const height = tower ? 37 : heroProjectileHeight(source) ?? 26;
+      if (source === 'shadow_fiend') {
+        const time = state.matchTime;
+        const actor = actors?.get(state.entities[p.attackerId]);
+        let flight = attackFlights.get(p.id);
+        if (!flight && p.id !== undefined) {
+          const hand = actor?.mesh.userData.rig?.attackHands?.[actor.attackHand ?? 0];
+          const fromHand = hand && time - (actor.attackReleasedAt ?? -Infinity) < .14;
+          if (fromHand) hand.getWorldPosition(palmPoint);
+          flight = { time, x: fromHand ? palmPoint.x - p.x : 0, z: fromHand ? palmPoint.z - p.y : 0,
+            y: fromHand ? palmPoint.y - terrainHeight(p.x, p.y) - height : 0, frame: flightFrame };
+          attackFlights.set(p.id, flight);
+        }
+        if (flight) flight.frame = flightFrame;
+        const age = flight ? Math.max(0, time - flight.time) : .15;
+        const fadeIn = T.MathUtils.smoothstep(age, 0, .13);
+        const offset = 1 - fadeIn;
+        fireball.x = p.x + (flight?.x ?? 0) * offset;
+        fireball.y = p.y + (flight?.z ?? 0) * offset;
+        fireball.angle = p.angle;
+        const y = terrainHeight(p.x, p.y) + height + (flight?.y ?? 0) * offset - terrainHeight(fireball.x, fireball.y);
+        const length = 28 * fadeIn;
+        if (length > 2) {
+          fade(trail(fireball, 6, length, 0x210b14, y), .74);
+          fade(trail(fireball, 2.8, length * .77, 0xc42118, y), .86);
+        }
+        fade(mark(fireball, 7.8, 0xf03713, fireCore, y), .43);
+        const core = mark(fireball, 4.9, 0xff9a34, fireCore, y);
+        core.scale.x *= 1.28;
+        core.rotation.y = -p.angle;
+        continue;
+      }
       if (p.kind === 'neutral_axe') {
         const head = mark(p, 5, color, axe, height);
         head.rotation.y = -p.angle;
@@ -177,6 +212,7 @@ export function effects(scene) {
       trail(p, tower ? 6 : 3.2, tower ? 30 : 20, color, height);
       if (detail.layers > 1) trail(p, 1.6, 27, 0xffe6bf, height + 1);
     }
+    for (const [id, flight] of attackFlights) if (flight.frame !== flightFrame) attackFlights.delete(id);
     raze(state, visible, nearby, detail.razeSmoke, flash);
     for (const p of state.soulWaves) if (nearby(p) && visible(p)) {
       requiem.draw(p);
@@ -638,6 +674,7 @@ export function effects(scene) {
     draw(sample, null, null, 0);
   };
   draw.clear = () => {
+    attackFlights.clear();
     collapseStart = undefined;
     raze.clear();
     requiem.begin(0, detail.layers);

@@ -26,7 +26,7 @@ export function getPudgeAbilityStats(hero, slot) {
   const { hook, rot, fleshHeap, dismember } = PUDGE_SPELLS;
   const base = { rank, maxRank: slot === 'R' ? 3 : 4, castPoint: 0 };
   if (slot === 'Q') return {
-    ...base, range: hook.range, radius: hook.radius, speed: hook.speed,
+    ...base, range: hook.range[i], radius: hook.radius, speed: hook.speed,
     damage: hook.damage[i] + getTalentBonus(hero, 'hookDamage'), mana: getManaCost(hero, hook.mana),
     cooldown: getCooldown(hero, hook.cooldown[i] - getTalentBonus(hero, 'hookCooldown')),
   };

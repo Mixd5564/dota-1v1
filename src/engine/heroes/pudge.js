@@ -2,7 +2,7 @@ const icon = (name) => `/assets/icons/${name}.png`;
 const scale = (distance) => Number((distance * .57).toFixed(2));
 
 export const PUDGE_SPELLS = {
-  hook: { range: scale(1300), speed: scale(1450), radius: scale(100), mana: 110,
+  hook: { range: [850, 875, 900, 925].map(scale), speed: scale(1450), radius: scale(100), mana: 110,
     cooldown: [18, 16, 14, 12], damage: [150, 220, 290, 360] },
   rot: { radius: scale(250), dps: [30, 60, 90, 120], slow: [.14, .20, .26, .32], tick: .2 },
   fleshHeap: { duration: 7, block: [7, 14, 21, 28], mana: [35, 40, 45, 50], cooldown: [20, 18, 16, 14] },

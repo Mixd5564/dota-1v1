@@ -224,7 +224,8 @@ export function createRenderer(canvas, fog, camera) {
             ({ ...patch, id, expiresAt: state.matchTime + VISUAL_DURATION[id] * .6, endX: x, endY: y })),
         }, [preview], null, 'high', true);
       }
-      ranges(sample, {}, { active: true, alt: true, hover: { ability: 'Q' } });
+      const hookHero = state.units.find((unit) => unit.heroId === 'pudge' && unit.alive);
+      ranges(hookHero ? { ...sample, hero: hookHero } : sample, {}, { active: true, alt: true, hover: { ability: 'Q' } });
       // The presets can select different lighting and shadow shader variants.
       environment.setDetail(false);
       setShadows(false);
@@ -369,10 +370,11 @@ export function createRenderer(canvas, fog, camera) {
             const fade = (performance.now() - a.deathTime) / (u.structure === 'Ancient' ? 780 : 450);
             if (fade < 1) {
               const rig = a.mesh.userData.rig;
-              if (rig?.glb) fadeGlbHero(rig, 1 - fade);
+              if (rig?.glb) fadeGlbHero(rig, rig.pudgeSkin ? 1 - T.MathUtils.smoothstep(fade, .38, 1) : 1 - fade);
               else a.mesh.scale.setScalar((u.type === 'hero' ? HERO_MODEL_SCALE : 1) * (1 - fade));
-              a.mesh.rotation.z = fade * 1.4;
-              a.mesh.position.y = terrainHeight(u.x, u.y) - fade * 12;
+              const fall = rig?.pudgeSkin ? T.MathUtils.smoothstep(fade, 0, .74) : fade;
+              a.mesh.rotation.z = fall * 1.4;
+              a.mesh.position.y = terrainHeight(u.x, u.y) + (rig?.pudgeSkin ? fall * 15 - fade * 5 : -fade * 12);
               continue;
             }
           }
@@ -458,7 +460,7 @@ export function createRenderer(canvas, fog, camera) {
         const { x, y } = camera.worldToScreen(unit.x, unit.y, 22, screenPoint);
         return Math.hypot(x - pointer.x, y - pointer.y) <= 18;
       });
-      cues(state, mouse, hovered?.id, pulse, ward, blink, tp, rangeState.inspectedUnit, rangeState.itemAim, hoveredSentry, live, camera);
+      cues(state, mouse, hovered?.id, pulse, ward, blink, tp, rangeState.inspectedUnit, rangeState.itemAim, hoveredSentry, live, camera, actors);
       pudgeVfx?.draw(state, live, actors, graphics?.preset);
       ranges(state, options, rangeState);
       gl.render(scene, camera.view);

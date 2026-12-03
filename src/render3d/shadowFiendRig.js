@@ -1,4 +1,4 @@
-import { Bone, Float32BufferAttribute, Group, MathUtils, Mesh, Skeleton, SkinnedMesh, Uint16BufferAttribute, Vector3 } from 'three';
+import { Bone, Float32BufferAttribute, Group, MathUtils, Mesh, Object3D, Skeleton, SkinnedMesh, Uint16BufferAttribute, Vector3 } from 'three';
 import { ITEM_EFFECT_DURATION } from '../engine/config.js';
 
 const armMaterials = new Set(['originalBody', 'arms', 'shoulders']);
@@ -35,6 +35,10 @@ export function prepareShadowFiendRig(scene) {
     const bone = new Bone();
     bone.name = index === 0 ? 'leftArmPivot' : 'rightArmPivot';
     bone.position.fromArray(pivot);
+    const palm = new Object3D();
+    palm.name = index === 0 ? 'leftFiendPalm' : 'rightFiendPalm';
+    palm.position.set(index === 0 ? 32 : -33, -70, index === 0 ? 64 : 74);
+    bone.add(palm);
     torso.add(bone);
     return bone;
   });
@@ -126,15 +130,21 @@ export function shadowFiendArms(rig, actor, cast, charge, impact, attack, breath
     const slam = strikeSide === sign || strikeSide === 0 ? impact : 0;
     const restPitch = armRestPose.pitch + .09 * gait - sign * .17 * sway + .026 * breath;
     const restSpread = armRestPose.spread + .045 * gait - sign * .07 * sway + .012 * breath;
-    const swipe = Math.abs(attack) * (i === 0 ? .70 : .18);
-    let pitch = MathUtils.lerp(restPitch, attack < 0 ? .32 : -.38, swipe);
+    const throwing = i === actor.attackHand;
+    const swipe = Math.abs(attack);
+    const wind = attack < 0;
+    let pitch = MathUtils.lerp(restPitch, throwing ? wind ? 1.68 : -.53 : wind ? .81 : 1.25, swipe);
     pitch = MathUtils.lerp(pitch, -1.26, windup);
     pitch = MathUtils.lerp(pitch, -.44, wide);
     pitch = MathUtils.lerp(pitch, .70, slam);
-    let spread = MathUtils.lerp(restSpread, side === 0 ? 1.08 : .82, windup);
+    const attackSpread = throwing ? wind ? .92 : -.28 : .23;
+    let spread = MathUtils.lerp(MathUtils.lerp(restSpread, attackSpread, swipe), side === 0 ? 1.08 : .82, windup);
     spread = MathUtils.lerp(spread, 1.36, wide);
     spread = MathUtils.lerp(spread, -.13, slam);
-    arm.rotation.x += (pitch - arm.rotation.x) * blend;
-    arm.rotation.z += (sign * spread - arm.rotation.z) * blend;
+    const throwBlend = throwing && attack > .71 ? Math.max(blend, .66) : blend;
+    const cross = throwing ? sign * (wind ? -.57 : .72) * swipe : -sign * swipe * .11;
+    arm.rotation.x += (pitch - arm.rotation.x) * throwBlend;
+    arm.rotation.y += (cross - arm.rotation.y) * throwBlend;
+    arm.rotation.z += (sign * spread - arm.rotation.z) * throwBlend;
   }
 }

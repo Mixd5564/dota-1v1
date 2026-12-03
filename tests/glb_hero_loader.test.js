@@ -1,14 +1,36 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { Box3, BoxGeometry, Color, Group, Mesh, MeshStandardMaterial, PointLight, Scene, Texture } from 'three';
+import {
+  Bone, Box3, BoxGeometry, Color, Float32BufferAttribute, Group, Mesh, MeshStandardMaterial,
+  PointLight, Scene, Skeleton, SkinnedMesh, Texture, Uint16BufferAttribute,
+} from 'three';
 import {
   createGlbHeroLoader, disposeGlbHero, fadeGlbHero, GLB_HERO_CONFIG, preloadHeroModel,
   setGlbHeroShadows, tintGlbHero,
 } from '../src/render3d/glbHeroLoader.js';
 import { model } from '../src/render3d/models3d.js';
-import { animateActor } from '../src/render3d/animations3d.js';
+import { alternatingAttack, animateActor } from '../src/render3d/animations3d.js';
 import { createShadowrazeVfx } from '../src/render3d/razeVfx.js';
 import { ITEM_EFFECT_DURATION } from '../src/engine/config.js';
+
+test('attack arms alternate on release, survive interrupted windup and keep using the cleaver with the hook away', () => {
+  const actor = {}, unit = {};
+  const pose = (time, progress) => alternatingAttack(actor, unit, time, progress);
+  pose(1, -.8);
+  assert.equal(actor.attackHand, 0);
+  pose(1.02, 0);
+  pose(1.2, -.8);
+  assert.equal(actor.attackHand, 0);
+  pose(1.3, 1);
+  pose(2, -.8);
+  assert.equal(actor.attackHand, 1);
+  unit.hookInFlight = true;
+  pose(2.1, 1);
+  assert.equal(actor.attackHand, 0);
+  unit.hookInFlight = false;
+  pose(3, -.8);
+  assert.equal(actor.attackHand, 1);
+});
 
 test('GLB preload shares template geometry and textures while isolating visual state', async () => {
   const scene = new Group();
@@ -70,13 +92,78 @@ test('unavailable and disabled assets leave a quiet procedural fallback', async 
     ...GLB_HERO_CONFIG, disabled: { path: '/disabled.glb', enabled: false },
   }, async () => { attempts++; throw new Error('offline'); });
   assert.equal(await loader.preloadHeroModel('pudge'), null);
+  assert.equal(await loader.preloadHeroModel('pudge'), null);
   assert.equal(await loader.preloadHeroModel('disabled'), null);
   assert.equal(await loader.preloadHeroModel('shadow_fiend'), null);
   assert.equal(await loader.preloadHeroModel('shadow_fiend'), null);
-  assert.equal(attempts, 1);
+  assert.equal(attempts, 2);
   assert.equal(loader.instantiateHeroModel('shadow_fiend', 'radiant'), null);
   assert.equal(await preloadHeroModel('shadow_fiend'), null);
+  assert.equal(await preloadHeroModel('pudge'), null);
   assert.ok(model({ team: 'radiant', heroId: 'shadow_fiend' }, 'hero').userData.rig.core);
+  assert.ok(model({ team: 'radiant', heroId: 'pudge' }, 'hero').userData.rig.pudge);
+});
+
+test('Pudge GLB uses a private pose and hides only the casting hero’s held hook', async () => {
+  const scene = new Group();
+  const pelvis = new Bone(), wrist = new Bone(), weapon = new Bone(), arm = new Bone();
+  pelvis.name = 'root_01';
+  arm.name = 'bicep_R_06';
+  wrist.name = 'wrist_R_08';
+  weapon.name = 'weapon_rt_1_09';
+  scene.add(pelvis);
+  pelvis.add(arm);
+  arm.add(wrist);
+  wrist.add(weapon);
+  const joints = [pelvis, arm, wrist, weapon];
+  for (const [name, weight] of [['body', 0], ['Object_24', 3]]) {
+    const geometry = new BoxGeometry(45, 80, 40);
+    geometry.translate(0, 40, 0);
+    const indices = new Uint16Array(geometry.attributes.position.count * 4);
+    const weights = new Float32Array(indices.length);
+    for (let i = 0; i < indices.length; i += 4) {
+      indices[i] = weight;
+      weights[i] = 1;
+    }
+    geometry.setAttribute('skinIndex', new Uint16BufferAttribute(indices, 4));
+    geometry.setAttribute('skinWeight', new Float32BufferAttribute(weights, 4));
+    const mesh = new SkinnedMesh(geometry, new MeshStandardMaterial({ metalness: 1 }));
+    mesh.name = name;
+    scene.add(mesh);
+    mesh.bind(new Skeleton(joints));
+  }
+  const loader = createGlbHeroLoader(GLB_HERO_CONFIG, async (path) => {
+    assert.equal(path, '/assets/models/pudge.glb');
+    return { scene };
+  });
+  assert.ok(await loader.preloadHeroModel('pudge'));
+  const mesh = loader.instantiateHeroModel('pudge', 'radiant');
+  const a = mesh.userData.rig, b = loader.instantiateHeroModel('pudge', 'dire').userData.rig;
+  assert.equal(a.height, 79);
+  const fiend = GLB_HERO_CONFIG.shadow_fiend;
+  assert.ok(Math.abs((fiend.targetHeight + fiend.groundOffset) / a.height - 1.05) < .001);
+  assert.equal(a.meshes[0].material.metalness, .45);
+  assert.equal(a.skeletons.size, 1);
+  assert.equal(a.meshes[0].geometry, b.meshes[0].geometry);
+  assert.notEqual(a.meshes[0].skeleton, b.meshes[0].skeleton);
+  assert.equal(a.hookHand.parent, a.pudgeSkin.bones.rightHand.bone);
+  const actor = { mesh };
+  const mirrorArm = b.pudgeSkin.bones.rightArm.bone.quaternion.clone();
+  const unit = { x: 0, y: 0, angle: 0, modifiers: {}, hookInFlight: false };
+  animateActor(actor, unit, 1);
+  const stance = a.pudgeSkin.bones.rightArm.bone.quaternion.clone();
+  unit.hookInFlight = true;
+  unit.hookLaunchedAt = 1;
+  unit.modifiers.fleshHeap = { duration: 7, remaining: 6.9 };
+  animateActor(actor, unit, 1.12);
+  assert.equal(a.pudgeSkin.heldHook.visible, false);
+  assert.equal(b.pudgeSkin.heldHook.visible, true);
+  assert.ok(stance.angleTo(a.pudgeSkin.bones.rightArm.bone.quaternion) > .4);
+  assert.ok(mirrorArm.equals(b.pudgeSkin.bones.rightArm.bone.quaternion));
+  assert.ok(a.statusGlow.value.r > 0 && b.statusGlow.value.r === 0);
+  unit.hookInFlight = false;
+  animateActor(actor, unit, 2);
+  assert.equal(a.pudgeSkin.heldHook.visible, true);
 });
 
 test('Shadow Fiend excludes wings from body normalization and animates each mirror independently', async () => {

@@ -3,6 +3,7 @@ import { getAttackPoint, getFrostAttackTimeFactor } from '../engine/attributes.j
 import { animateActorModel, HERO_MODEL_SCALE } from './actorModels.js';
 import { isCourierFlying } from '../engine/courier.js';
 import { animatePudge } from './pudgeModel.js';
+import { animatePudgeRig } from './pudgeRig.js';
 import { setGlbWingProgress } from './glbHeroLoader.js';
 import { shadowFiendArms, shadowFiendCast } from './shadowFiendRig.js';
 
@@ -12,6 +13,19 @@ export function attackPose(unit) {
     return -(1 - Math.max(0, unit.windupRemaining) / attackPoint);
   const age = unit.attackCooldown * getFrostAttackTimeFactor(unit) - unit.cooldownRemaining;
   return age >= 0 && age < .13 ? 1 - age / .13 : 0;
+}
+
+export function alternatingAttack(actor, unit, time, progress) {
+  const readySide = unit.hookInFlight ? 0 : (actor.nextAttackHand ?? 0);
+  if (progress < 0 && !(actor.lastAttackProgress < 0)) actor.attackHand = readySide;
+  if (progress > 0 && (!(actor.lastAttackProgress > 0) || progress > actor.lastAttackProgress + .4)) {
+    actor.attackHand = unit.hookInFlight ? 0 : actor.lastAttackProgress < 0 ? actor.attackHand : readySide;
+    actor.nextAttackHand = 1 - actor.attackHand;
+    actor.attackReleasedAt = time - (1 - progress) * .13;
+  }
+  if (unit.hookInFlight) actor.attackHand = 0;
+  actor.lastAttackProgress = progress;
+  return progress < 0 ? progress : MathUtils.clamp(1 - (time - (actor.attackReleasedAt ?? -Infinity)) / .27, 0, 1);
 }
 
 function animateGlb(actor, rig, unit, time, distance, turn, dt, attack, cycloneLift, state) {
@@ -55,7 +69,8 @@ function animateGlb(actor, rig, unit, time, distance, turn, dt, attack, cycloneL
   const bank = MathUtils.clamp(Math.sin(turn) * 2.3, -.15, .15) + .11 * sway + .023 * breath;
   pose.rotation.x += (bank - pose.rotation.x) * blend;
   const castTwist = cast?.slot === 'Q' ? -.32 * charge : cast?.slot === 'W' ? .32 * charge : 0;
-  pose.rotation.y += (-.24 * sway - .22 * attack + castTwist - pose.rotation.y) * blend;
+  const attackTwist = (actor.attackHand === 1 ? -1 : 1) * (attack < 0 ? -.57 * attack : -.65 * attack);
+  pose.rotation.y += (-.24 * sway + attackTwist + castTwist - pose.rotation.y) * blend;
   pose.scale.set(1 + .014 * breath, 1 - .009 * breath, 1 + .019 * breath);
   const glow = 1 + (quick || unit.modifiers.dd || unit.modifiers.arcane ? .28 : 0)
     + (requiem ? charge ** 1.65 * 1.9 : 0) + impact * .48 + .08 * Math.sin(rhythm);
@@ -75,7 +90,9 @@ export function animateActor(actor, unit, time, cycloneLift = 0, state) {
   if (rig?.glb) {
     const teleported = actor.teleportSequence !== unit.teleportSequence;
     const travel = dt && !teleported && displacement < 55 ? distance : 0;
-    animateGlb(actor, rig, unit, time, travel, turn, dt, attackPose(unit), cycloneLift, state);
+    const attack = alternatingAttack(actor, unit, time, attackPose(unit));
+    if (rig.pudgeSkin) animatePudgeRig(rig, actor, unit, time, dt, travel, attack, cycloneLift);
+    else animateGlb(actor, rig, unit, time, travel, turn, dt, attack, cycloneLift, state);
     mesh.scale.setScalar(HERO_MODEL_SCALE * Math.min(1, .3 + (time - (unit.respawnedAt ?? -Infinity)) * 3));
     // Interpolation updates the displayed position between snapshots with the same match time.
     // Keep the sample until that clock advances so the next stride sees the full distance.

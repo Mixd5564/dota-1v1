@@ -3,12 +3,72 @@ import { WORLD } from '../engine/config.js';
 import { laneToWorld, map } from '../engine/map.js';
 import { campBlocker } from '../engine/neutrals.js';
 import { isEntityVisible } from '../engine/vision.js';
-import { terrainHeight } from './coords.js';
+import { terrainDecalHeight, terrainHeight } from './coords.js';
 import { hoverRanges, mapRanges } from './rangeGeometry.js';
 
 const CIRCLE_SEGMENTS = 384;
 const GUIDE_SEGMENTS = 96;
 const inside = ({ x, y }) => x >= 0 && y >= 0 && x <= WORLD.width && y <= WORLD.height;
+
+function hookGuide(scene) {
+  const shape = new T.PlaneGeometry(2, 2, 48, 48).rotateX(-Math.PI / 2);
+  const vertexShader = `
+    varying vec2 point;
+    ${terrainDecalHeight}
+    void main() {
+      point = position.xz;
+      vec4 world = modelMatrix * vec4(position, 1.);
+      world.y = decalHeight(world.xz) + 2.9;
+      gl_Position = projectionMatrix * viewMatrix * world;
+    }
+  `;
+  const fragmentShader = `
+    varying vec2 point;
+    uniform bool corridor;
+    uniform float edge;
+    void main() {
+      float glow;
+      float wash;
+      if (corridor) {
+        float side = abs(point.y);
+        float tip = 1. - smoothstep(.024, .065, abs(.95 - point.x - .13 * side));
+        float rail = smoothstep(.89, .97, side);
+        glow = max(rail, tip * .86) * smoothstep(-1., -.81, point.x);
+        wash = .13 + .15 * smoothstep(.38, .95, side);
+      } else {
+        float r = length(point);
+        if (r > 1.) discard;
+        glow = smoothstep(1. - edge, 1. - .30 * edge, r);
+        wash = .22 * smoothstep(1. - 4.5 * edge, 1., r);
+      }
+      gl_FragColor = vec4(.072, 1., .21, max(wash, glow * .79));
+      #include <colorspace_fragment>
+    }
+  `;
+  const make = (corridor) => {
+    const mesh = new T.Mesh(shape, new T.ShaderMaterial({
+      uniforms: { corridor: { value: corridor }, edge: { value: .009 } },
+      vertexShader, fragmentShader, transparent: true, depthWrite: false,
+    }));
+    mesh.visible = false;
+    mesh.frustumCulled = false;
+    mesh.renderOrder = 2;
+    scene.add(mesh);
+    return mesh;
+  };
+  const ring = make(false), corridor = make(true);
+  return (aim) => {
+    ring.visible = corridor.visible = Boolean(aim);
+    if (!aim) return;
+    const { x, y, radius, hookWidth, angle } = aim;
+    ring.position.set(x, 0, y);
+    ring.scale.set(radius, 1, radius);
+    ring.material.uniforms.edge.value = 4 / radius;
+    corridor.position.set(x + Math.cos(angle) * radius / 2, 0, y + Math.sin(angle) * radius / 2);
+    corridor.rotation.y = -angle;
+    corridor.scale.set(radius / 2, 1, hookWidth / 2);
+  };
+}
 
 function campFrame(camp, width, height, color) {
   const vertices = [];
@@ -32,6 +92,7 @@ function campFrame(camp, width, height, color) {
 
 export function createRangeIndicators(scene) {
   const pool = [];
+  const drawHookGuide = hookGuide(scene);
   const boxes = map.camps.map((camp) => {
     const group = new T.Group();
     group.name = 'Spawn box ' + camp.id;
@@ -49,9 +110,11 @@ export function createRangeIndicators(scene) {
         (unit) => isEntityVisible(state, state.hero.team, unit)) ? 0xff5448 : 0xd4ee61);
     }
     const aim = itemAim ?? treeAim;
+    const abilityRanges = active ? hoverRanges(state.hero, aim ? { itemIndex: aim.slot } : hover) : [];
+    drawHookGuide(abilityRanges.find((range) => range.hookWidth));
     const ranges = active ? [
       ...mapRanges(state, alt, options.showEnemyTowerRange),
-      ...hoverRanges(state.hero, aim ? { itemIndex: aim.slot } : hover),
+      ...abilityRanges.filter((range) => !range.hookWidth),
     ] : [];
     ranges.forEach(({ x, y, radius, color, guideFrom, dashed }, index) => {
       let line = pool[index];

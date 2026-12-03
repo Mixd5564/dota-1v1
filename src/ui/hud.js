@@ -36,6 +36,7 @@ import { MOBILE_ICONS } from './mobileIcons.js';
 import { castSectorPath, getCastProgress } from './castProgress.js';
 
 const DEBUG_INTERVAL_MS = 100;
+const compactDecimal = (value) => Number(value.toFixed(1));
 export const formatRegen = (rate) => `${rate >= 0 ? '+' : ''}${rate.toFixed(1)}`;
 const SOUL_STAGES = NECROMASTERY.damageLevels.map((level) => ({ level, damage: soulDamagePerSoul({ level }) }));
 const AGHANIM_ITEMS = [AGHANIM.scepter.id, AGHANIM.shard.id];
@@ -211,10 +212,10 @@ function describe(slot, stats) {
 }
 
 function describePudge(slot, stats) {
-  if (slot === 'Q') return `${stats.damage} чистого урона · дальность ${stats.range}.\nРуна возвращает затраченную ману.`;
-  if (slot === 'W') return `${stats.dps} маг. урона/с · радиус ${stats.radius} · −${Math.round(stats.slow * 100)}% скорости.`;
-  if (slot === 'E') return `Блокирует ${stats.block} урона за попадание в течение ${stats.duration} с.`;
-  return `${Number(stats.dps.toFixed(1))} маг. урона/с и лечение · ${stats.duration} с на герое, ${stats.creepDuration} с на крипе.\nДальность ${stats.range}.`;
+  if (slot === 'Q') return `${compactDecimal(stats.damage)} чистого урона · дальность ${compactDecimal(stats.range)}, радиус захвата ${compactDecimal(stats.radius)}.\nРуна возвращает затраченную ману.`;
+  if (slot === 'W') return `${compactDecimal(stats.dps)} маг. урона/с · радиус ${compactDecimal(stats.radius)} · −${Math.round(stats.slow * 100)}% скорости.`;
+  if (slot === 'E') return `Блокирует ${compactDecimal(stats.block)} урона за попадание в течение ${compactDecimal(stats.duration)} с.`;
+  return `${compactDecimal(stats.dps)} маг. урона/с и лечение · ${compactDecimal(stats.duration)} с на герое, ${compactDecimal(stats.creepDuration)} с на крипе.\nДальность ${compactDecimal(stats.range)}.`;
 }
 
 export function createHUD(root, engine, onRematch = () => {}, {
@@ -284,6 +285,34 @@ export function createHUD(root, engine, onRematch = () => {}, {
     <div class="hero-console">
       <span class="inspection-label" data-field="inspection-label" hidden>ОСМОТР · F1 — свой герой</span>
       <div class="hero-effects" aria-label="Эффекты героя">
+        <div class="hero-effect innate-effect" data-effect="innate" hidden>
+          <button type="button" class="effect-icon" aria-label="Врождённая способность" aria-describedby="effect-tip-innate">
+            ${iconMarkup('innate', '', 'innate-effect-icon')}<small data-field="souls"></small>
+          </button>
+            <div class="ability-tooltip innate-tooltip" id="effect-tip-innate" role="tooltip">
+              <div class="innate-tooltip-heading">
+                ${iconMarkup('innate', '', 'innate-icon')}
+                <div><strong data-field="innate-name">${escapeLabel(defaultHero.innate.name)}</strong><small>ВРОЖДЁННАЯ СПОСОБНОСТЬ</small></div>
+              </div>
+              <p class="graft-tooltip" data-field="graft-detail"></p>
+              <p>Добивания, денаи и убийства героев дают души. Каждая душа увеличивает урон атаки.</p>
+              <dl class="innate-current">
+                <div><dt>Души</dt><dd data-field="soul-total"></dd></div>
+                <div><dt>Бонус к урону</dt><dd data-field="soul-damage-bonus"></dd></div>
+              </dl>
+              <dl class="innate-parameters">
+                <div><dt>Урон за душу</dt><dd data-field="soul-unit-damage"></dd></div>
+                <div><dt>Максимум душ</dt><dd data-field="soul-limit">${NECROMASTERY.limit}</dd></div>
+                <div><dt>За крипа / героя</dt><dd data-field="soul-gain">${NECROMASTERY.creepSouls} / ${NECROMASTERY.heroSouls}</dd></div>
+                <div><dt>Потеря при смерти</dt><dd>${NECROMASTERY.deathLossFraction * 100}% с округлением вниз</dd></div>
+              </dl>
+              <small class="innate-stages-label">Урон за душу по уровню героя</small>
+              <ol class="innate-stages">
+                ${SOUL_STAGES.map(({ level, damage }) => `
+                  <li data-field="soul-stage-${level}"><small>Ур. ${level}</small><b>+${damage}</b></li>`).join('')}
+              </ol>
+            </div>
+        </div>
         ${Object.entries(EFFECTS).map(([id, [name, icon, , description, debuff]]) => `
           <div class="hero-effect${debuff ? ' debuff' : ''}" data-effect="${id}" hidden>
             <button type="button" class="effect-icon" aria-label="${escapeLabel(name)}" aria-describedby="effect-tip-${id}">
@@ -339,37 +368,11 @@ export function createHUD(root, engine, onRematch = () => {}, {
           ${TALENT_MARKUP}
           <div class="ability innate">
             <button type="button" class="innate-medallion" aria-label="${escapeLabel(defaultHero.innate.name)}" aria-describedby="ability-tip-innate">
-              <svg viewBox="0 0 32 32" aria-hidden="true">
-                <path class="innate-glyph-ring" d="M7 20a10 10 0 0 1 4-13m10 0a10 10 0 0 1 4 13M11 25a10 10 0 0 0 10 0"/>
-                <path d="M16 4c1 6 3.5 9.5 8 12-4.5 2-7.5 6-8 12-1-6-3.5-10-8-12 4.5-2.5 7-6 8-12Z"/>
-                <path class="innate-glyph-core" d="m16 10 3 6-3 6-3-6z"/>
-              </svg>
-              ${iconMarkup(PUDGE.innate.icon, 'graft-medallion-icon')}
-              <span class="soul-count" data-field="souls"></span>
-              <span class="graft-bonus" data-field="graft-bonus"></span>
+              ${iconMarkup('innate', 'innate-portrait', 'innate-button-icon')}
             </button>
-            <div class="ability-tooltip innate-tooltip" id="ability-tip-innate" role="tooltip">
-              <div class="innate-tooltip-heading">
-                ${iconMarkup('innate', '', 'innate-icon')}
-                <div><strong data-field="innate-name">${escapeLabel(defaultHero.innate.name)}</strong><small>ВРОЖДЁННАЯ СПОСОБНОСТЬ</small></div>
-              </div>
-              <p class="graft-tooltip" data-field="graft-detail"></p>
-              <p>Добивания, денаи и убийства героев дают души. Каждая душа увеличивает урон атаки.</p>
-              <dl class="innate-current">
-                <div><dt>Души</dt><dd data-field="soul-total"></dd></div>
-                <div><dt>Бонус к урону</dt><dd data-field="soul-damage-bonus"></dd></div>
-              </dl>
-              <dl class="innate-parameters">
-                <div><dt>Урон за душу</dt><dd data-field="soul-unit-damage"></dd></div>
-                <div><dt>Максимум душ</dt><dd data-field="soul-limit">${NECROMASTERY.limit}</dd></div>
-                <div><dt>За крипа / героя</dt><dd data-field="soul-gain">${NECROMASTERY.creepSouls} / ${NECROMASTERY.heroSouls}</dd></div>
-                <div><dt>Потеря при смерти</dt><dd>${NECROMASTERY.deathLossFraction * 100}% с округлением вниз</dd></div>
-              </dl>
-              <small class="innate-stages-label">Урон за душу по уровню героя</small>
-              <ol class="innate-stages">
-                ${SOUL_STAGES.map(({ level, damage }) => `
-                  <li data-field="soul-stage-${level}"><small>Ур. ${level}</small><b>+${damage}</b></li>`).join('')}
-              </ol>
+            <div class="ability-tooltip" id="ability-tip-innate" role="tooltip">
+              <strong data-field="innate-button-name"></strong>
+              <span data-field="innate-description"></span>
             </div>
           </div>
           ${ABILITY_SLOTS.map((slot) => {
@@ -484,6 +487,7 @@ export function createHUD(root, engine, onRematch = () => {}, {
     settings.setOption('soundEnabled', !settings.getSettings().soundEnabled);
   });
   const fields = Object.fromEntries([...root.querySelectorAll('[data-field]')].map((el) => [el.dataset.field, el]));
+  const innateEffect = root.querySelector('[data-effect="innate"]');
   const effects = Object.entries(EFFECTS).map(([id, [, , duration]]) =>
     ({ id, duration, badge: root.querySelector(`[data-effect="${id}"]`) }));
   const shopPanel = root.querySelector('.shop-panel');
@@ -923,9 +927,13 @@ export function createHUD(root, engine, onRematch = () => {}, {
       if (shownHero !== definition) {
         shownHero = definition;
         heroConsole.dataset.duelist = definition.id;
+        heroConsole.dataset.abilityCount = slots.filter(({ slot }) => definition.abilities[slot]).length;
         for (const id of AGHANIM_ITEMS) setText(fields[`aghanim-detail-${id}`], heroItemDescription(ITEMS[id], hero));
         const innate = definition.innate;
-        setIcon(fields['innate-icon'], iconKey(innate.icon, 'innate'));
+        const innateIcon = iconKey(innate.icon, 'innate');
+        for (const field of ['innate-icon', 'innate-button-icon', 'innate-effect-icon']) setIcon(fields[field], innateIcon);
+        setText(fields['innate-button-name'], innate.name);
+        setText(fields['innate-description'], innate.description);
         setText(fields['innate-name'], innate.name);
         root.querySelector('.innate-medallion').setAttribute('aria-label', innate.name);
         for (const { slot, wrapper, image, title, icon, upgrade } of slots) {
@@ -975,7 +983,8 @@ export function createHUD(root, engine, onRematch = () => {}, {
         : `Опыт: ${progress.earned} / ${progress.required} · Осталось ${progress.remaining}`);
       const bonus = isHero ? soulDamage(hero) : 0;
       setText(fields.damage, Number.isFinite(unit.attackDamage)
-        ? Number((getAttackDamage(unit) + bonus).toFixed(1)) : '—');
+        ? Math.round(getAttackDamage(unit) + bonus) : '—');
+      innateEffect.hidden = !isHero;
       const activeScepter = hasActiveScepter(hero);
       const activeShard = Boolean(hero.hasAghsShard);
       const statuses = [
@@ -990,16 +999,14 @@ export function createHUD(root, engine, onRematch = () => {}, {
         setText(fields[`aghanim-status-${id}`], statuses[index]);
       }
       if (pudge) {
-        const strength = Number(graftStrength(hero).toFixed(2));
-        setText(fields.souls, hero.graftFleshStacks);
-        setText(fields['graft-bonus'], `+${strength} СИЛ`);
-        fields.souls.title = `+${strength} силы`;
-        setText(fields['graft-detail'], `${hero.graftFleshStacks} стаков · +${strength} силы · +${Number(graftPerStack(hero).toFixed(2))} за стак. Стак за убийство героя.`);
+        const strength = compactDecimal(graftStrength(hero));
+        const stacks = hero.graftFleshStacks ?? 0;
+        setText(fields.souls, stacks);
+        setText(fields['graft-detail'], `${stacks} стаков · +${strength} силы · +${compactDecimal(graftPerStack(hero))} за стак. Стак за убийство героя.`);
       } else {
         const soulLimit = getSoulLimit(hero);
         const soulTotal = `${hero.souls} / ${soulLimit}`;
-        setText(fields.souls, soulLimit === NECROMASTERY.limit ? hero.souls : `${hero.souls}/${soulLimit}`);
-        fields.souls.title = soulTotal;
+        setText(fields.souls, hero.souls);
         setText(fields['soul-total'], soulTotal);
         setText(fields['soul-limit'], soulLimit);
         const extraSouls = hero.modifiers.feast ? FEAST.bonusSouls : 0;
@@ -1017,12 +1024,13 @@ export function createHUD(root, engine, onRematch = () => {}, {
         }
       }
       const armor = getEffectiveArmor(engine.state, unit);
-      const effectiveArmor = Number(armor.toFixed(1));
+      const effectiveArmor = armor.toFixed(1);
       const reduction = Number((unit.armor - armor).toFixed(1));
       setText(fields.armor, reduction ? `${effectiveArmor} (−${reduction})` : effectiveArmor);
       fields.armor.classList.toggle('armor-reduced', reduction > 0);
       setText(fields.speed, Number.isFinite(unit.moveSpeed) ? Math.round(getMoveSpeed(unit)) : '—');
-      setText(fields['attack-speed'], getAttackSpeed(unit) ?? '—');
+      const attackSpeed = getAttackSpeed(unit);
+      setText(fields['attack-speed'], Number.isFinite(attackSpeed) ? Math.round(attackSpeed) : '—');
       const mr = getMagicResistanceBreakdown(unit);
       setText(fields['magic-resistance'], `${Math.round(mr.total * 100)}%`);
       const scaledArmor = armor * .06;
@@ -1036,8 +1044,8 @@ export function createHUD(root, engine, onRematch = () => {}, {
       ].join('\n'));
       for (const [key, [title]] of Object.entries(HERO_ATTRIBUTE_DETAILS)) {
         const attribute = isHero ? getAttribute(hero, key) : null;
-        setText(fields[`hero-${key}`], attribute?.total ?? '');
-        setText(fields[`${key}-breakdown`], attribute ? `${title} · ${attribute.base} + ${attribute.bonus}` : '');
+        setText(fields[`hero-${key}`], attribute ? Math.round(attribute.total) : '');
+        setText(fields[`${key}-breakdown`], attribute ? `${title} · ${Math.round(attribute.base)} + ${Math.round(attribute.bonus)}` : '');
       }
       setText(fields.gold, Math.floor(player.gold));
       setText(fields.creepScore, `${player.lastHits} / ${player.denies}`);

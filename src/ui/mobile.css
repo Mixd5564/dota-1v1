@@ -174,9 +174,35 @@
 
 [data-interface="mobile"] :is(.hero-console, .hero-actions, .ability-grid, .inventory-layout) { display: contents; }
 [data-interface="mobile"] .hero-console { --hud-growth: 0px; }
-[data-interface="mobile"] :is(.hero-identity, .inspection-label,
+[data-interface="mobile"] :is(.inspection-label,
   .ability-hotkey, .inventory-layout kbd, .glyph-button kbd, .courier-button kbd,
   .hero-effects .ability-tooltip) { display: none; }
+[data-interface="mobile"] .hero-identity {
+  position: fixed;
+  inset: calc(var(--m-top) + 67px) auto auto var(--m-vitals-left);
+  width: 268px;
+  height: 33px;
+  padding: 2px 6px;
+  box-sizing: border-box;
+  display: grid;
+  grid-template: 1fr 1fr / 32px 1fr;
+  gap: 1px 5px;
+  border: 1px solid var(--m-trim);
+  border-radius: 4px;
+  background: var(--m-metal);
+}
+[data-interface="mobile"] .hero-identity .portrait-heading,
+[data-interface="mobile"] .hero-identity .level-medallion { display: none; }
+[data-interface="mobile"] .hero-emblem { grid-area: 1 / 1 / 3; min-height: 0; padding: 0; }
+[data-interface="mobile"] .hero-stat-list {
+  grid-area: 1 / 2;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  grid-auto-rows: 13px;
+  font-size: 9px;
+}
+[data-interface="mobile"] .hero-stat-list svg { width: 9px; }
+[data-interface="mobile"] .hero-attributes { grid-area: 2 / 2; font-size: 9px; }
+[data-interface="mobile"] .hero-identity .ability-tooltip { top: calc(100% + 28px); bottom: auto; z-index: 4; }
 [data-interface="mobile"] .hero-actions::before {
   content: '';
   position: fixed;
@@ -224,7 +250,6 @@
 [data-interface="mobile"] .ability-grid > .innate { left: calc(var(--m-vitals-left) + 195px); }
 [data-interface="mobile"] .ability-grid > .aghanim-panel { left: calc(var(--m-vitals-left) + 231px); }
 [data-interface="mobile"] .talent-plus { border-radius: 50%; min-width: 13px; padding: 0; text-align: center; }
-[data-interface="mobile"] .innate-medallion .soul-count { width: 27px; right: 1px; bottom: 0; font-size: 9px; }
 [data-interface="mobile"] .hero-actions .ability-tooltip { display: none; }
 [data-interface="mobile"] .hero-actions :is(.aghanim-panel:focus, .innate:focus-within) .ability-tooltip {
   display: block;
@@ -248,7 +273,7 @@
 [data-interface="mobile"] .talent-row kbd { display: none; }
 [data-interface="mobile"] .hero-effects {
   position: fixed;
-  inset: calc(var(--m-top) + 69px) auto auto 50%;
+  inset: calc(var(--m-top) + 104px) auto auto 50%;
   width: min(390px, 60vw);
   transform: translateX(-50%);
   min-height: 0;
@@ -259,6 +284,16 @@
   top: calc(var(--m-top) + 142px);
 }
 [data-interface="mobile"] .effect-icon { width: 26px; height: 26px; pointer-events: none; }
+[data-interface="mobile"] .innate-effect .effect-icon { pointer-events: auto; }
+[data-interface="mobile"] .innate-effect .effect-icon:focus ~ .ability-tooltip {
+  display: block;
+  top: calc(100% + 4px);
+  bottom: auto;
+  left: 50%;
+  transform: translateX(-50%);
+  width: min(230px, 42vw);
+  z-index: 7;
+}
 [data-interface="mobile"] .ability-grid > .ability[data-slot] {
   --m-slot: var(--m-button);
   position: fixed;

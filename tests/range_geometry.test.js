@@ -25,6 +25,18 @@ test('directional ranges track the hero position and current heading', () => {
   assert.equal(hoverRanges(hero, { ability: 'R' })[0].radius, 536, UI_LABELS.ultR);
 });
 
+test('Meat Hook uses the ranked engine reach and full capture diameter in its guide', () => {
+  const { state: { hero } } = createEngine({ radiantHeroId: 'pudge' });
+  const angle = Math.atan2(25, 50);
+  for (const [rank, length] of [484.5, 498.75, 513, 527.25].entries()) {
+    hero.abilities.meat_hook = rank + 1;
+    const [guide] = hoverRanges(hero, { ability: 'Q', aim: { x: hero.x + 50, y: hero.y + 25 } });
+    assert.ok(Math.abs(guide.radius - length) < 1e-8);
+    assert.ok(Math.abs(guide.hookWidth - 114) < 1e-8);
+    assert.equal(guide.angle, angle);
+  }
+});
+
 test('inventory ranges reflect placement, charge and blink mechanics', () => {
   const { state: { hero } } = createEngine();
   for (const [id, expected] of [

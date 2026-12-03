@@ -1,13 +1,15 @@
-import { Box3, Group, Mesh, MeshBasicMaterial, ShaderChunk, SRGBColorSpace, TorusGeometry, Vector3 } from 'three';
+import { Box3, Color, Group, Mesh, MeshBasicMaterial, ShaderChunk, SRGBColorSpace, TorusGeometry, Vector3 } from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';
 import { clone } from 'three/addons/utils/SkeletonUtils.js';
+import { createPudgeRig, isPudgeWeapon, preparePudgeSkin } from './pudgeRig.js';
 import { prepareShadowFiendRig } from './shadowFiendRig.js';
 
 export const GLB_HERO_CONFIG = Object.freeze({
   shadow_fiend: Object.freeze({
     path: '/assets/models/shadow_fiend.glb',
-    targetHeight: 68,
-    groundOffset: 7.5,
+    targetHeight: 74,
+    groundOffset: 9,
     yawOffset: Math.PI / 2,
     brightness: .33,
     emissiveIntensity: .18,
@@ -15,6 +17,14 @@ export const GLB_HERO_CONFIG = Object.freeze({
     projectileHeight: 40,
     fiendRig: true,
     omitMaterials: ['mat_particles'],
+  }),
+  pudge: Object.freeze({
+    path: '/assets/models/pudge.glb',
+    targetHeight: 79,
+    groundOffset: 0,
+    yawOffset: Math.PI / 2,
+    brightness: 1.16,
+    pudgeRig: true,
   }),
 });
 
@@ -32,7 +42,9 @@ async function loadAsset(path) {
   const url = base + path.slice(1);
   const response = await fetch(url, { signal: AbortSignal.timeout(8000) });
   if (!response.ok) return null;
-  return new GLTFLoader().parseAsync(await response.arrayBuffer(), url.slice(0, url.lastIndexOf('/') + 1));
+  const [buffer] = await Promise.all([response.arrayBuffer(), MeshoptDecoder.ready]);
+  return new GLTFLoader().setMeshoptDecoder(MeshoptDecoder)
+    .parseAsync(buffer, url.slice(0, url.lastIndexOf('/') + 1));
 }
 
 function trimExport(node, omit) {
@@ -50,13 +62,20 @@ function trimExport(node, omit) {
 function prepareTemplate(asset, config) {
   const { scene } = asset;
   if (config.omitMaterials?.length && !asset.animations?.length) trimExport(scene, config.omitMaterials);
+  if (config.pudgeRig && !preparePudgeSkin(scene)) return null;
   const wings = config.fiendRig ? prepareShadowFiendRig(scene) : undefined;
   const wingParent = wings?.parent;
   wings?.removeFromParent();
   const facing = new Group();
   facing.rotation.y = config.yawOffset ?? 0;
   facing.add(scene);
-  const bounds = new Box3().setFromObject(facing, true);
+  const bounds = new Box3();
+  if (config.pudgeRig) {
+    facing.updateMatrixWorld(true);
+    facing.traverse((part) => {
+      if (part.isMesh && !isPudgeWeapon(part)) bounds.expandByObject(part, true);
+    });
+  } else bounds.setFromObject(facing, true);
   if (wings) wingParent.add(wings);
   const height = bounds.max.y - bounds.min.y;
   if (!(height > 0) || !Number.isFinite(height)) return null;
@@ -89,10 +108,21 @@ function shadeCharcoal(shader) {
     `);
 }
 
+function shadePudge(shader, statusGlow) {
+  shader.uniforms.pudgeStatusGlow = statusGlow;
+  shader.fragmentShader = 'uniform vec3 pudgeStatusGlow;\n' + shader.fragmentShader.replace('#include <emissivemap_fragment>', `
+    #include <emissivemap_fragment>
+    float rim = 1. - clamp(dot(normal, normalize(vViewPosition)), 0., 1.);
+    totalEmissiveRadiance += diffuseColor.rgb * vec3(.068, .059, .047)
+      + pudgeStatusGlow * (.37 + .63 * rim * rim);
+  `);
+}
+
 function instantiate(heroId, template, config, team) {
   const model = clone(template);
   const surfaces = new Map(), wingSurfaces = new Map(), meshes = [], skeletons = new Set();
-  let fiendSkeleton;
+  let sharedSkeleton;
+  const statusGlow = config.pudgeRig ? { value: new Color(0) } : null;
   const wings = model.getObjectByName('wingsGroup'), wingMeshes = new Set();
   wings?.traverse((part) => { if (part.isMesh) wingMeshes.add(part); });
   function independent(source, wing) {
@@ -102,12 +132,13 @@ function instantiate(heroId, template, config, team) {
       if (material.map) material.map.colorSpace = SRGBColorSpace;
       if (material.emissiveMap) material.emissiveMap.colorSpace = SRGBColorSpace;
       material.color?.multiplyScalar(config.brightness ?? 1);
-      if (material.metalness !== undefined) material.metalness = Math.min(material.metalness, .38);
+      if (material.metalness !== undefined) material.metalness = Math.min(material.metalness, config.pudgeRig ? .45 : .38);
       if (material.roughness !== undefined) material.roughness = Math.max(.48, material.roughness);
       if (material.emissive && config.charcoalFinish) {
         material.emissiveIntensity = material.emissiveMap ? config.emissiveIntensity : 0;
         material.onBeforeCompile = shadeCharcoal;
       }
+      if (material.emissive && statusGlow) material.onBeforeCompile = (shader) => shadePudge(shader, statusGlow);
       if (wing) {
         material.transparent = true;
         material.depthWrite = false;
@@ -123,10 +154,11 @@ function instantiate(heroId, template, config, team) {
     if (!part.isMesh) return;
     meshes.push(part);
     if (part.isSkinnedMesh) {
-      if (config.fiendRig && part.skeleton.bones[0]?.name === 'fiendRoot') {
-        fiendSkeleton ??= part.skeleton;
-        part.skeleton = fiendSkeleton;
+      if (part.userData.pudgeSharedSkin || config.fiendRig && part.skeleton.bones[0]?.name === 'fiendRoot') {
+        sharedSkeleton ??= part.skeleton;
+        part.skeleton = sharedSkeleton;
       }
+      if (config.pudgeRig) part.frustumCulled = false;
       skeletons.add(part.skeleton);
     }
     const materialForPart = (source) => independent(source, wingMeshes.has(part));
@@ -144,10 +176,13 @@ function instantiate(heroId, template, config, team) {
   ring.name = 'Faction ring';
   ring.position.y = 1.5;
   root.add(flight, ring);
+  const pudgeSkin = config.pudgeRig ? createPudgeRig(model) : null;
   const rig = root.userData.rig = {
     glb: true, height: config.targetHeight + (config.groundOffset ?? 0),
     flight, pose, ring, meshes, skeletons, wingMeshes, wings,
     arms: ['leftArmPivot', 'rightArmPivot'].map((name) => model.getObjectByName(name)),
+    attackHands: config.fiendRig ? ['leftFiendPalm', 'rightFiendPalm'].map((name) => model.getObjectByName(name)) : null,
+    pudgeSkin, hookHand: pudgeSkin?.hookHand, statusGlow,
     surfaces: [...surfaces.values(), ...wingSurfaces.values()],
     wingOpacity: -1,
     fade: 1, opacityStep: 0, castsShadows: false, receivesShadows: false,

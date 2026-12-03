@@ -15,12 +15,9 @@ export function hoverRanges(hero, hover) {
     const color = ability === 'W' ? 0x9fe451 : 0xe9c579;
     if (ability !== 'Q') return [{ ...point(hero), radius: stats.range ?? stats.radius, color }];
     const aim = hover.aim;
-    const angle = aim ? Math.atan2(aim.y - hero.y, aim.x - hero.x) : hero.angle;
-    return [
-      { ...point(hero), radius: stats.range, color, dashed: true },
-      { x: hero.x + Math.cos(angle) * stats.range, y: hero.y + Math.sin(angle) * stats.range,
-        radius: 0, color, guideFrom: hero },
-    ];
+    const angle = aim && (aim.x !== hero.x || aim.y !== hero.y)
+      ? Math.atan2(aim.y - hero.y, aim.x - hero.x) : hero.angle;
+    return [{ ...point(hero), radius: stats.range, hookWidth: stats.radius * 2, angle }];
   }
   if (Object.hasOwn(RAZE.distances, ability)) {
     const distance = RAZE.distances[ability];

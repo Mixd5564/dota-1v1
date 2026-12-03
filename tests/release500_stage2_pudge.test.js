@@ -55,6 +55,20 @@ test('Pudge is playable and has a strength-based instant melee impact', () => {
   assert.ok(!state.projectiles.some((shot) => shot.attackerId === pudge.id));
 });
 
+test('Meat Hook turns back at the configured distance for each rank', () => {
+  for (const [rank, reach] of [484.5, 498.75, 513, 527.25].entries()) {
+    const { game, state, pudge, target } = duel(800);
+    pudge.abilities[hook] = rank + 1;
+    assert.ok(game.issueHookCommand(pudge.id, target.x, target.y));
+    const shot = state.hooks[0];
+    assert.equal(shot.range, reach);
+    game.update(reach / shot.speed);
+    assert.equal(shot.returning, true);
+    close(Math.hypot(shot.x - shot.originX, shot.y - shot.originY), reach);
+    assert.equal(shot.targetId, undefined);
+  }
+});
+
 for (const channel of ['TP', 'Requiem']) {
   test(`Meat Hook hits an invisible enemy, applies pure damage, pulls to launch point and cancels ${channel}`, () => {
     const { game, state, pudge, target } = duel();
