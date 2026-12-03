@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { BLINK_OVERSHOOT_RANGE, BLINK_RANGE, ITEM_CAST_RANGE } from '../src/engine/config.js';
+import { BLINK_OVERSHOOT_RANGE, BLINK_RANGE, ITEM_CAST_RANGE, WARD_VISION } from '../src/engine/config.js';
 import { laneToWorld } from '../src/engine/map.js';
 import { createEngine } from '../src/engine/engine.js';
 import { UI_LABELS } from '../src/ui/labels.js';
@@ -56,11 +56,11 @@ test('Alt highlights living towers and active allied wards', () => {
     { x: 30, y: 40, team: 'radiant', expiresAt: state.matchTime },
     { x: 50, y: 60, team: 'dire', expiresAt: 3 },
   );
-  assert.deepEqual(mapRanges(state, true, false).map(({radius}) => radius), [400, 680]);
+  assert.deepEqual(mapRanges(state, true, false).map(({radius}) => radius), [400, WARD_VISION]);
   const { x, y } = state.entities.direT1;
   Object.assign(state.wards[0], { x, y });
-  assert.deepEqual(mapRanges(state, true, false).map(({radius}) => radius), [400, 400, 680]);
+  assert.deepEqual(mapRanges(state, true, false).map(({radius}) => radius), [400, 400, WARD_VISION]);
   assert.deepEqual(mapRanges(state, false, false), []);
   state.entities.direT1.alive = false;
-  assert.deepEqual(mapRanges(state, true, false).map(({radius}) => radius), [400, 680]);
+  assert.deepEqual(mapRanges(state, true, false).map(({radius}) => radius), [400, WARD_VISION]);
 });

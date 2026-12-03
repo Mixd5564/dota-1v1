@@ -10,7 +10,8 @@ import { prepareTreadIcons } from './ui/icons.js';
 import { createMinimap } from './ui/minimap.js';
 import { createMainMenu } from './ui/mainMenu.js';
 import { createMatchLoading } from './ui/matchLoading.js';
-import { bindFullscreenButton, createFullscreenPrompt } from './ui/fullscreen.js';
+import { bindFullscreenButton, bindFullscreenKeyboard, createFullscreenPrompt } from './ui/fullscreen.js';
+import { createMatchLeaveGuard } from './ui/matchLeaveGuard.js';
 import { createNetClient } from './net/netClient.js';
 import { createMobileControls } from './ui/mobileControls.js';
 import { resolveInterfaceMode } from './settings/interfaceMode.js';
@@ -29,6 +30,8 @@ const fog = createFogLayer(canvas);
 let renderer;
 const settings = createSettingsStore();
 const sound = createSoundManager();
+const guardMatchLeave = createMatchLeaveGuard(window);
+bindFullscreenKeyboard(document);
 let previousTime;
 let startMenu;
 let interfaceMode, portrait = false, currentGraphics, lastSize;
@@ -134,6 +137,7 @@ startMenu = createMainMenu(hudRoot, {
   beforeReady: (confirm) => isMobile() ? confirm() : fullscreen.beforeStart(confirm),
 });
 function enterMenu(page) {
+  guardMatchLeave(false);
   matchLoad?.abort();
   stopFrames();
   renderer?.releaseMatch();
@@ -151,6 +155,7 @@ function enterMenu(page) {
   resetView(engine.state.hero);
 }
 function enterMatch(hero) {
+  guardMatchLeave(!engine.state.matchResult);
   startMenu.setOpen(false);
   hud.syncOverlay();
   resetView(hero);
@@ -173,6 +178,7 @@ function waitForLoad(signal, schedule, cancel) {
   });
 }
 async function loadMatch(matchup, game) {
+  guardMatchLeave(false);
   matchLoad?.abort();
   const load = matchLoad = new AbortController();
   const { signal } = load;
@@ -341,6 +347,7 @@ function frame(now) {
   }
   input.updateRightRepeat();
   const state = engine.state;
+  if (state.matchResult) guardMatchLeave(false);
   sound.playEvents(engine.consumeSoundEvents(), state.entities, (unit) => isEntityVisible(state, state.hero.team, unit),
     !engine.paused && !state.matchResult);
   const options = settings.getSettings();
@@ -350,7 +357,7 @@ function frame(now) {
     return;
   }
   const pointer = isMobile() ? mobile.pointer : input.pointer;
-  const mouse = pointer && camera.screenToWorld(pointer.x, pointer.y);
+  const mouse = (isMobile() && mobile.tpMapPoint) || (pointer && camera.screenToWorld(pointer.x, pointer.y));
   const itemAim = isMobile() ? mobile.itemAim : input.itemAim;
   const mode = itemAim?.mode;
   const abilityAim = isMobile() ? mobile.abilityAim : input.abilityAim;

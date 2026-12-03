@@ -47,6 +47,8 @@ export const DEFAULT_SETTINGS = Object.freeze({
   showDebugPanel: true,
   soundEnabled: true,
   masterVolume: 70,
+  musicVolume: 70,
+  sfxVolume: 70,
 });
 
 const MOUSE_CODES = { 1: 'Mouse3', 3: 'Mouse4', 4: 'Mouse5' };
@@ -98,7 +100,7 @@ function normalizedOption(name, value) {
   const fallback = DEFAULT_SETTINGS[name];
   if (typeof fallback === 'boolean') return typeof value === 'boolean' ? value : fallback;
   if (!Number.isFinite(value)) return fallback;
-  const { min, max, step } = name === 'masterVolume' ? MASTER_VOLUME : CAMERA_SPEED;
+  const { min, max, step } = name.endsWith('Volume') ? MASTER_VOLUME : CAMERA_SPEED;
   return Math.min(max, Math.max(min, Math.round(value / step) * step));
 }
 

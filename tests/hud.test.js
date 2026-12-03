@@ -154,10 +154,10 @@ test('the quick mute follows sound settings and audio can be previewed while the
   assert.equal(hud.settings.getSettings().soundEnabled, false);
   assert.equal(quickMute.title, 'Включить звук');
   hud.toggleSettings();
-  const checkbox = root.querySelector('[data-option="soundEnabled"]');
-  assert.equal(checkbox.checked, false);
-  checkbox.checked = true;
-  checkbox.dispatchEvent(new Event('change'));
+  const mute = root.querySelector('.settings-mute');
+  assert.equal(mute.getAttribute('aria-pressed'), 'true');
+  mute.dispatchEvent(new Event('click'));
+  assert.equal(mute.getAttribute('aria-pressed'), 'false');
   assert.equal(quickMute.title, 'Выключить звук');
   const volume = root.querySelector('[data-option="masterVolume"]');
   volume.value = '35';

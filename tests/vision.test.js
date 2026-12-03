@@ -1,10 +1,13 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { createLaneMatch } from './laneMatch.js';
-import { WORLD } from '../src/engine/config.js';
+import { UNIT_VISION, WARD_VISION, WORLD } from '../src/engine/config.js';
 import { createInputHandler } from '../src/input/inputHandler.js';
 import { getElevation, laneToWorld } from '../src/engine/map.js';
-import { createVisionGrid, isEntityVisible, isPointVisible, updateVisionGrid } from '../src/engine/vision.js';
+import { createVisionGrid, getVisionRadius, hasLineOfSight, hasTrueSight, isEntityVisible, isPointVisible, updateVisionGrid } from '../src/engine/vision.js';
+import { getWardPlacementRange, getWardVisionRadius, SENTRY_TRUE_SIGHT, SENTRY_VISION, SENTRY_VISION_DURATION } from '../src/engine/wards.js';
+import { fogFilter } from '../server/fogFilter.js';
+import { mapRanges } from '../src/render3d/rangeGeometry.js';
 import { Camera } from './inputCamera.js';
 import { createMinimap, minimapToWorld } from '../src/ui/minimap.js';
 
@@ -13,6 +16,48 @@ function setup(botEnabled = false, mode = 'duel') {
   engine.state.nextWaveAt = Infinity;
   return { engine, state: engine.state, hero: engine.state.hero, enemy: engine.state.entities.direHero };
 }
+
+test('Observer and Sentry use the hero vision scale and the shared 500-unit cast range', () => {
+  assert.equal(getVisionRadius('hero'), 620);
+  assert.equal(getVisionRadius('hero', 'night'), UNIT_VISION.hero * 800 / 1800);
+  for (const [radius, dota] of [[WARD_VISION, 1600], [SENTRY_TRUE_SIGHT, 1000], [SENTRY_VISION, 150]]) {
+    assert.ok(Math.abs(radius - UNIT_VISION.hero * dota / 1800) < .005);
+  }
+  assert.equal(getWardPlacementRange('observer_ward'), 285);
+  assert.equal(getWardPlacementRange('ward_sentry'), 285);
+  const { state } = setup();
+  state.trees = [];
+  const ward = { ...laneToWorld(-700), type: 'ward', team: 'radiant', expiresAt: 180 };
+  assert.ok(hasLineOfSight(ward, laneToWorld(-700, WARD_VISION - 1), state));
+  assert.equal(hasLineOfSight(ward, laneToWorld(-700, WARD_VISION + 1), state), false);
+});
+
+test('Sentry loses its ground vision after 12 seconds and needs allied vision to reveal enemies online', () => {
+  const { engine, state, hero, enemy } = setup(false, 'multiplayer');
+  state.trees = [];
+  for (const unit of state.units) unit.visionRadius = 0;
+  state.trueSightIds.radiant = [];
+  Object.assign(hero, laneToWorld(-700));
+  hero.inventory[0] = { id: 'ward_sentry', charges: 1, cooldown: 0 };
+  assert.ok(engine.issueWardCommand(0, hero.x, hero.y, hero.id));
+  const [sentry] = state.wards;
+  assert.equal(sentry.visionUntil - state.matchTime, SENTRY_VISION_DURATION);
+  assert.equal(getWardVisionRadius(sentry, state.matchTime), SENTRY_VISION);
+  Object.assign(enemy, laneToWorld(-700, SENTRY_VISION - 1), { modifiers: { invis: { remaining: 20 } } });
+  assert.ok(isPointVisible(state, hero.team, enemy.x, enemy.y));
+  assert.ok(fogFilter(state, hero.team).entities.some(({ id }) => id === enemy.id));
+  assert.deepEqual(mapRanges(state, true, false).filter(({ x, y }) => x === sentry.x && y === sentry.y)
+    .map(({ radius }) => radius), [SENTRY_VISION, SENTRY_TRUE_SIGHT]);
+  state.matchTime = sentry.visionUntil;
+  assert.equal(getWardVisionRadius(sentry, state.matchTime), 0);
+  assert.ok(hasTrueSight(state, hero.team, enemy.x, enemy.y));
+  assert.equal(fogFilter(state, hero.team).entities.some(({ id }) => id === enemy.id), false);
+  hero.visionRadius = UNIT_VISION.hero;
+  Object.assign(enemy, laneToWorld(-700, SENTRY_TRUE_SIGHT - 1));
+  assert.ok(fogFilter(state, hero.team).entities.some(({ id }) => id === enemy.id));
+  Object.assign(enemy, laneToWorld(-700, SENTRY_TRUE_SIGHT + 1));
+  assert.equal(fogFilter(state, hero.team).entities.some(({ id }) => id === enemy.id), false);
+});
 
 test('river vision cannot see high ground, while allies and wards on high ground can', () => {
   const { engine, state, hero, enemy } = setup();

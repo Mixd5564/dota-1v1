@@ -12,7 +12,7 @@ import { WARD_VISION } from '../engine/config.js';
 import { getBlinkDestination, isWardPointWalkable } from '../engine/map.js';
 import { getTpTargets } from '../engine/tp.js';
 import { ITEMS } from '../engine/items.js';
-import { SENTRY_ITEM, SENTRY_TRUE_SIGHT } from '../engine/wards.js';
+import { getWardVisionRadius, SENTRY_ITEM, SENTRY_TRUE_SIGHT, SENTRY_VISION } from '../engine/wards.js';
 import { hasBackdoor, isStructure, isStructureInvulnerable } from '../engine/structures.js';
 import { getArmorReduction } from '../engine/modifiers.js';
 import { VISUAL_DURATION } from '../engine/visualEvents.js';
@@ -468,6 +468,7 @@ export function effects(scene) {
         fade(mark(u, u.radius + 6, 0x78ed85, orb, 22), .18 + .12 * beat);
         sparks.spray(u, (state.matchTime + 100) % 1, 0x78ff9c, 12, 24, 55);
       }
+      if (u.modifiers.clarity) fade(mark(u, u.radius + 5, 0x7ccaff, ring, 4), .32 + .16 * beat);
       if (u.modifiers.invis && u.team === state.hero.team) {
         fade(mark(u, u.radius + 7, 0xa999c2, arc, 12 + beat * 7), .24).rotation.y = state.matchTime * .7;
       }
@@ -629,8 +630,13 @@ export function effects(scene) {
       const sentry = itemAim?.item?.id === SENTRY_ITEM;
       mark(mouse, sentry ? SENTRY_TRUE_SIGHT : WARD_VISION, isWardPointWalkable(mouse.x, mouse.y)
         ? (sentry ? 0x73c7ff : 0x87eebe) : 0xeb777a);
+      if (sentry) fade(mark(mouse, SENTRY_VISION, 0xa2e9ff), .65);
     }
-    if (hoveredSentry) mark(hoveredSentry, SENTRY_TRUE_SIGHT, 0x73c7ff);
+    if (hoveredSentry) {
+      mark(hoveredSentry, SENTRY_TRUE_SIGHT, 0x73c7ff);
+      const vision = getWardVisionRadius(hoveredSentry, state.matchTime);
+      if (vision) fade(mark(hoveredSentry, vision, 0xa2e9ff), .65);
+    }
     if (mouse && itemAim?.mode === 'grenadePlacement') mark(mouse, ITEMS.blood_grenade.radius, 0xff576a);
     if (blink) {
       const destination = mouse && getBlinkDestination(state.hero, mouse.x, mouse.y, state.trees);

@@ -11,7 +11,7 @@ export function queueSound(state, id, source, global = false, details) {
   const { id: unitId, type, team, x, y } = source;
   state.soundEvents.push({
     id, team, x, y, global, ...details,
-    ...(type === 'hero' && HERO_CUES.has(id) && { unitId }),
+    ...(type === 'hero' && (HERO_CUES.has(id) || id === 'consume' && details?.variant === 'clarity') && { unitId }),
     audibleForRadiant: global || team === 'radiant'
       || (type === 'hero' ? isEntityVisible(state, 'radiant', source) : isPointVisible(state, 'radiant', x, y)),
   });

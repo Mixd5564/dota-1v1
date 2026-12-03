@@ -7,6 +7,7 @@ import { join } from 'node:path';
 import { setTimeout as wait } from 'node:timers/promises';
 import WebSocket from 'ws';
 import { SAMPLE_PATHS } from '../src/audio/samples.js';
+import { auditMobile } from './release500-mobile.mjs';
 
 const [origin, chrome, output] = process.argv.slice(2);
 assert.ok(origin && chrome && output, 'Pass the production URL, Chrome executable and screenshots directory');
@@ -23,11 +24,11 @@ async function until(check, label) {
 }
 
 const assets = new URL('../public/assets/', import.meta.url);
+const types = { glb: 'model/gltf-binary', png: 'image/png', svg: 'image/svg+xml', txt: 'application/octet-stream', wav: 'audio/wav' };
 const paths = (await readdir(assets, { recursive: true, withFileTypes: true }))
-  .filter((entry) => entry.isFile() && /\.(glb|png)$/.test(entry.name))
-  .map(({ parentPath, name }) => join(parentPath, name).split(/[\\/]assets[\\/]/).at(-1).replaceAll('\\', '/'))
-  .concat(SAMPLE_PATHS.map((path) => 'sounds/' + path));
-const types = { glb: 'model/gltf-binary', png: 'image/png', wav: 'audio/wav' };
+  .filter((entry) => entry.isFile())
+  .map(({ parentPath, name }) => join(parentPath, name).split(/[\\/]assets[\\/]/).at(-1).replaceAll('\\', '/'));
+assert.deepEqual(paths.filter((path) => path.endsWith('.wav')).sort(), SAMPLE_PATHS.map((path) => 'sounds/' + path).sort());
 assert.equal((await fetch(origin)).status, 200);
 assert.deepEqual(await (await fetch(origin + '/health')).json(), { ok: true, version: '5.0.0' });
 for (let index = 0; index < paths.length; index += 12) {
@@ -78,7 +79,7 @@ function connect(url) {
 }
 
 // Count global DOM listeners and live callbacks without counting DOM nodes owned by each screen.
-function observePage() {
+function observePage(auditControls) {
   const listeners = new Set(), frames = new Set(), timers = new Set(), intervals = new Set(), sockets = new Set();
   const added = EventTarget.prototype.addEventListener, removed = EventTarget.prototype.removeEventListener;
   EventTarget.prototype.addEventListener = function (type, listener, options) {
@@ -124,6 +125,42 @@ function observePage() {
     }
   };
   const samplePaths = new WeakMap(), bufferPaths = new WeakMap(), liveAudio = new Set(), plays = [];
+  const wardRadii = new Set(), locks = [], fullscreenRequests = [];
+  if (auditControls) {
+    const arc = CanvasRenderingContext2D.prototype.arc;
+    CanvasRenderingContext2D.prototype.arc = function (...args) {
+      if (this.canvas.id === 'minimap' && [551.11, 344.44, 51.67].includes(args[2])) wardRadii.add(args[2]);
+      return arc.apply(this, args);
+    };
+    const keyboard = navigator.keyboard;
+    if (keyboard?.lock) {
+      const { lock, unlock } = keyboard;
+      keyboard.lock = async function (keys) {
+        locks.push(keys);
+        try {
+          await lock.call(this, keys);
+          locks.push('locked');
+        } catch (error) {
+          locks.push(String(error));
+          throw error;
+        }
+      };
+      keyboard.unlock = function () { locks.push('unlock'); return unlock.call(this); };
+    }
+    const request = Element.prototype.requestFullscreen;
+    if (request) {
+      Element.prototype.requestFullscreen = function (...args) {
+        fullscreenRequests.push('requested');
+        return request.apply(this, args).then((value) => {
+          fullscreenRequests.push('entered');
+          return value;
+        }, (error) => {
+          fullscreenRequests.push(String(error));
+          throw error;
+        });
+      };
+    }
+  }
   const originalArrayBuffer = Response.prototype.arrayBuffer;
   Response.prototype.arrayBuffer = async function () {
     const buffer = await originalArrayBuffer.call(this);
@@ -157,6 +194,8 @@ function observePage() {
   window.releaseAudit = () => ({
     listeners: listeners.size, raf: frames.size, timers: timers.size, intervals: intervals.size, sockets: sockets.size,
     decoded: [...decoded].sort(), plays: [...plays], loops: [...liveAudio].filter((source) => source.loop).length,
+    unloadGuards: [...listeners].filter(({ type }) => type === 'beforeunload').length,
+    wardRadii: [...wardRadii].sort((a, b) => a - b), locks, fullscreenRequests,
   });
 }
 
@@ -169,7 +208,14 @@ try {
   await send('Page.enable');
   await send('Runtime.enable');
   await send('Log.enable');
-  await send('Page.addScriptToEvaluateOnNewDocument', { source: `(${observePage})()` });
+  const auditControls = process.env.DOTA_AUDIT_FOUR === '1';
+  if (auditControls) {
+    await send('Page.bringToFront');
+    for (const permission of [{ name: 'fullscreen', allowWithoutGesture: true }, { name: 'keyboard-lock' }]) {
+      await send('Browser.setPermission', { permission, setting: 'granted', origin });
+    }
+  }
+  await send('Page.addScriptToEvaluateOnNewDocument', { source: `(${observePage})(${auditControls})` });
 
   async function evaluate(expression) {
     const response = await send('Runtime.evaluate', { expression, returnByValue: true, awaitPromise: true });
@@ -185,7 +231,7 @@ try {
     await until(() => visible(selector), 'Missing: ' + selector);
     return evaluate(`(() => {
       const el = [...document.querySelectorAll(${JSON.stringify(selector)})].find(el => el.checkVisibility({checkOpacity:true, checkVisibilityCSS:true}));
-      el.scrollIntoView({block:'nearest',inline:'nearest'});
+      el.scrollIntoView({block:'nearest',inline:'nearest',behavior:'instant'});
       const {x,y,width,height} = el.getBoundingClientRect();
       return {x:x+width/2,y:y+height/2};
     })()`);
@@ -202,7 +248,7 @@ try {
     }
   }
   async function key(code, key = code.slice(-1).toLowerCase(), modifiers = 0) {
-    const windowsVirtualKeyCode = code.startsWith('Key') ? code.charCodeAt(3) : 0;
+    const windowsVirtualKeyCode = code === 'Escape' ? 27 : code.startsWith('Key') ? code.charCodeAt(3) : 0;
     for (const type of ['keyDown', 'keyUp']) {
       await send('Input.dispatchKeyEvent', { type, code, key, windowsVirtualKeyCode, modifiers });
     }
@@ -228,6 +274,11 @@ try {
     await until(() => evaluate(`innerWidth === ${width} && innerHeight === ${height}`), 'Wrong viewport');
   }
   const action = (id) => `button[data-action="${id}"]`;
+  async function dismissFullscreenPrompt() {
+    if (mobile || !await visible('.fullscreen-window')) return;
+    await click('.fullscreen-skip');
+    await click('.fullscreen-window');
+  }
   const startLocal = async (hero, enemy, size) => {
     await click(own(action('modes')));
     await click(own(action('sandbox')));
@@ -240,10 +291,7 @@ try {
     await bounds('.start-menu form');
     if (size) await shot(size, 'pick');
     await click('[data-local-pick] .pick-confirm');
-    if (!mobile && await visible('.fullscreen-window')) {
-      await click('.fullscreen-skip');
-      await click('.fullscreen-window');
-    }
+    await dismissFullscreenPrompt();
     await until(() => visible('.match-loading'), 'VS did not appear');
     await bounds('.match-loading', '.vs-matchup');
     if (size) await shot(size, 'vs');
@@ -305,12 +353,15 @@ try {
       await until(() => packets.some(({ type }) => type === 'room'), 'Peer did not join');
       message('ready', { heroId: 'shadow_fiend', ready: true });
       await click('[data-network-pick] .pick-confirm');
+      await dismissFullscreenPrompt();
       const { matchId } = await until(() => packets.find(({ type }) => type === 'start'), 'Online session did not start');
       message('loaded', { matchId });
       await until(() => packets.some(({ type }) => type === 'live'), 'Online session did not go live');
       await until(() => visible('.hero-attributes'), 'Online HUD is missing');
+      assert.equal(await evaluate('releaseAudit().unloadGuards'), 1);
       message('leave');
       await until(() => visible('.match-end'), 'Online match did not show results');
+      assert.equal(await evaluate('releaseAudit().unloadGuards'), 0);
       await bounds('.match-end > section', '.match-results-actions', '.match-replay');
       assert.match(await evaluate("document.querySelector('[data-field=resultTitle]').textContent"), /победа/i);
       await shot(size, 'results');
@@ -321,12 +372,123 @@ try {
     }
   }
 
+  async function checkAudioSettings(size) {
+    await pointFor('.settings-mute');
+    await bounds('#master-volume', '#music-volume', '#sfx-volume', '.settings-mute');
+    await shot(size, 'audio-levels');
+    const previous = await evaluate("JSON.parse(localStorage.getItem('dota1v1_settings_v1') || '{}')");
+    for (const [id, name] of [['music-volume', 'musicVolume'], ['sfx-volume', 'sfxVolume']]) {
+      const target = previous[name] === 50 ? 35 : 50;
+      await evaluate(`(() => {
+        const slider = document.querySelector('#${id}');
+        slider.value = '${target}';
+        slider.dispatchEvent(new Event('input'));
+      })()`);
+      assert.deepEqual(await evaluate(`[document.querySelector('[for=${id}]').textContent,
+        JSON.parse(localStorage.getItem('dota1v1_settings_v1')).${name}]`), [target + '%', target]);
+    }
+    assert.equal(await evaluate("JSON.parse(localStorage.getItem('dota1v1_settings_v1')).masterVolume"), previous.masterVolume ?? 70);
+    const muted = await evaluate("document.querySelector('.settings-mute').getAttribute('aria-pressed')");
+    await click('.settings-mute');
+    assert.notEqual(await evaluate("document.querySelector('.settings-mute').getAttribute('aria-pressed')"), muted);
+    await click('.settings-mute');
+  }
+  async function auditFour() {
+    for (const [width, height, touch] of [[1920, 1080, false], [667, 375, true]]) {
+      const size = `${width}x${height}`;
+      await setViewport(width, height, touch);
+      await startLocal('pudge', 'shadow_fiend', size);
+      assert.equal(await evaluate('releaseAudit().unloadGuards'), 1);
+      if (!touch) {
+        await click('[data-sandbox="sandboxMaxLevel"]');
+        const rank = () => evaluate("document.querySelectorAll('[data-slot=W] .ability-rank .learned').length");
+        await key('KeyW', 'ц', 1);
+        await send('Input.dispatchKeyEvent', { type: 'keyUp', code: 'AltLeft', key: 'Alt', windowsVirtualKeyCode: 18 });
+        await until(async () => await rank() === 1, 'Alt + W did not learn Rot with the Cyrillic key');
+        await click('.match-tools .fullscreen-toggle');
+        await until(() => evaluate('releaseAudit().fullscreenRequests.length >= 2'), 'Fullscreen request did not settle');
+        assert.deepEqual(await evaluate('releaseAudit().fullscreenRequests'), ['requested', 'entered']);
+        assert.ok(await evaluate('document.fullscreenElement === document.documentElement'));
+        await until(() => evaluate("releaseAudit().locks.some(entry => typeof entry === 'string')"), 'Keyboard Lock did not settle');
+        assert.deepEqual(await evaluate('releaseAudit().locks'), [['KeyQ', 'KeyW', 'KeyE', 'KeyD', 'KeyR', 'KeyF', 'Tab'], 'locked']);
+        await key('KeyW', 'w', 2);
+        await until(async () => await rank() === 2, 'Ctrl + W did not learn Rot in fullscreen');
+        await click('.match-tools .settings-button');
+        await click('.settings-fullscreen-toggle');
+        await until(() => evaluate('!document.fullscreenElement'), 'Fullscreen control did not exit');
+        await until(() => evaluate("releaseAudit().locks.includes('unlock')"), 'Leaving fullscreen did not unlock the keyboard');
+        await click('.settings-close');
+        const start = messages.length;
+        const reload = send('Page.reload');
+        await until(() => messages.slice(start).some(({ method, params }) =>
+          method === 'Page.javascriptDialogOpening' && params.type === 'beforeunload'), 'Closing the active page did not request confirmation');
+        await send('Page.handleJavaScriptDialog', { accept: false });
+        await reload;
+      }
+
+      await click('.shop-toggle');
+      for (const id of ['clarity', 'observer_ward', 'ward_sentry']) {
+        const selector = `[data-buy="${id}"]`;
+        if (touch) {
+          await click(selector);
+          if (id === 'clarity') await shot(size, 'clarity-shop');
+          await click('[data-mobile-buy]');
+        } else {
+          const point = await pointFor(selector);
+          if (id === 'clarity') {
+            await send('Input.dispatchMouseEvent', { type: 'mouseMoved', ...point });
+            await shot(size, 'clarity-shop');
+          }
+          await send('Input.dispatchMouseEvent', { type: 'mousePressed', ...point, button: 'right', clickCount: 1 });
+          await send('Input.dispatchMouseEvent', { type: 'mouseReleased', ...point, button: 'right', clickCount: 1 });
+        }
+      }
+      const decodedIcon = await evaluate(`[...document.images].some(img =>
+        img.dataset.icon === 'clarity' && img.src.endsWith('/assets/icons/item_clarity.png') && img.naturalWidth > 0)`);
+      assert.ok(decodedIcon, 'Clarity PNG did not load');
+      assert.match(await evaluate("document.querySelector('#shop-tip-observer_ward').textContent"), /551\.11/);
+      assert.match(await evaluate("document.querySelector('#shop-tip-ward_sentry').textContent"), /344\.44[\s\S]*51\.67[\s\S]*12/);
+      await click('.shop-close');
+      const slot = (id) => `[data-item-slot]:has(img[data-icon="${id}"])`;
+      await click(slot('clarity'));
+      await until(() => visible('[data-effect="clarity"]'), 'Clarity tap did not apply the buff');
+      await until(() => evaluate("releaseAudit().plays.includes('items/clarity_potion.wav')"), 'Clarity WAV did not play');
+      assert.ok(await evaluate("document.querySelector('[data-effect=clarity] img').src.endsWith('/assets/icons/item_clarity.png')"));
+      await shot(size, 'clarity-buff');
+
+      for (const [id, radius, dx] of [['observer_ward', 551.11, 64], ['ward_sentry', 344.44, 105]]) {
+        const aimTarget = { x: width / 2 + dx, y: height / 2 + 19 };
+        if (touch) {
+          await send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [await pointFor(slot(id))] });
+          await send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [aimTarget] });
+          await shot(size, id + '-aim');
+          await send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+        } else {
+          await click(slot(id));
+          await send('Input.dispatchMouseEvent', { type: 'mouseMoved', ...aimTarget });
+          await shot(size, id + '-aim');
+          await send('Input.dispatchMouseEvent', { type: 'mousePressed', ...aimTarget, button: 'left', clickCount: 1 });
+          await send('Input.dispatchMouseEvent', { type: 'mouseReleased', ...aimTarget, button: 'left', clickCount: 1 });
+        }
+        await until(() => evaluate(`releaseAudit().wardRadii.includes(${radius})`), `Minimap did not draw the ${id} radius`);
+      }
+      assert.ok(await evaluate('releaseAudit().wardRadii.includes(51.67)'));
+      await exitMatch();
+      assert.equal(await evaluate('releaseAudit().unloadGuards'), 0);
+      console.log('RELEASE CONTROLS', size, 'OK');
+    }
+  }
+
   await send('Page.navigate', { url: origin });
   await until(() => visible(own(action('modes'))), 'Menu failed to load');
   await setViewport(1920, 1080, false);
+  if (auditControls) await auditFour();
+  const mobileAudit = process.env.DOTA_AUDIT_MOBILE === '1';
+  if (mobileAudit) await auditMobile({ send, evaluate, visible, click, pointFor, setViewport, until, shot });
   const selectedSize = process.env.DOTA_AUDIT_VIEWPORT;
   const cycles = [];
-  for (let i = 0; !selectedSize && i < 5; i++) {
+  const fpsFailures = [];
+  for (let i = 0; !auditControls && !mobileAudit && !selectedSize && i < 5; i++) {
     const hero = i % 2 ? 'shadow_fiend' : 'pudge';
     await startLocal(hero, i % 2 ? 'pudge' : 'shadow_fiend');
     await exercise(hero);
@@ -357,20 +519,43 @@ try {
   }
 
   for (const [width, height, touch] of [[1920, 1080, false], [1366, 768, false], [1280, 720, false], [844, 390, true], [667, 375, true]]) {
+    if (auditControls || mobileAudit) break;
     const size = `${width}x${height}`;
     if (selectedSize && selectedSize !== size) continue;
     await setViewport(width, height, touch);
     await bounds('.start-menu form');
     await shot(size, 'menu');
     await click(own(action('updates')));
-    await click('.changelog-entry:first-child .changelog-details summary');
-    await bounds('.changelog', '.changelog-list');
-    assert.ok(await evaluate("document.querySelector('.changelog-list').scrollHeight > document.querySelector('.changelog-list').clientHeight"));
-    await shot(size, 'updates');
-    await click('.changelog-close');
+    await click('[data-release="5.0.0"]');
+    await bounds('#release-details', '.release-category-list', '#release-details .changelog-close');
+    assert.equal(await evaluate("document.querySelectorAll('#release-details .release-category').length"), 8);
+    await shot(size, 'release-details');
+    if (touch) {
+      const x = width / 2;
+      const from = height - 33;
+      await send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y: from }] });
+      for (let y = from - 30; y >= 105; y -= 30) {
+        await send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x, y }] });
+      }
+      await send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+      await until(() => evaluate("document.querySelector('.release-category-list').scrollTop > 40"), 'Release details did not scroll by touch');
+      await send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: 3, y: 3 }] });
+      await send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+    } else await key('Escape', 'Escape');
+    await until(() => evaluate("!document.querySelector('#release-details').open && document.querySelector('#game-changelog').open"), 'Closing release details closed the history');
+    await until(() => evaluate("document.activeElement.dataset.release === '5.0.0'"), 'Release opener did not regain focus');
+    await pointFor('[data-release="4.0.0"]');
+    const historyScroll = await evaluate("document.querySelector('#game-changelog .changelog-list').scrollTop");
+    await click('[data-release="4.0.0"]');
+    await until(() => evaluate("document.querySelector('.release-version').textContent === 'v4.0.0'"), 'The oldest support release did not open');
+    await click('#release-details .changelog-close');
+    await until(() => evaluate("document.activeElement.dataset.release === '4.0.0'"), 'Scrolled history did not regain focus');
+    assert.equal(await evaluate("document.querySelector('#game-changelog .changelog-list').scrollTop"), historyScroll);
+    await click('#game-changelog .changelog-close');
     await click(own(action('settings')));
     await bounds('.settings-modal');
     await shot(size, 'settings');
+    await checkAudioSettings(size);
     await click('.settings-close');
     await click(own(action('modes')));
     await click(own(action('network')));
@@ -426,7 +611,9 @@ try {
         return gl.getParameter(gl.getExtension('WEBGL_debug_renderer_info').UNMASKED_RENDERER_WEBGL);
       })()`);
       console.log('FPS', size, JSON.stringify(fps), gpu);
-      assert.ok(fps.toSorted((a, b) => a - b)[Math.floor(fps.length / 2)] >= (touch ? 50 : 144), 'FPS target missed');
+      const sorted = fps.toSorted((a, b) => a - b);
+      const median = (sorted[5] + sorted[6]) / 2;
+      if (touch ? sorted[0] < 50 : median < 144) fpsFailures.push({ size, median, minimum: sorted[0] });
     }
     await exitMatch();
     console.log('LAYOUT', size, 'OK');
@@ -435,6 +622,7 @@ try {
     msg.method === 'Runtime.consoleAPICalled' && msg.params.type === 'error' ||
     msg.method === 'Log.entryAdded' && msg.params.entry.level === 'error');
   assert.deepEqual(errors, []);
+  assert.deepEqual(fpsFailures, [], 'FPS target missed');
   console.log('BROWSER', '0 console errors or unhandled rejections', selectedSize ?? '39 decoded WAV');
 } catch (error) {
   if (cdp) {

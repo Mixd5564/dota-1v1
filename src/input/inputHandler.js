@@ -206,6 +206,9 @@ export function createInputHandler(canvas, engine, camera, hud, {
       }
     }
     let action = Object.keys(binds).find((id) => !isTalentBind(id) && matches(event, binds[id]));
+    const altUpgrade = !action && event.altKey && !event.ctrlKey && !event.shiftKey && !event.metaKey
+      && /^Key[QWEDR]$/.test(event.code);
+    if (altUpgrade) action = `ability${event.code.at(-1)}`;
     const selfCast = !action && event.altKey && !event.ctrlKey;
     if (selfCast) {
       const bare = { code: event.code, button: event.button, shiftKey: event.shiftKey, metaKey: event.metaKey };
@@ -217,7 +220,7 @@ export function createInputHandler(canvas, engine, camera, hud, {
     const { id } = engine.state.hero;
     if (action.startsWith('ability')) {
       const slot = action.at(-1);
-      if (event.ctrlKey) {
+      if (event.ctrlKey || altUpgrade) {
         const key = isPudge(engine.state.hero) ? PUDGE.abilities[slot]?.key : ABILITY_KEYS[slot];
         if (key) engine.levelUpAbility(id, key);
       } else activateAbility(slot);

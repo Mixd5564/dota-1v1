@@ -154,7 +154,7 @@ test('5.0.0 metadata, engine isolation and all 75 pre-change SHA-256 digests', (
     .map((row) => row.split('  ').reverse()));
   const assets = files('public/assets/icons/').map((file) => 'public/assets/icons/' + file);
   assert.equal(hashes.size, 75);
-  assert.deepEqual([...assets, 'src/ui/labels.js'].sort(), [...hashes.keys()].sort());
+  assert.deepEqual([...assets, 'src/ui/labels.js'].sort(), [...hashes.keys(), 'public/assets/icons/item_clarity.png'].sort());
   for (const [file, hash] of hashes) {
     assert.equal(createHash('sha256').update(read(file)).digest('hex'), hash, file);
   }

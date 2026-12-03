@@ -1,6 +1,6 @@
 import { BIND_GROUPS, CAMERA_SPEED, MASTER_VOLUME, formatBindLabel, keyboardBind, mouseBind } from '../settings/settingsStore.js';
 import { GRAPHICS_OPTIONS } from '../settings/graphicsPresets.js';
-import { setSkipFullscreenPrompt, skipsFullscreenPrompt, toggleFullscreen } from './fullscreen.js';
+import { bindFullscreenButton, setSkipFullscreenPrompt, skipsFullscreenPrompt } from './fullscreen.js';
 import { ABILITY_LABELS, escapeLabel } from './labels.js';
 
 const TOGGLES = {
@@ -11,7 +11,11 @@ const TOGGLES = {
   quickcastHook: 'Быстрый каст Meat Hook (Q)',
   showEnemyTowerRange: 'Показывать радиус вражеской башни T1',
   showDebugPanel: 'Показывать Debug (FPS, координаты, версия)',
-  soundEnabled: 'Звук включён',
+};
+const AUDIO_LEVELS = {
+  masterVolume: ['master-volume', 'Общая громкость'],
+  musicVolume: ['music-volume', 'Музыка'],
+  sfxVolume: ['sfx-volume', 'Эффекты'],
 };
 const ACTION_LABELS = Object.fromEntries(BIND_GROUPS.flatMap(({ actions }) =>
   actions.map(([id, label]) => [id, label ?? ABILITY_LABELS[id.at(-1)]])));
@@ -64,18 +68,22 @@ export const SETTINGS_MARKUP = `
           <button type="button" class="settings-fullscreen-toggle">Переключить полноэкранный режим</button>
           <section class="settings-audio" aria-labelledby="settings-audio">
             <h3 id="settings-audio">Звук</h3>
-            ${checkbox('soundEnabled')}
-            <div class="settings-volume">
+            <div class="settings-audio-levels">
+              ${Object.entries(AUDIO_LEVELS).map(([name, [id, label]]) => `
               <label class="settings-slider">
-                <span>Общая громкость <output for="master-volume"></output></span>
-                <input id="master-volume" data-option="masterVolume" type="range"
+                <span>${label} <output for="${id}"></output></span>
+                <input id="${id}" data-option="${name}" type="range"
                   min="${MASTER_VOLUME.min}" max="${MASTER_VOLUME.max}" step="${MASTER_VOLUME.step}">
-              </label>
+              </label>`).join('')}
+            </div>
+            <div class="settings-audio-actions">
+              <button type="button" class="settings-mute" data-option="soundEnabled" aria-pressed="false">Без звука</button>
               <button type="button" class="settings-sound-test">Тест</button>
             </div>
           </section>
         </section>
         <section class="settings-keys" id="settings-panel-keys" role="tabpanel" aria-labelledby="settings-tab-keys" hidden>
+          <p class="settings-key-hint">Прокачивайте способности через Alt + Q/W/E/D/R. В полном экране доступно Ctrl + Q/W/E/D/R.</p>
           <div class="settings-key-groups">
           ${BIND_GROUPS.map(({ label, actions }) => `
             <fieldset class="settings-bindings">
@@ -111,8 +119,10 @@ export function createSettingsModal(root, store, onOpenChange, onSoundTest, onMe
   const fullscreenPrompt = root.querySelector('.settings-fullscreen-prompt');
   const speed = root.querySelector('[data-option="cameraSpeed"]');
   const speedLabel = root.querySelector('[for="camera-speed"]');
-  const volume = root.querySelector('[data-option="masterVolume"]');
-  const volumeLabel = root.querySelector('[for="master-volume"]');
+  const volumes = Object.entries(AUDIO_LEVELS).map(([name, [id]]) => ({
+    name, input: root.querySelector(`[data-option="${name}"]`), label: root.querySelector(`[for="${id}"]`),
+  }));
+  const mute = root.querySelector('.settings-mute');
   const bindButtons = Object.entries(ACTION_LABELS).map(([id, label]) => ({
     id, label, button: root.querySelector(`[data-bind="${id}"]`),
   }));
@@ -154,8 +164,11 @@ export function createSettingsModal(root, store, onOpenChange, onSoundTest, onMe
     interfaceMode.value = settings.interfaceMode;
     speed.value = settings.cameraSpeed;
     speedLabel.textContent = `${settings.cameraSpeed} px/s`;
-    volume.value = settings.masterVolume;
-    volumeLabel.textContent = `${settings.masterVolume}%`;
+    for (const { name, input, label } of volumes) {
+      input.value = settings[name];
+      label.textContent = `${settings[name]}%`;
+    }
+    mute.setAttribute('aria-pressed', String(!settings.soundEnabled));
   }
 
   function setOpen(active) {
@@ -228,11 +241,10 @@ export function createSettingsModal(root, store, onOpenChange, onSoundTest, onMe
     input.addEventListener('change', () => store.setOption(id, input.checked));
   }
   speed.addEventListener('input', () => store.setOption('cameraSpeed', Number(speed.value)));
-  volume.addEventListener('input', () => store.setOption('masterVolume', Number(volume.value)));
+  for (const { name, input } of volumes) input.addEventListener('input', () => store.setOption(name, Number(input.value)));
+  mute.addEventListener('click', () => store.setOption('soundEnabled', !store.getSettings().soundEnabled));
   fullscreenPrompt.addEventListener('change', () => setSkipFullscreenPrompt(root.ownerDocument, !fullscreenPrompt.checked));
-  root.querySelector('.settings-fullscreen-toggle').addEventListener('click', () => {
-    void toggleFullscreen(root.ownerDocument);
-  });
+  bindFullscreenButton(root.querySelector('.settings-fullscreen-toggle'));
   root.querySelector('.settings-sound-test').addEventListener('click', onSoundTest);
   close.addEventListener('click', () => setOpen(false));
   resume.addEventListener('click', () => setOpen(false));

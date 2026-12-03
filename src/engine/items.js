@@ -8,7 +8,8 @@ import { activateStoredRune, BOTTLE_CAPACITY } from './runes.js';
 import { breakInvisibility, getCooldown, getManaCost, restoreHealth, restoreMana } from './modifiers.js';
 import { queueSound } from './soundEvents.js';
 import { isEntityVisible } from './vision.js';
-import { getWardItem, getWardPlacementRange, SENTRY_ITEM, SENTRY_TRUE_SIGHT, takeWardStock, WARD_ITEM } from './wards.js';
+import { getWardItem, getWardPlacementRange, SENTRY_ITEM, SENTRY_TRUE_SIGHT, SENTRY_VISION,
+  SENTRY_VISION_DURATION, takeWardStock, WARD_ITEM } from './wards.js';
 import { TP_COOLDOWN, TP_DURATION, TP_MANA, TP_SCROLL } from './tp.js';
 import { BRANCH_RANGE, cutTree, PLANTED_LIFETIME, plantTree, TANGO_RANGE } from './trees.js';
 import { syncAttackCooldown } from './attributes.js';
@@ -42,7 +43,7 @@ export const ITEMS = {
     description: 'Хранит руну силы. Заряд даёт +40 HP/с и +22 MP/с на 2.7 с. Урон вражеского героя или вышки прерывает восстановление.',
     buff: { remaining: 2.7, regeneration: { hpRegen: 40, manaRegen: 22 }, breakOnDamage: true } },
   clarity: { name: 'Clarity', short: 'CL', cost: 50, charges: 1, stackable: true,
-    description: '+6 маны в секунду на 25 с. Урон вражеского героя или башни прерывает восстановление.',
+    description: '+6 MP/с на 25 с (150 маны). Повторное применение обновляет таймер. Урон вражеского героя или башни прерывает эффект. Урон крипов его не снимает.',
     buff: { remaining: 25, regeneration: { manaRegen: 6 }, breakOnDamage: true } },
   boots: { name: 'Boots of Speed', short: 'BS', cost: 500,
     description: '+45 к скорости передвижения. Бонус нескольких пар не складывается.',
@@ -88,7 +89,7 @@ export const ITEMS = {
   blink_dagger: { name: 'Blink Dagger', cost: 2250, cooldown: BLINK_COOLDOWN, range: BLINK_RANGE,
     description: `Прыжок до ${BLINK_RANGE}. При клике дальше герой прыгает на ${BLINK_OVERSHOOT_RANGE}. КД ${BLINK_COOLDOWN} с. Урон вражеского героя блокирует прыжок на ${BLINK_DAMAGE_LOCK} с.` },
   [SENTRY_ITEM]: { name: 'Sentry Ward', cost: 50, charges: 1, stackable: true, range: getWardPlacementRange(SENTRY_ITEM),
-    description: `Дальность установки ${getWardPlacementRange(SENTRY_ITEM)}. Живёт 420 с, выдерживает 2 удара. True Sight ${SENTRY_TRUE_SIGHT} и наземный обзор 150 на первые 12 с.` },
+    description: `Дальность установки ${getWardPlacementRange(SENTRY_ITEM)}. Живёт 420 с, выдерживает 2 удара. True Sight ${SENTRY_TRUE_SIGHT}. Наземный обзор ${SENTRY_VISION} действует первые ${SENTRY_VISION_DURATION} с.` },
   enchanted_mango: { name: 'Enchanted Mango', cost: 65, charges: 1, stackable: true, stackLimit: 3, mana: 100,
     description: 'Восстанавливает 100 маны. +0.4 HP/с за каждый заряд, до 3 зарядов в слоте.' },
   blood_grenade: { name: 'Blood Grenade', cost: 50, charges: 1, stackable: true, stackLimit: 3, cooldown: 10,
@@ -598,7 +599,7 @@ export function useItem(state, hero, slotIndex) {
     queueSound(state, 'consume', hero);
   }
   if (buff) hero.modifiers[item.id] = { ...buff };
-  if (buff || heal) addItemEffect(state, 'heal', hero, false);
+  if (buff || heal) addItemEffect(state, item.id === 'clarity' ? 'replenish_mana' : 'heal', hero, false);
   if (buff || heal) {
     if (item.id === 'bottle') queueSound(state, 'bottle', hero);
     else queueSound(state, 'consume', hero, false, { variant: item.id });

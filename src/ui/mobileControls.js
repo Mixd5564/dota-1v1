@@ -11,9 +11,11 @@ import { fullscreenElement, supportsFullscreen, toggleFullscreen } from './fulls
 import { itemDescriptionText } from './shop.js';
 import { bindPress, DOUBLE_TAP_INTERVAL, movedBeyondTap, outsideViewport, touchFeedback } from './mobileInput.js';
 import { MOBILE_ICONS } from './mobileIcons.js';
+import { minimapToWorld } from './minimap.js';
 
 const STICK_RADIUS = 38;
 const ORDER_INTERVAL = 36;
+const COMMAND_GRACE = 180;
 const ITEM_MODES = {
   blink_dagger: 'blinkPlacement', blood_grenade: 'grenadePlacement', cyclone: 'cycloneTarget',
   observer_ward: 'wardPlacement', ward_sentry: 'wardPlacement',
@@ -37,7 +39,7 @@ export function createMobileControls(root, surface, engine, camera, hud) {
       <button type="button" class="mobile-pause" aria-label="Пауза">${MOBILE_ICONS.pause}</button>
       <button type="button" class="mobile-pack" aria-label="Управление вещами">${MOBILE_ICONS.pack}<span>Вещи</span></button>
       <div class="mobile-stick" aria-hidden="true" hidden><i></i></div>
-      <div class="mobile-cancel" aria-hidden="true" hidden>×</div>
+      <div class="mobile-cancel" aria-hidden="true" hidden><span>×</span><small>Отмена</small></div>
       <section class="mobile-item-menu" aria-label="Управление предметом" hidden>
         <header><strong></strong><button type="button" data-item-close aria-label="Закрыть">×</button></header>
         <p></p><button type="button" data-item-sell></button>
@@ -56,6 +58,7 @@ export function createMobileControls(root, surface, engine, camera, hud) {
     </section>`);
   const layer = root.querySelector('.mobile-control-layer');
   const sandbox = root.querySelector('.sandbox-panel');
+  const minimap = root.querySelector('#minimap');
   const orientation = doc.querySelector('.mobile-orientation');
   const fullscreen = orientation.querySelector('button');
   fullscreen.hidden = !supportsFullscreen(doc);
@@ -77,7 +80,7 @@ export function createMobileControls(root, surface, engine, camera, hud) {
   let nextOrder = -Infinity, followAt = 0, exploringMap = false;
   const playable = () => mobile && !portrait && !hud.menuOpen && !hud.settingsOpen
     && !engine.paused && !engine.state.matchResult;
-  const combatReady = () => playable() && engine.state.hero.alive && !hud.shopOpen && !hud.talentsOpen && !managed
+  const combatReady = () => playable() && engine.state.hero.alive && !hud.shopOpen && !hud.talentsOpen && !managed && !sandbox.open
     && !root.classList.contains('mobile-items-open');
 
   function center() {
@@ -90,7 +93,7 @@ export function createMobileControls(root, surface, engine, camera, hud) {
   bindPress(layer.querySelector('.mobile-stop'), () => {
     if (!combatReady()) return;
     endAim(true);
-    stopMovement();
+    if (movement) anchorStick(movement.lastX, movement.lastY);
     engine.issueStopCommand(engine.state.hero.id);
   });
   for (const button of layer.querySelectorAll('[data-combat]')) {
@@ -99,7 +102,9 @@ export function createMobileControls(root, surface, engine, camera, hud) {
         endAim(true);
         const hero = engine.state.hero;
         if (engine.issueMobileAttack(hero.id, button.dataset.combat) && movement) {
-          movement.attackUntil = performance.now() + 1200;
+          const now = performance.now();
+          movement.attackGraceUntil = now + COMMAND_GRACE;
+          movement.attackUntil = now + 1200;
           movement.attackCooldown = hero.cooldownRemaining;
         }
       }
@@ -206,17 +211,45 @@ export function createMobileControls(root, surface, engine, camera, hud) {
     if (surface.hasPointerCapture(id)) surface.releasePointerCapture(id);
     stick.hidden = true;
   }
+  function stopPan() {
+    const id = pan?.id;
+    pan = null;
+    if (id !== undefined && surface.hasPointerCapture(id)) surface.releasePointerCapture(id);
+  }
+  function anchorStick(x, y) {
+    Object.assign(movement, { x, y, lastX: x, lastY: y, dx: 0, dy: 0, sent: false,
+      approachAt: 0, attackGraceUntil: 0, attackUntil: 0 });
+    nextOrder = -Infinity;
+    stick.style.left = `${x}px`;
+    stick.style.top = `${y}px`;
+    knob.style.transform = 'translate(0,0)';
+    stick.classList.remove('is-engaged');
+    stick.hidden = false;
+  }
+  function overCancel(x, y) {
+    if (cancel.hidden) return false;
+    const { left, right, top, bottom } = cancel.getBoundingClientRect();
+    return x >= left && x < right && y >= top && y < bottom;
+  }
+  function mapPoint(x, y) {
+    const bounds = minimap?.getBoundingClientRect();
+    if (!bounds || x < bounds.left || x >= bounds.right || y < bounds.top || y >= bounds.bottom) return null;
+    return minimapToWorld(x, y, bounds);
+  }
   function endAim(cancelled = false) {
     const previous = aim;
     aim = null;
     clearTimeout(previous?.holdTimer);
     if (cancelled) lastTap = null;
     if (previous?.button.hasPointerCapture(previous.id)) previous.button.releasePointerCapture(previous.id);
+    if (previous?.mode === 'tp') minimap?.classList.remove('tp-map-aiming');
+    cancel.classList.remove('is-targeted');
     cancel.hidden = true;
   }
   function reset() {
     stopMovement();
-    pan = lastTap = null;
+    stopPan();
+    lastTap = null;
     lastConsumable = null;
     exploringMap = false;
     followAt = 0;
@@ -226,6 +259,13 @@ export function createMobileControls(root, surface, engine, camera, hud) {
   }
   function stickOrder(now) {
     if (!movement || sampleHeroBusy()) return;
+    const hero = movement.hero;
+    if (movement.approachAt) {
+      if (now < movement.approachAt || hero.hasAimedOrder || hero.dismemberOrder || hero.itemOrder || hero.wardOrder || hero.treeOrder) return;
+      movement.approachAt = 0;
+    }
+    // Let the online snapshot acknowledge the attack before a held stick can replace it.
+    if (movement.attackGraceUntil > now) return;
     if (movement.attackUntil > now && movement.hero.attackTargetId
       && movement.hero.cooldownRemaining <= movement.attackCooldown) return;
     const { dx, dy, sent } = movement;
@@ -240,20 +280,15 @@ export function createMobileControls(root, surface, engine, camera, hud) {
     return hero.casting || hero.tpChannel || hero.modifiers.cyclone || hero.modifiers.fear;
   }
   surface.addEventListener('pointerdown', (event) => {
-    if (!playable() || hud.shopOpen || managed || event.button !== 0) return;
+    if (!playable() || hud.shopOpen || managed || sandbox.open || event.button !== 0) return;
     const closedTip = hud.dismissDescriptions();
     const closedPack = root.classList.contains('mobile-items-open');
     root.classList.remove('mobile-items-open');
     const { clientX: x, clientY: y, pointerId: id } = event;
     if (x < camera.width * .38 && y > camera.height * .56 && combatReady()) {
       if (movement) return;
-      movement = { id, x, y, dx: 0, dy: 0, sent: false, hero: engine.state.hero };
-      nextOrder = -Infinity;
-      stick.style.left = `${x}px`;
-      stick.style.top = `${y}px`;
-      knob.style.transform = 'translate(0,0)';
-      stick.classList.remove('is-engaged');
-      stick.hidden = false;
+      movement = { id, hero: engine.state.hero };
+      anchorStick(x, y);
     } else {
       if (pan) return;
       pan = { id, x, y, startX: x, startY: y, dragged: false, dismissed: closedTip || closedPack };
@@ -267,9 +302,15 @@ export function createMobileControls(root, surface, engine, camera, hud) {
       const rx = x - movement.x, ry = y - movement.y;
       const distance = Math.hypot(rx, ry);
       const scale = Math.max(STICK_RADIUS, distance);
+      if (Math.hypot(x - movement.lastX, y - movement.lastY) > 4) {
+        movement.approachAt = 0;
+        movement.attackGraceUntil = 0;
+        movement.attackUntil = 0;
+      }
+      movement.lastX = x;
+      movement.lastY = y;
       movement.dx = rx / scale;
       movement.dy = ry / scale;
-      movement.attackUntil = 0;
       knob.style.transform = `translate(${movement.dx * STICK_RADIUS}px,${movement.dy * STICK_RADIUS}px)`;
       const engaged = distance > STICK_RADIUS * JOYSTICK_DEADZONE;
       stick.classList.toggle('is-engaged', engaged);
@@ -277,8 +318,7 @@ export function createMobileControls(root, surface, engine, camera, hud) {
       stickOrder(performance.now());
     } else if (pan?.id === pointerId) {
       if (outsideViewport(x, y, camera.width, camera.height)) {
-        pan = null;
-        if (surface.hasPointerCapture(pointerId)) surface.releasePointerCapture(pointerId);
+        stopPan();
         return;
       }
       pan.dragged ||= movedBeyondTap(pan, x, y);
@@ -319,6 +359,7 @@ export function createMobileControls(root, surface, engine, camera, hud) {
     const directional = ability && (pudge ? 'QR' : 'QWE').includes(ability);
     const mode = ability ? directional && (!pudge || canCastPudge(engine.state, hero, ability))
       && (pudge ? ability === 'Q' ? 'hook' : 'bite' : 'raze') : tp ? 'tp' : ITEM_MODES[item.id];
+    if (!canSelfCastItem(mode) || mode !== lastTap?.mode || slot !== lastTap.slot || item !== lastTap.item) lastTap = null;
     touchFeedback(button);
     if (!mode && !ability) {
       const time = performance.now();
@@ -337,6 +378,7 @@ export function createMobileControls(root, surface, engine, camera, hud) {
       }, 380);
     }
     cancel.hidden = !mode;
+    if (mode === 'tp') minimap?.classList.add('tp-map-aiming');
     button.setPointerCapture(event.pointerId);
     event.preventDefault();
   });
@@ -348,6 +390,7 @@ export function createMobileControls(root, surface, engine, camera, hud) {
       clearTimeout(aim.holdTimer);
       if (!aim.description) aim.pointer = { x: event.clientX, y: event.clientY };
     }
+    if (aim.mode && !aim.description) cancel.classList.toggle('is-targeted', overCancel(event.clientX, event.clientY));
   });
   function targetedTree(point, state) {
     if (!point) return null;
@@ -364,12 +407,9 @@ export function createMobileControls(root, surface, engine, camera, hud) {
       return;
     }
     const dragged = current.dragged || movedBeyondTap(current, x, y);
-    if (mode) {
-      const bounds = cancel.getBoundingClientRect();
-      if (x >= bounds.left && x <= bounds.right && y >= bounds.top && y <= bounds.bottom) {
-        lastTap = null;
-        return;
-      }
+    if (mode && overCancel(x, y)) {
+      lastTap = null;
+      return;
     }
     if (mode === 'hook') {
       const target = dragged ? camera.screenToWorld(x, y) : nearestVisibleEnemyHero(state);
@@ -414,24 +454,26 @@ export function createMobileControls(root, surface, engine, camera, hud) {
       return;
     }
     if (!dragged) return;
-    const point = camera.screenToWorld(x, y);
+    const point = (mode === 'tp' && mapPoint(x, y)) || camera.screenToWorld(x, y);
     if (mode === 'tp') return engine.issueTpCommand(point.x, point.y, hero.id);
     if (mode === 'treeTarget') {
       const tree = targetedTree(point, state);
-      if (tree) engine[item.id === 'tango' ? 'issueTangoCommand' : 'issueQuellingCommand'](slot, tree.id, hero.id);
+      if (tree) return engine[item.id === 'tango' ? 'issueTangoCommand' : 'issueQuellingCommand'](slot, tree.id, hero.id);
     } else if (mode === 'cycloneTarget') {
       const valid = (unit) => (unit.type === 'hero' || unit.type === 'neutral') && unit.team !== hero.team && unit.alive
         && !unit.modifiers.cyclone && isEntityVisible(state, hero.team, unit);
       const target = camera.pick(x, y, valid) ?? state.units.find((unit) =>
         valid(unit) && Math.hypot(unit.x - point.x, unit.y - point.y) <= unit.radius + 22);
-      if (target) engine.issueCycloneCommand(slot, target.id, hero.id);
-    } else engine[PLACE_COMMAND[mode]]?.(slot, point.x, point.y, hero.id);
+      if (target) return engine.issueCycloneCommand(slot, target.id, hero.id);
+    } else return engine[PLACE_COMMAND[mode]]?.(slot, point.x, point.y, hero.id);
   }
   for (const type of ['pointerup', 'pointercancel', 'lostpointercapture']) {
     root.addEventListener(type, (event) => {
       if (aim?.id !== event.pointerId) return;
       const commit = type === 'pointerup' && combatReady() && !aim.description;
-      if (commit) applyAim(aim, event);
+      if (commit && applyAim(aim, event) && movement && ['bite', 'treeTarget', 'treePlacement', 'wardPlacement', 'cycloneTarget'].includes(aim.mode)) {
+        movement.approachAt = performance.now() + COMMAND_GRACE;
+      }
       endAim(!commit);
     });
   }
@@ -477,12 +519,14 @@ export function createMobileControls(root, surface, engine, camera, hud) {
       if (!active) return;
       if (!combatReady()) {
         stopMovement();
+        stopPan();
         if (aim) endAim(true);
       } else stickOrder(now);
       if (hero.alive && !pan && !exploringMap && now >= followAt) camera.follow(hero.x, hero.y, dt);
       drawItemMenu();
     },
     get pointer() { return aim?.description ? null : aim?.pointer; },
+    get tpMapPoint() { return aim?.mode === 'tp' && aim.pointer ? mapPoint(aim.pointer.x, aim.pointer.y) : null; },
     get itemAim() { return aim?.mode && !aim.ability ? aim : null; },
     get abilityAim() { return aim?.mode && !aim.description ? aim.ability : null; },
     get targetId() {

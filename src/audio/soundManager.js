@@ -1,10 +1,12 @@
 import { DEFAULT_SETTINGS } from '../settings/settingsStore.js';
-import { SAMPLE_CUES, SAMPLE_PATHS } from './samples.js';
-import { playSynthSound } from './synth.js';
+import { SAMPLE_CUES, SAMPLE_GAINS, SAMPLE_PATHS } from './samples.js';
+import { playSynthSound, SYNTH_GAINS } from './synth.js';
 
 const THROTTLED = new Set(['attack_launch', 'attack_hit', 'gold', 'error', 'menu_hover']);
 const SOUND_ROOT = `${import.meta.env?.BASE_URL ?? '/'}assets/sounds/`;
 const MAX_VOICES = 24;
+const CHANNEL_FADE = .045;
+const MUSIC_CUES = new Set(['victory', 'defeat']);
 const LOOPS = ['rot', 'tp_channel'];
 const CHANNELS = {
   rot: ({ modifiers }) => modifiers?.rot && !modifiers.rot.audioSuppressed
@@ -12,6 +14,7 @@ const CHANNELS = {
   tp_channel: (unit) => unit.tpChannel,
   requiem_cast: (unit) => unit.casting?.slot === 'R' && unit.casting.kind !== 'dismember',
   raze_cast: (unit) => unit.casting && ['Q', 'W', 'E'].includes(unit.casting.slot),
+  clarity: (unit) => unit.modifiers?.clarity,
   dismember: (unit, visibleEntity) => unit.casting?.kind === 'dismember' && visibleEntity(unit.casting.targetId),
   dismember_finish: (_, visibleEntity, targetId) => visibleEntity(targetId),
 };
@@ -29,6 +32,10 @@ function browserContext() {
   return Context ? new Context() : null;
 }
 
+export function volumeToGain(percent) {
+  return (Math.min(100, Math.max(0, percent)) / 100) ** 2;
+}
+
 export function createSoundManager({
   createContext = browserContext,
   fetchSound = (url) => globalThis.fetch(url),
@@ -36,16 +43,22 @@ export function createSoundManager({
   now = () => performance.now(),
   random = Math.random,
 } = {}) {
-  let context, master, resuming;
+  let context, master, music, sfx, resuming;
   let enabled = DEFAULT_SETTINGS.soundEnabled;
   let volume = DEFAULT_SETTINGS.masterVolume;
+  let musicVolume = DEFAULT_SETTINGS.musicVolume;
+  let sfxVolume = DEFAULT_SETTINGS.sfxVolume;
   let generation = 0;
   let preloadHeroes;
   const samples = new Map(), lastPlayed = new Map(), variants = new Map();
   const voices = new Set(), channels = new Map();
 
   function updateGain() {
-    master?.gain.setTargetAtTime(enabled ? volume / 100 : 0, context.currentTime, .015);
+    if (!master) return;
+    const time = context.currentTime;
+    master.gain.setTargetAtTime(enabled ? volumeToGain(volume) : 0, time, .015);
+    music.gain.setTargetAtTime(musicVolume / 100, time, .015);
+    sfx.gain.setTargetAtTime(sfxVolume / 100, time, .015);
   }
 
   function unlock() {
@@ -54,13 +67,17 @@ export function createSoundManager({
         const next = createContext();
         if (!next) return Promise.resolve(false);
         master = next.createGain();
+        music = next.createGain();
+        sfx = next.createGain();
+        music.connect(master);
+        sfx.connect(master);
         const compressor = next.createDynamicsCompressor?.();
         if (compressor?.threshold) {
-          compressor.threshold.value = -15;
-          compressor.knee.value = 20;
-          compressor.ratio.value = 3;
-          compressor.attack.value = .008;
-          compressor.release.value = .18;
+          compressor.threshold.value = -12;
+          compressor.knee.value = 16;
+          compressor.ratio.value = 5;
+          compressor.attack.value = .003;
+          compressor.release.value = .15;
         }
         master.connect(compressor ?? next.destination);
         compressor?.connect(next.destination);
@@ -105,10 +122,26 @@ export function createSoundManager({
     }
   }
 
-  function release(voice, stop = false) {
-    if (!voices.delete(voice)) return;
+  function release(voice, stop = false, fade = false) {
+    if (!voices.has(voice)) return;
+    const level = voice.output.gain;
+    if (stop && fade && voice.fade && voice.stop && level.linearRampToValueAtTime) {
+      if (voice.fading) return;
+      voice.fading = true;
+      const time = context.currentTime;
+      if (level.cancelAndHoldAtTime) level.cancelAndHoldAtTime(time);
+      else {
+        level.cancelScheduledValues(time);
+        level.setValueAtTime(level.value, time);
+      }
+      level.linearRampToValueAtTime(0, time + CHANNEL_FADE);
+      voice.stop(time + CHANNEL_FADE);
+      return;
+    }
+    voices.delete(voice);
     if (stop) {
-      voice.output.gain.value = 0;
+      level.cancelScheduledValues?.(context.currentTime);
+      level.value = 0;
       voice.stop?.();
     }
     voice.output.disconnect?.();
@@ -135,10 +168,11 @@ export function createSoundManager({
 
     const sampleKey = Object.hasOwn(SAMPLE_ALIASES, id) ? SAMPLE_ALIASES[id] : key;
     const cue = Object.hasOwn(SAMPLE_CUES, sampleKey) ? SAMPLE_CUES[sampleKey] : null;
-    let buffer;
+    let buffer, path;
     if (cue) {
       const index = variants.get(voiceKey) ?? 0;
-      buffer = load(cue.paths[index]);
+      path = cue.paths[index];
+      buffer = load(path);
       if (cue.paths.length > 1) variants.set(voiceKey, (index + 1) % cue.paths.length);
     }
     if (!buffer && !synth) return false;
@@ -151,12 +185,18 @@ export function createSoundManager({
     let voice;
     try {
       const output = context.createGain();
-      voice = { output, channel };
-      output.connect(master);
+      voice = { output, channel, fade: loop || id === 'requiem_cast' || channel?.id === 'clarity' };
+      output.connect(MUSIC_CUES.has(id) ? music : sfx);
       voices.add(voice);
+      const synthId = Object.hasOwn(SYNTH_ALIASES, id) ? SYNTH_ALIASES[id] : id;
+      const gainKey = loop ? (id === 'rot' ? 'rot_loop' : 'tp_loop') : synthId;
+      const gain = buffer ? SAMPLE_GAINS[path] : Object.hasOwn(SYNTH_GAINS, gainKey) ? SYNTH_GAINS[gainKey] : 1;
+      output.gain.value = gain;
+      if (voice.fade && output.gain.linearRampToValueAtTime) {
+        output.gain.setValueAtTime(0, context.currentTime);
+        output.gain.linearRampToValueAtTime(gain, context.currentTime + CHANNEL_FADE);
+      }
       if (buffer) {
-        output.gain.value = loop ? 0 : cue.gain;
-        if (loop) output.gain.setTargetAtTime(cue.gain, context.currentTime, .035);
         const source = context.createBufferSource();
         source.buffer = buffer;
         source.loop = loop;
@@ -167,9 +207,8 @@ export function createSoundManager({
           release(voice);
         };
         source.start();
-        voice.stop = () => source.stop();
+        voice.stop = (when) => source.stop(when);
       } else {
-        const synthId = Object.hasOwn(SYNTH_ALIASES, id) ? SYNTH_ALIASES[id] : id;
         voice.stop = synthesize(context, output, synthId, rate,
           () => release(voice), loop);
         // A synth cue with no layers has nothing to retain.
@@ -195,9 +234,11 @@ export function createSoundManager({
 
   return {
     unlock, play, preload, reset,
-    setOptions({ soundEnabled, masterVolume }) {
+    setOptions({ soundEnabled = enabled, masterVolume = volume, musicVolume: nextMusic = musicVolume, sfxVolume: nextSfx = sfxVolume }) {
       enabled = soundEnabled;
       volume = masterVolume;
+      musicVolume = nextMusic;
+      sfxVolume = nextSfx;
       if (!enabled || volume <= 0) reset();
       updateGain();
     },
@@ -207,7 +248,7 @@ export function createSoundManager({
         if (active && visibleEntity(channel.unitId) && CHANNELS[channel.id](entities[channel.unitId], visibleEntity, channel.targetId)
           && (channel.id !== 'dismember_finish' || [...voices].some((voice) => voice.channel === channel))) continue;
         channels.delete(key);
-        for (const voice of voices) if (voice.channel === channel) release(voice, true);
+        for (const voice of voices) if (voice.channel === channel) release(voice, true, true);
       }
       if (active && enabled && volume > 0 && (context?.state === 'running' || resuming)) {
         for (const unitId of ['radiantHero', 'direHero']) {
@@ -223,15 +264,18 @@ export function createSoundManager({
         if (!audibleForRadiant || id === 'tp_channel') continue;
         const tick = id === 'dismember_tick';
         if (id === 'dismember') continue;
-        const channelId = tick ? (finished ? 'dismember_finish' : 'dismember') : id === 'tp_start' ? 'tp_channel' : id;
+        const clarity = id === 'consume' && variant === 'clarity';
+        const channelId = clarity ? 'clarity' : tick ? (finished ? 'dismember_finish' : 'dismember')
+          : id === 'tp_start' ? 'tp_channel' : id;
         if (!Object.hasOwn(CHANNELS, channelId)) {
           void play(id, { variant, unitId });
         } else if (active && visibleEntity(unitId) && CHANNELS[channelId](entities[unitId], visibleEntity, targetId)) {
           const key = `${unitId}:${channelId}`;
-          if (id !== 'tp_start' && !tick && channels.has(key)) continue;
+          if (id !== 'tp_start' && !tick && !clarity && channels.has(key)) continue;
           const channel = startChannel(unitId, channelId, targetId);
+          if (clarity) for (const voice of voices) if (voice.channel === channel) release(voice, true, true);
           if (tick) void play('dismember_swing', { channel, unitId, synth: false });
-          void play(id, { channel, unitId });
+          void play(id, { channel, unitId, variant });
         }
       }
     },

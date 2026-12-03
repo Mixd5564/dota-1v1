@@ -155,6 +155,36 @@ test('Ctrl upgrades the remapped ability, Alt gates casts and side buttons block
   assert.equal(dispatch(events, 'auxclick', { button: 4 }).defaultPrevented, true);
 });
 
+test('physical Ctrl and Alt upgrade shortcuts work with Cyrillic and Latin labels', () => {
+  const { engine, key } = setup();
+  const { hero } = engine.state;
+  hero.level = 30;
+  hero.skillPoints = 8;
+  key('keydown', 'KeyW', { key: 'ц', ctrlKey: true });
+  assert.equal(hero.abilities.raze, 1);
+  for (const [code, label] of [['KeyQ', 'q'], ['KeyW', 'ц'], ['KeyE', 'e'], ['KeyD', 'в'], ['KeyR', 'r']]) {
+    assert.equal(key('keydown', code, { key: label, altKey: true }).defaultPrevented, true);
+  }
+  assert.equal(hero.abilities.raze, 4);
+  assert.equal(hero.abilities.feast, 1);
+  assert.equal(hero.abilities.requiem, 1);
+  assert.equal(hero.casting, null);
+});
+
+test('old audio settings keep master and mute and initialize independent channel levels', () => {
+  const storage = memoryStorage(JSON.stringify({ masterVolume: 35, soundEnabled: false }));
+  const store = createSettingsStore(storage);
+  assert.equal(store.getSettings().masterVolume, 35);
+  assert.equal(store.getSettings().soundEnabled, false);
+  assert.equal(store.getSettings().musicVolume, 70);
+  assert.equal(store.getSettings().sfxVolume, 70);
+  store.setOption('musicVolume', 23);
+  store.setOption('sfxVolume', -3);
+  const restored = createSettingsStore(storage).getSettings();
+  assert.deepEqual([restored.masterVolume, restored.musicVolume, restored.sfxVolume, restored.soundEnabled],
+    [35, 25, 0, false]);
+});
+
 test('right-click denies only when enabled and allied creeps have strictly less than half HP', () => {
   const { engine, canvas, settings, key } = setup();
   engine.update(1);

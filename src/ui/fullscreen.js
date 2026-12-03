@@ -1,4 +1,5 @@
 export const SKIP_FULLSCREEN_PROMPT = 'dota1v1_skip_fullscreen_prompt';
+const GAME_KEYS = ['KeyQ', 'KeyW', 'KeyE', 'KeyD', 'KeyR', 'KeyF', 'Tab'];
 
 const EXPAND = 'M9 4H4v5m11-5h5v5M4 15v5h5m11-5v5h-5';
 const CONTRACT = 'M4 9h5V4m11 5h-5V4M9 20v-5H4m11 5v-5h5';
@@ -26,11 +27,16 @@ export function supportsFullscreen(doc) {
 export function bindFullscreenButton(button) {
   if (!button) return;
   const doc = button.ownerDocument;
-  if (!supportsFullscreen(doc)) return;
+  if (!supportsFullscreen(doc)) {
+    button.hidden = true;
+    return;
+  }
   function sync() {
     const active = Boolean(fullscreenElement(doc));
     const label = active ? 'Выйти из полноэкранного режима' : 'Во весь экран';
-    button.querySelector('path').setAttribute('d', active ? CONTRACT : EXPAND);
+    const path = button.querySelector('path');
+    if (path) path.setAttribute('d', active ? CONTRACT : EXPAND);
+    else button.textContent = label;
     button.setAttribute('aria-label', label);
     button.setAttribute('aria-pressed', String(active));
     button.title = label;
@@ -41,6 +47,29 @@ export function bindFullscreenButton(button) {
   doc.addEventListener('fullscreenchange', sync);
   doc.addEventListener('webkitfullscreenchange', sync);
   sync();
+}
+
+export function bindFullscreenKeyboard(doc) {
+  const keyboard = doc.defaultView?.navigator?.keyboard;
+  if (!keyboard?.lock) return;
+  let fullscreen = false;
+  async function sync() {
+    const active = Boolean(fullscreenElement(doc));
+    if (active === fullscreen) return;
+    fullscreen = active;
+    try {
+      if (!active) keyboard.unlock?.();
+      else {
+        await keyboard.lock(GAME_KEYS);
+        if (!fullscreen) keyboard.unlock?.();
+      }
+    } catch {
+      // The browser can deny keyboard lock or end fullscreen while permission is pending.
+    }
+  }
+  doc.addEventListener('fullscreenchange', sync);
+  doc.addEventListener('webkitfullscreenchange', sync);
+  void sync();
 }
 
 export function skipsFullscreenPrompt(doc) {

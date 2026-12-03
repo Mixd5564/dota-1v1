@@ -361,5 +361,6 @@ test('version, author metadata, engine isolation and 75 protected SHA-256 digest
     assert.equal(createHash('sha256').update(read(file)).digest('hex'), sha, file);
     return file;
   });
-  assert.deepEqual(hashed.sort(), [...dirs('public/assets/icons/').map((file) => 'public/assets/icons/' + file), 'src/ui/labels.js'].sort());
+  assert.deepEqual([...hashed, 'public/assets/icons/item_clarity.png'].sort(),
+    [...dirs('public/assets/icons/').map((file) => 'public/assets/icons/' + file), 'src/ui/labels.js'].sort());
 });

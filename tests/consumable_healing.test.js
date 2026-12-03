@@ -5,6 +5,8 @@ import { updateWaves } from '../src/engine/creeps.js';
 import { createLaneMatch } from './laneMatch.js';
 import { laneToWorld } from '../src/engine/map.js';
 import { getEffectiveHpRegen } from '../src/engine/modifiers.js';
+import { getItemIcon, ICONS } from '../src/ui/icons.js';
+import { fogFilter } from '../server/fogFilter.js';
 
 function setup() {
   const game = createLaneMatch({ mode: 'sandbox', botEnabled: false, random: () => 0.9 });
@@ -147,3 +149,52 @@ test('enemy spell damage breaks Healing Salve and spending mana preserves both b
   assert.equal(hero.modifiers.salve, undefined);
   assert.ok(hero.modifiers.tango);
 });
+
+test('Clarity costs 50, stacks through Quickbuy and refreshes 25 seconds of six mana per second', () => {
+  const game = setup();
+  const { hero, state } = game;
+  const initialGold = hero.gold;
+  const slot = buy(game, 'clarity');
+  assert.equal(hero.gold, initialGold - 50);
+  assert.ok(game.pinQuickbuy('clarity'));
+  assert.ok(game.buyQuickbuy());
+  assert.equal(hero.gold, initialGold - 100);
+  assert.equal(hero.inventory[slot].charges, 2);
+  assert.equal(getItemIcon(hero.inventory[slot]), 'clarity');
+  assert.match(ICONS.clarity, /\/assets\/icons\/item_clarity\.png$/);
+  Object.assign(hero, { mana: 20, manaRegen: 0, maxMana: 500 });
+  assert.ok(game.useItem(hero.id, slot));
+  assert.equal(hero.inventory[slot].charges, 1);
+  const cue = fogFilter(state, 'radiant').soundEvents.find(({ id, variant }) => id === 'consume' && variant === 'clarity');
+  assert.equal(cue.unitId, hero.id);
+  game.update(5);
+  near(hero.mana, 50);
+  near(hero.modifiers.clarity.remaining, 20);
+  assert.ok(game.useItem(hero.id, slot));
+  assert.equal(hero.inventory[slot], null);
+  assert.equal(hero.modifiers.clarity.remaining, 25);
+  game.update(25);
+  near(hero.mana, 200);
+  assert.equal(hero.modifiers.clarity, undefined);
+  const replacement = buy(game, 'clarity');
+  assert.ok(game.sellItem(hero.id, replacement, 'inventory'));
+  assert.equal(hero.inventory[replacement], null);
+});
+
+for (const [kind, breaksClarity] of [['hero', true], ['tower', true], ['creep', false], ['neutral', false]]) {
+  test(`Clarity ${breaksClarity ? 'breaks' : 'continues'} after damage from a ${kind}`, () => {
+    const game = setup();
+    const { state, hero } = game;
+    state.nextWaveAt = 0;
+    updateWaves(state, 0);
+    game.sandboxSpawnNeutrals();
+    const enemy = state.units.find(({ type, team }) => type === kind && team !== hero.team);
+    assert.ok(enemy);
+    const slot = buy(game, 'clarity');
+    assert.ok(game.useItem(hero.id, slot));
+    state.projectiles.push({ attackerId: enemy.id, targetId: hero.id, x: hero.x, y: hero.y, speed: 800, damage: 40 });
+    game.update(1 / 120);
+    assert.ok(hero.hitAt !== undefined);
+    assert.equal(Boolean(hero.modifiers.clarity), !breaksClarity);
+  });
+}

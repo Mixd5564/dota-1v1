@@ -4,6 +4,7 @@ import { laneToWorld } from '../engine/map.js';
 import { observeNeutralCamps } from '../engine/neutrals.js';
 import { isEntityVisible, isPointVisible } from '../engine/vision.js';
 import { isStructure, STRUCTURE_LABELS } from '../engine/structures.js';
+import { getWardVisionRadius, SENTRY_TRUE_SIGHT } from '../engine/wards.js';
 
 const SIZE = 196;
 const EXTENT = Math.hypot(WORLD.width, WORLD.height);
@@ -197,6 +198,11 @@ export function createMinimap(surface, camera, input, fog, blocked, onExplore = 
       }
       for (const ward of state.wards) {
         if (ward.alive !== false && isEntityVisible(state, state.hero.team, ward)) {
+          if (ward.team === state.hero.team && ward.expiresAt > state.matchTime) {
+            const vision = getWardVisionRadius(ward, state.matchTime);
+            if (vision) wardRing(context, ward, vision, ward.sentry ? '#a2e9ff' : '#f4cc69');
+            if (ward.sentry) wardRing(context, ward, SENTRY_TRUE_SIGHT, '#73c7ff');
+          }
           dot(context, ward.x, ward.y, 24, ward.sentry ? '#73c7ff' : '#f4cc69');
         }
       }
@@ -231,4 +237,14 @@ export function createMinimap(surface, camera, input, fog, blocked, onExplore = 
       context.closePath();context.strokeStyle='#fff';context.lineWidth=12;context.stroke();
     },
   };
+}
+
+function wardRing(context, ward, radius, color) {
+  context.beginPath();
+  context.arc(ward.x, ward.y, radius, 0, Math.PI * 2);
+  context.strokeStyle = color;
+  context.lineWidth = 12;
+  context.globalAlpha = .55;
+  context.stroke();
+  context.globalAlpha = 1;
 }

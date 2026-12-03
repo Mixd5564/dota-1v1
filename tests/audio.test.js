@@ -1,8 +1,9 @@
 import assert from 'node:assert/strict';
 import { readdir, readFile } from 'node:fs/promises';
 import test from 'node:test';
-import { createSoundManager } from '../src/audio/soundManager.js';
-import { SAMPLE_PATHS } from '../src/audio/samples.js';
+import { createSoundManager, volumeToGain } from '../src/audio/soundManager.js';
+import { SAMPLE_GAINS, SAMPLE_PATHS } from '../src/audio/samples.js';
+import { SYNTH_GAINS } from '../src/audio/synth.js';
 import { createLaneMatch } from './laneMatch.js';
 import { laneToWorld } from '../src/engine/map.js';
 import { createSettingsStore, SETTINGS_KEY } from '../src/settings/settingsStore.js';
@@ -150,22 +151,30 @@ test('volume and mute settings are clamped, persisted and reset', () => {
 
 function mockContext() {
   const gainValues = [];
+  const gains = [];
   const starts = [];
   const stopped = [];
   const context = {
     state: 'suspended', currentTime: 0, destination: {},
-    createGain: () => ({ connect() {}, gain: { setTargetAtTime(value) { gainValues.push(value); } } }),
+    createGain() {
+      const node = {
+        connect(destination) { this.destination = destination; },
+        gain: { setTargetAtTime(value) { this.value = value; gainValues.push(value); } },
+      };
+      gains.push(node);
+      return node;
+    },
     async resume() { this.state = 'running'; },
     async decodeAudioData(bytes) { return { bytes }; },
     createBufferSource() {
       return {
-        playbackRate: {}, connect() {},
+        playbackRate: {}, connect(destination) { this.destination = destination; },
         start() { starts.push(this); },
         stop() { stopped.push(this); },
       };
     },
   };
-  return { context, gainValues, starts, stopped };
+  return { context, gainValues, gains, starts, stopped };
 }
 
 test('the player is safe without Web Audio and lazily caches missing samples with throttling', async () => {
@@ -199,8 +208,80 @@ test('the player is safe without Web Audio and lazily caches missing samples wit
   assert.equal(await manager.play('ruin'), false);
   manager.setOptions({ soundEnabled: true, masterVolume: 0 });
   assert.equal(await manager.play('rune_pickup'), false);
-  assert.deepEqual(gainValues, [0.7, 0, 0]);
+  assert.deepEqual(gainValues, [volumeToGain(70), .7, .7, 0, .7, .7, 0, .7, .7]);
   assert.equal(urls.length, 1);
+});
+
+test('master, music and SFX update independently and route stingers and Clarity to their buses', async () => {
+  const { context, gains, starts, stopped } = mockContext();
+  const procedural = [];
+  const manager = createSoundManager({
+    createContext: () => context,
+    fetchSound: async () => ({ ok: true, arrayBuffer: async () => new ArrayBuffer(4) }),
+    synthesize: (_, output, id) => procedural.push({ output, id }),
+  });
+  await manager.unlock();
+  const [master, music, sfx] = gains;
+  assert.equal(music.destination, master);
+  assert.equal(sfx.destination, master);
+  manager.setOptions({ soundEnabled: true, masterVolume: 50, musicVolume: 20, sfxVolume: 85 });
+  assert.deepEqual([master.gain.value, music.gain.value, sfx.gain.value], [.25, .2, .85]);
+  manager.setOptions({ musicVolume: 25 });
+  assert.deepEqual([master.gain.value, music.gain.value, sfx.gain.value], [.25, .25, .85]);
+  await manager.play('victory');
+  await manager.play('flesh_heap');
+  assert.deepEqual(procedural.map(({ output }) => output.destination), [music, sfx]);
+  manager.preload([]);
+  await new Promise(setImmediate);
+  const hero = { alive: true, modifiers: { clarity: {} } };
+  manager.playEvents([{ id: 'consume', variant: 'clarity', unitId: 'radiantHero', audibleForRadiant: true }], { radiantHero: hero });
+  assert.equal(starts[0].destination.destination, sfx);
+  assert.equal(starts[0].destination.gain.value, SAMPLE_GAINS['items/clarity_potion.wav']);
+  delete hero.modifiers.clarity;
+  manager.playEvents([], { radiantHero: hero });
+  assert.deepEqual(stopped, starts);
+  manager.setOptions({ soundEnabled: false, masterVolume: 50, musicVolume: 20, sfxVolume: 85 });
+  assert.deepEqual([master.gain.value, music.gain.value, sfx.gain.value], [0, .2, .85]);
+});
+
+test('the volume curve has a quiet lower range and each WAV has its own calibrated gain', () => {
+  assert.equal(volumeToGain(-5), 0);
+  assert.equal(volumeToGain(0), 0);
+  assert.ok(Math.abs(volumeToGain(5) - .0025) < 1e-10);
+  assert.ok(Math.abs(volumeToGain(20) - .04) < 1e-10);
+  assert.equal(volumeToGain(50), .25);
+  assert.equal(volumeToGain(110), 1);
+  assert.deepEqual(Object.keys(SAMPLE_GAINS).sort(), SAMPLE_PATHS);
+  assert.ok(Object.values(SAMPLE_GAINS).every((gain) => Number.isFinite(gain) && gain > 0));
+  assert.notEqual(SAMPLE_GAINS['pudge/attack01.wav'], SAMPLE_GAINS['pudge/attack03.wav']);
+  assert.ok(SAMPLE_GAINS['items/dota_item_cyclone.wav'] < .3);
+  assert.ok(SAMPLE_GAINS['items/clarity_potion.wav'] < .3);
+  assert.ok(Object.values(SYNTH_GAINS).every((gain) => Number.isFinite(gain) && gain > 0));
+});
+
+test('a live Rot voice ramps in and out over 45 ms before stopping', async () => {
+  const { context } = mockContext();
+  const ramps = [], stops = [];
+  context.createGain = () => ({ connect() {}, disconnect() {}, gain: {
+    value: 1, setValueAtTime(value) { this.value = value; }, setTargetAtTime() {},
+    cancelAndHoldAtTime() {}, cancelScheduledValues() {},
+    linearRampToValueAtTime(...args) { ramps.push(args); },
+  } });
+  const manager = createSoundManager({
+    createContext: () => context, fetchSound: async () => ({ ok: false }),
+    synthesize: () => (when) => stops.push(when),
+  });
+  await manager.unlock();
+  const hero = { alive: true, modifiers: { rot: {} } };
+  manager.playEvents([], { radiantHero: hero });
+  assert.deepEqual(ramps, [[SYNTH_GAINS.rot_loop, .045]]);
+  delete hero.modifiers.rot;
+  context.currentTime = 1;
+  manager.playEvents([], { radiantHero: hero });
+  assert.deepEqual(ramps.at(-1), [0, 1.045]);
+  assert.deepEqual(stops, [1.045]);
+  manager.reset();
+  assert.deepEqual(stops, [1.045, undefined]);
 });
 
 test('a late WAV is cached once without replaying the cue after mute', async () => {

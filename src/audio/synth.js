@@ -101,6 +101,50 @@ const SOUNDS = {
   [COURIER_DELIVER_SOUND]: { tones: [[590, 740, 0, 0.11, 0.12], [880, 1120, 0.075, 0.15, 0.14, 'triangle']] },
 };
 
+// Cue gains measured with OfflineAudioContext at 48 kHz.
+export const SYNTH_GAINS = Object.freeze({
+  glyph: 1.0902,
+  attack_launch: 2.019,
+  attack_hit: 1.074,
+  miss: 3.0956,
+  gold: 0.6915,
+  menu_hover: 1.4058,
+  menu_click: 0.9176,
+  camp_stack: 0.9304,
+  deny: 1.8152,
+  raze_cast: 0.5594,
+  hook_launch: 1.8727,
+  dismember: 2.0878,
+  feast: 1.474,
+  raze_hit: 0.8662,
+  requiem_cast: 0.5485,
+  requiem_release: 0.789,
+  level_up: 0.9753,
+  buy: 1.1849,
+  sell: 1.2252,
+  bottle: 1.8002,
+  consume: 1.5749,
+  tree_cut: 1.8846,
+  ward_place: 1.345,
+  rune_pickup: 1.1431,
+  kill: 0.9516,
+  victory: 0.8499,
+  defeat: 0.9748,
+  error: 1.4965,
+  replenish_mana: 1.8258,
+  stick_use: 1.4785,
+  treads_toggle: 1.7146,
+  raindrop_block: 1.3519,
+  blink: 1.385,
+  tp_channel: 1.4583,
+  tp_start: 2.0496,
+  flesh_heap: 2.4373,
+  tp_complete: 1.019,
+  courier_deliver: 1.1544,
+  rot_loop: 1.1372,
+  tp_loop: 0.9296,
+});
+
 export function playSynthSound(context, output, id, rate = 1, ended = () => {}, loop = false) {
   const { tones = [], noise: layers = [] } = Object.hasOwn(SOUNDS, id) ? SOUNDS[id] : {};
   const time = context.currentTime + 0.004;
@@ -129,5 +173,5 @@ export function playSynthSound(context, output, id, rate = 1, ended = () => {}, 
       if (!playing.size) ended();
     };
   }
-  return () => { for (const source of playing) source.stop(); };
+  return (when) => { for (const source of playing) source.stop(when); };
 }

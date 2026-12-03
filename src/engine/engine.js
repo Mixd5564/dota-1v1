@@ -345,7 +345,7 @@ export function createEngine({ random = Math.random, botEnabled = true, mode, bo
       hero.mana -= getManaCost(hero, spec.manaCost);
       hero.inventory[slot].cooldown = getCooldown(hero, spec.cooldown);
     }
-    const effects = target === hero ? ['razeStack', 'blood_grenade', 'fear', 'requiemSlow', 'neutralFrost'] : ['tango', 'salve', 'bottle'];
+    const effects = target === hero ? ['razeStack', 'blood_grenade', 'fear', 'requiemSlow', 'neutralFrost'] : ['tango', 'salve', 'bottle', 'clarity'];
     if (target === hero) target.cooldownRemaining /= getFrostAttackTimeFactor(hero);
     for (const id of effects) delete target.modifiers[id];
     if (hero !== target) halt(hero);

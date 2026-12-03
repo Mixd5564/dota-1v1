@@ -1,6 +1,6 @@
 import { TOWER, UNIT_VISION, WARD_VISION, WORLD } from './config.js';
 import { getElevation } from './map.js';
-import { SENTRY_TRUE_SIGHT } from './wards.js';
+import { getWardVisionRadius, SENTRY_TRUE_SIGHT } from './wards.js';
 import { RUNES } from './runes.js';
 import { isStructure } from './structures.js';
 import { TREE_CELL_SIZE as BIN_SIZE, treeCellKey, treeCells } from './treeSpatial.js';
@@ -50,16 +50,11 @@ function sourceCanSee(state, sx, sy, radius, height, flying, x, y, elevation) {
     && (flying || !treesBlock(treeCells(state.trees), sx, sy, x, y));
 }
 
-function wardVision(ward, time) {
-  if (ward.alive === false || ward.expiresAt <= time + EPSILON) return 0;
-  return ward.sentry ? (ward.visionUntil > time + EPSILON ? 150 : 0) : WARD_VISION;
-}
-
 export function hasLineOfSight(observer, target, state) {
   if (!observer || !target || observer.alive === false) return false;
   const { x, y, type } = observer;
   const flying = observer.flyingVision ?? type === 'courier';
-  const radius = observer.visionRadius ?? (type === 'ward' ? wardVision(observer, state.matchTime)
+  const radius = observer.visionRadius ?? (type === 'ward' ? getWardVisionRadius(observer, state.matchTime)
     : getVisionRadius(type, state.dayNight?.phase));
   const height = observer.visionElevation ?? (flying ? 2 : getElevation(x, y));
   return radius > 0 && sourceCanSee(state, x, y, radius, height, flying, target.x, target.y, getElevation(target.x, target.y));
@@ -89,7 +84,7 @@ function visitSources(state, team, visit, alliedOnly = false) {
     if (radius && visit(unit.x, unit.y, radius, flying ? 2 : getElevation(unit.x, unit.y), flying, isStructure(unit))) return true;
   }
   for (const ward of state.wards) {
-    const radius = ward.team === team && wardVision(ward, state.matchTime);
+    const radius = ward.team === team && getWardVisionRadius(ward, state.matchTime);
     if (radius && visit(ward.x, ward.y, radius, getElevation(ward.x, ward.y), false, true)) return true;
   }
   return false;

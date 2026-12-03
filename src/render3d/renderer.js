@@ -142,9 +142,9 @@ export function createRenderer(canvas, fog, camera) {
   let dpr = 1, graphics, renderedHero, pudgeVfx, warmupGeneration = 0;
   let shadowTime = -Infinity, shadowX, shadowY;
   let overlayTime = -Infinity, overlayX, overlayY, overlayDistance;
-  function removeActor({ mesh, hit }) {
+  function removeActor({ mesh }) {
     if (!mesh.userData.rig) disposeModel(mesh);
-    scene.remove(mesh, hit);
+    scene.remove(mesh);
   }
   function applyPixelRatio(mode) {
     const ratio = renderPixelRatio(mode, dpr);
@@ -413,7 +413,8 @@ export function createRenderer(canvas, fog, camera) {
           };
           a.hit.userData.unit = u;
           actors.set(u, a);
-          scene.add(a.mesh, a.hit);
+          // Picking manages its own matrices. The render and shadow passes only need the model.
+          scene.add(a.mesh);
         }
         const rig = a.mesh.userData.rig, t = state.matchTime,
           offset = u.type === 'hero' ? 2 + 2 * Math.sin(t * 3)

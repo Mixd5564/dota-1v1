@@ -1,9 +1,9 @@
-import { BLINK_OVERSHOOT_RANGE, BLINK_RANGE, isItemEnabled, PRESENCE, RAZE, WARD_VISION } from '../engine/config.js';
+import { BLINK_OVERSHOOT_RANGE, BLINK_RANGE, isItemEnabled, PRESENCE, RAZE } from '../engine/config.js';
 import { WAVE_RADIUS, WAVE_RANGE } from '../engine/abilities.js';
 import { isPudge } from '../engine/heroes/pudge.js';
 import { getPudgeAbilityStats } from '../engine/heroes/pudgeCombat.js';
 import { ENERGY_CHARGE_RANGE, ITEMS } from '../engine/items.js';
-import { SENTRY_TRUE_SIGHT } from '../engine/wards.js';
+import { getWardVisionRadius, SENTRY_TRUE_SIGHT } from '../engine/wards.js';
 import { isEntityVisible } from '../engine/vision.js';
 
 export function hoverRanges(hero, hover) {
@@ -61,9 +61,10 @@ export function mapRanges(state, alt, showEnemyTowerRange) {
   }
   if (alt) {
     for (const ward of state.wards) {
-      if (ward.team === state.hero.team && ward.expiresAt > state.matchTime) {
-        ranges.push({ ...point(ward), radius: ward.sentry ? SENTRY_TRUE_SIGHT : WARD_VISION,
-          color: ward.sentry ? 0x73c7ff : 0xf1ce79 });
+      if (ward.team === state.hero.team && ward.alive !== false && ward.expiresAt > state.matchTime) {
+        const vision = getWardVisionRadius(ward, state.matchTime);
+        if (vision) ranges.push({ ...point(ward), radius: vision, color: ward.sentry ? 0xa2e9ff : 0xf1ce79 });
+        if (ward.sentry) ranges.push({ ...point(ward), radius: SENTRY_TRUE_SIGHT, color: 0x73c7ff });
       }
     }
   }

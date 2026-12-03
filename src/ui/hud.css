@@ -180,7 +180,7 @@
   pointer-events: auto;
 }
 
-.settings-button, .sound-toggle {
+.settings-button, .sound-toggle, .match-tools .fullscreen-toggle:not([hidden]) {
   display: grid;
   flex: none;
   place-items: center;
@@ -195,12 +195,11 @@
 }
 
 .sound-toggle { width: 24px; }
-.match-tools .fullscreen-toggle { display: none; }
 .sound-off-line, .sound-toggle[aria-pressed="true"] .sound-waves { display: none; }
 .sound-toggle[aria-pressed="true"] .sound-off-line { display: inline; }
 .sound-toggle[aria-pressed="true"] { color: #c5a4a0; }
 
-.settings-button:hover, .settings-button:focus-visible, .sound-toggle:hover, .sound-toggle:focus-visible {
+.match-tools :is(.settings-button, .sound-toggle, .fullscreen-toggle):is(:hover, :focus-visible) {
   background: #554530;
   color: #fff;
 }
@@ -1172,7 +1171,10 @@ body:has(#hero-hud.game-ui-hidden) #world-overlay { visibility: hidden; }
 .settings-options { display: grid; gap: 10px; }
 .settings-options h3 { margin-bottom: 0; }
 .settings-audio { display: grid; gap: 8px; padding-top: 10px; border-top: 1px solid var(--hud-trim); }
-.settings-volume { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 6px; align-items: center; }
+.settings-audio-levels { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(150px, 100%), 1fr)); gap: 6px; }
+.settings-audio-actions { display: flex; justify-content: flex-end; gap: 6px; }
+.settings-modal .settings-mute[aria-pressed="true"] { border-color: var(--hud-gold); }
+.settings-key-hint { margin: 0 0 10px; color: var(--hud-muted); }
 .settings-toggle, .settings-slider { padding: 9px; border-radius: 3px; background: linear-gradient(#2d333a, #20262e); }
 .settings-toggle, .settings-slider > span { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
 .settings-options input { accent-color: var(--hud-gold); }
