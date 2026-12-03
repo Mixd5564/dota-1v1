@@ -7,6 +7,7 @@ import { join } from 'node:path';
 import { setTimeout as wait } from 'node:timers/promises';
 import WebSocket from 'ws';
 import { SAMPLE_PATHS } from '../src/audio/samples.js';
+import { WORLD } from '../src/engine/config.js';
 import { auditMobile } from './release500-mobile.mjs';
 
 const [origin, chrome, output] = process.argv.slice(2);
@@ -199,6 +200,23 @@ function observePage(auditControls) {
   });
 }
 
+function measureBattleFrames() {
+  const graphics = WebGL2RenderingContext.prototype;
+  const bind = graphics.bindFramebuffer;
+  const clear = graphics.clear;
+  const targets = new WeakMap();
+  let draws = 0;
+  graphics.bindFramebuffer = function (target, buffer) {
+    if (target !== this.READ_FRAMEBUFFER) targets.set(this, buffer);
+    bind.call(this, target, buffer);
+  };
+  graphics.clear = function (mask) {
+    if (this.canvas.id === 'game' && !targets.get(this) && (mask & this.COLOR_BUFFER_BIT)) draws++;
+    clear.call(this, mask);
+  };
+  window.battleDraws = () => ({ draws, time: performance.now() });
+}
+
 let cdp;
 try {
   const port = await until(async () => (await readFile(join(profile, 'DevToolsActivePort'), 'utf8').catch(() => '')).split('\n')[0], 'Chrome did not start');
@@ -216,6 +234,10 @@ try {
     }
   }
   await send('Page.addScriptToEvaluateOnNewDocument', { source: `(${observePage})(${auditControls})` });
+  const visualAudit = process.env.DOTA_AUDIT_VISUAL === '1';
+  if (visualAudit) {
+    await send('Page.addScriptToEvaluateOnNewDocument', { source: `(${measureBattleFrames})()` });
+  }
 
   async function evaluate(expression) {
     const response = await send('Runtime.evaluate', { expression, returnByValue: true, awaitPromise: true });
@@ -237,7 +259,9 @@ try {
     })()`);
   }
   async function click(selector, { hold = 0, modifiers = 0 } = {}) {
-    const point = await pointFor(selector);
+    await clickPoint(await pointFor(selector), hold, modifiers);
+  }
+  async function clickPoint(point, hold = 0, modifiers = 0) {
     if (mobile) {
       await send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [point] });
       if (hold) await wait(hold);
@@ -479,13 +503,176 @@ try {
     }
   }
 
+  async function auditVisuals() {
+    const backdrop = () => evaluate(`({
+      running: document.querySelector('.menu-landscape').dataset.running === 'true',
+      width: document.querySelector('.menu-landscape').width, raf: releaseAudit().raf
+    })`);
+    async function cameraAt(x, y) {
+      const point = await evaluate(`(() => {
+        const rect = document.querySelector('#minimap').getBoundingClientRect();
+        return { x: rect.left + rect.width * ${x / WORLD.width}, y: rect.top + rect.height * ${y / WORLD.height} };
+      })()`);
+      await clickPoint(point);
+    }
+    async function setPreset(...presets) {
+      await click(await visible('.start-menu') ? own(action('settings')) : '.match-tools .settings-button');
+      await click('#settings-tab-graphics');
+      for (const preset of presets) {
+        await evaluate(`(() => {
+          const select = document.querySelector('[data-graphics="preset"]');
+          select.value = '${preset}';
+          select.dispatchEvent(new Event('change', { bubbles: true }));
+        })()`);
+        assert.equal(await evaluate("document.querySelector('[data-graphics=preset]').value"), preset);
+      }
+      await click('.settings-close');
+    }
+
+    for (const [width, height, touch] of [[1920, 1080, false], [1366, 768, false],
+      [1280, 720, false], [844, 390, true], [667, 375, true]]) {
+      const size = `${width}x${height}`;
+      await setViewport(width, height, touch);
+      await until(async () => (await backdrop()).width === Math.min(touch ? 720 : 1600, width), 'Backdrop was not resized');
+      await bounds('.start-menu [role=dialog]');
+      assert.deepEqual(await backdrop(), { running: true, width: Math.min(touch ? 720 : 1600, width), raf: 1 });
+      await wait(300);
+      await shot(size, 'menu');
+      await click(own(action('updates')));
+      await click('[data-release="5.0.0"]');
+      await bounds('#release-details');
+      await shot(size, 'release-details');
+      await click('#release-details .changelog-close');
+      await click('#game-changelog .changelog-close');
+      await click(own(action('settings')));
+      await bounds('.settings-modal');
+      await shot(size, 'settings');
+      await click('.settings-close');
+      await click(own(action('modes')));
+      await wait(290);
+      await shot(size, 'modes');
+      await click(own(action('network')));
+      await click(own(action('create')));
+      await until(() => visible('[data-page="lobby"]:not([hidden]) .pick-confirm'), 'Lobby did not open');
+      await bounds('.start-menu form');
+      await wait(280);
+      await shot(size, 'lobby');
+      await click('.start-menu ' + action('back'));
+      await until(() => visible(own(action('create'))), 'Lobby did not close');
+      await click('.start-menu ' + action('back'));
+      await click('.start-menu ' + action('back'));
+    }
+    await evaluate("Object.defineProperty(document, 'hidden', { configurable: true, value: true }); document.dispatchEvent(new Event('visibilitychange'));");
+    assert.deepEqual(await backdrop(), { running: false, width: 667, raf: 0 });
+    await evaluate("delete document.hidden; document.dispatchEvent(new Event('visibilitychange'));");
+    assert.equal((await backdrop()).raf, 1);
+
+    const cycles = [], results = [];
+    for (const [index, preset] of ['high', 'medium', 'low', 'medium', 'high'].entries()) {
+      const touch = preset === 'low', width = touch ? 844 : 1920, height = touch ? 390 : 1080;
+      const name = `${width}x${height}-${preset}`;
+      await setViewport(width, height, touch);
+      await setPreset('low', 'medium', 'high', preset);
+      await startLocal('pudge', 'shadow_fiend');
+      assert.equal((await backdrop()).running, false);
+      for (const change of ['low', 'medium', 'high', preset]) {
+        await setPreset(change);
+        await wait(160);
+        assert.equal((await backdrop()).running, false);
+      }
+
+      if (index < 3) await shot(name, 'base-day');
+      if (touch) await click('.sandbox-panel summary');
+      await click('[data-sandbox="sandboxSkipPrematch"]');
+      await click('[data-sandbox="sandboxMaxLevel"]');
+      await click('[data-sandbox="sandboxSpawnWaterRunes"]');
+      await evaluate("document.querySelector('.sandbox-location').value = 'radiantT1'");
+      await click('.sandbox-jump');
+      if (touch && await visible('.sandbox-close')) await click('.sandbox-close');
+      const rot = '[data-slot="W"] .ability-icon';
+      for (let attempt = 0; attempt < 3 && !await visible(rot + '[aria-disabled="false"]'); attempt++) {
+        await wait(300);
+        await click('[data-slot="W"] .ability-upgrade');
+        await wait(150);
+      }
+      assert.equal(await visible(rot + '[aria-disabled="false"]'), true, 'Rot was not learned');
+      if (touch) await click(rot);
+      else {
+        await evaluate("document.querySelector('#game').focus()");
+        await key('KeyW');
+        await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: width / 2, y: height / 3 });
+      }
+      await until(() => visible(rot + '[aria-pressed="true"]'), 'Rot did not start');
+      if (!touch) {
+        await cameraAt(WORLD.width / 2 - 285, WORLD.height / 2 + 285);
+        await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: width / 2, y: height / 3 });
+      }
+      await wait(2200);
+      if (index < 3) {
+        await shot(name, 'combat-day');
+        const fps = [];
+        const bufferSizes = new Set();
+        let last = await evaluate('battleDraws()');
+        for (let i = 0; i < 8; i++) {
+          await wait(1000);
+          const sample = await evaluate(`(() => {
+            const canvas = document.querySelector('#game');
+            return { ...battleDraws(), size: canvas.width + '×' + canvas.height };
+          })()`);
+          bufferSizes.add(sample.size);
+          fps.push(Math.round(1000 * (sample.draws - last.draws) / (sample.time - last.time)));
+          last = sample;
+        }
+        const ordered = fps.toSorted((a, b) => a - b);
+        results.push({ name, min: ordered[0], median: (ordered[3] + ordered[4]) / 2, max: ordered.at(-1),
+          buffers: [...bufferSizes], fps });
+        console.log('VISUAL FPS', JSON.stringify(results.at(-1)));
+        await cameraAt(WORLD.width / 2, WORLD.height / 2);
+        await shot(name, 'mid-day');
+        if (touch) await click('.sandbox-panel summary');
+        await click('[data-sandbox="sandboxToggleDayNight"]');
+        if (touch) await click('.sandbox-close');
+        await wait(800);
+        await cameraAt(WORLD.width / 2, WORLD.height / 2);
+        await shot(name, 'mid-night');
+      }
+      const battle = await memory();
+      battle.menuRaf = Number((await backdrop()).running);
+      await exitMatch();
+      const menu = await memory();
+      menu.menuRaf = Number((await backdrop()).running);
+      assert.equal(battle.menuRaf, 0);
+      assert.equal(menu.menuRaf, 1);
+      assert.equal(menu.raf, 1);
+      assert.equal(menu.loops, 0);
+      cycles.push({ cycle: index + 1, preset, battle, menu });
+      console.log('VISUAL MEMORY', JSON.stringify(cycles.at(-1)));
+    }
+    for (const { menu } of cycles.slice(1)) {
+      assert.equal(menu.textures, cycles[0].menu.textures);
+      assert.equal(menu.geometries, cycles[0].menu.geometries);
+    }
+    const errors = messages.filter((msg) => msg.method === 'Runtime.exceptionThrown' ||
+      msg.method === 'Runtime.consoleAPICalled' && msg.params.type === 'error' ||
+      msg.method === 'Log.entryAdded' && msg.params.entry.level === 'error');
+    assert.deepEqual(errors, []);
+    console.log('VISUAL Chrome', await evaluate(`(() => {
+      const gl = document.querySelector('#game').getContext('webgl2');
+      return gl.getParameter(gl.getExtension('WEBGL_debug_renderer_info').UNMASKED_RENDERER_WEBGL);
+    })()`), '0 console errors or unhandled rejections');
+    await writeFile(join(output, 'measurements.json'), JSON.stringify({ results, cycles }, null, 2));
+    for (const result of results) assert.ok(result.min >= (result.name.endsWith('low') ? 55 : 144),
+      `FPS target missed: ${JSON.stringify(result)}`);
+  }
+
   await send('Page.navigate', { url: origin });
   await until(() => visible(own(action('modes'))), 'Menu failed to load');
+  if (visualAudit) await auditVisuals();
   await setViewport(1920, 1080, false);
   if (auditControls) await auditFour();
   const mobileAudit = process.env.DOTA_AUDIT_MOBILE === '1';
   if (mobileAudit) await auditMobile({ send, evaluate, visible, click, pointFor, setViewport, until, shot });
-  const selectedSize = process.env.DOTA_AUDIT_VIEWPORT;
+  const selectedSize = visualAudit ? 'visual' : process.env.DOTA_AUDIT_VIEWPORT;
   const cycles = [];
   const fpsFailures = [];
   for (let i = 0; !auditControls && !mobileAudit && !selectedSize && i < 5; i++) {

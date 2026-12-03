@@ -24,13 +24,13 @@ function tiledTexture(surface, srgb = false) {
   return texture;
 }
 
-export function makeSurfaceTextures(doc, kind) {
-  const size = kind === 'bark' || kind === 'water' ? 256 : 512;
-  const color = layer(doc, size), height = layer(doc, size);
-  const rough = kind === 'bark' || kind === 'water' ? null : layer(doc, size);
-  const paint = color.getContext('2d'), relief = height.getContext('2d');
-  const grain = rough?.getContext('2d');
-  const brushes = grain ? [paint, relief, grain] : [paint, relief];
+export function makeSurfaceTextures(doc, kind, size = 256, detailed = false) {
+  const color = layer(doc, size);
+  const paint = color.getContext('2d');
+  const height = detailed ? layer(doc, size) : null;
+  const relief = height?.getContext('2d', { willReadFrequently: true });
+  const brushes = relief ? [paint, relief] : [paint];
+  const scale = size / 256;
   const palette = PALETTES[kind];
   let seed = 2400 + Object.keys(PALETTES).indexOf(kind) * 818;
   const rand = () => {
@@ -39,17 +39,14 @@ export function makeSurfaceTextures(doc, kind) {
   };
   paint.fillStyle = palette[0];
   paint.fillRect(0, 0, size, size);
-  relief.fillStyle = '#777';
-  relief.fillRect(0, 0, size, size);
-  if (grain) {
-    grain.fillStyle = '#d7d7d7';
-    grain.fillRect(0, 0, size, size);
+  if (relief) {
+    relief.fillStyle = '#777';
+    relief.fillRect(0, 0, size, size);
   }
 
   function stamp(x, y, width, tall, angle, shade, alpha) {
     paint.fillStyle = palette[shade];
-    relief.fillStyle = ['#888', '#aaa', '#414141', '#c6c6c6'][shade];
-    if (grain) grain.fillStyle = ['#d7d7d7', '#b6b6b6', '#eeeeee', '#9d9d9d'][shade];
+    if (relief) relief.fillStyle = ['#888', '#aaa', '#414141', '#c6c6c6'][shade];
     for (const brush of brushes) {
       brush.globalAlpha = alpha;
       brush.beginPath();
@@ -58,18 +55,24 @@ export function makeSurfaceTextures(doc, kind) {
     }
   }
 
-  if (kind === 'limestone' || kind === 'basalt') {
-    const radiant = kind === 'limestone';
-    for (let i = 0; i < 36; i++) {
+  for (let i = 0; i < 280; i++) {
+    const radius = (2 + rand() * 15) * scale;
+    stamp(rand() * size, rand() * size, radius, radius * (.26 + rand() * .52),
+      rand() * Math.PI, i % 4, .18 + rand() * .22);
+  }
+
+  if (['limestone', 'basalt', 'stone', 'ash'].includes(kind)) {
+    const radiant = kind === 'limestone' || kind === 'stone';
+    for (let i = 0; i < 29; i++) {
       const x = rand() * size, y = rand() * size;
-      const length = 20 + rand() * 85;
+      const length = (9 + rand() * 30) * scale;
       const points = [[x, y], [x + length * .23, y + length * .2],
         [x + length * .56, y + length * .09], [x + length, y + length * .31]];
       const ember = !radiant && i % 4 === 0;
       for (const [index, brush] of brushes.entries()) {
         brush.globalAlpha = index === 0 ? .56 : .8;
-        brush.strokeStyle = index === 0 ? (ember ? '#d57548' : palette[2]) : index === 1 ? '#353535' : '#ededed';
-        brush.lineWidth = radiant ? 2 : 2.8;
+        brush.strokeStyle = index === 0 ? (ember ? '#c57551' : palette[2]) : '#454545';
+        brush.lineWidth = (radiant ? .85 : 1.15) * scale;
         for (const dx of [-size, 0]) for (const dy of [-size, 0]) {
           brush.beginPath();
           points.forEach(([px, py], point) => point
@@ -78,15 +81,17 @@ export function makeSurfaceTextures(doc, kind) {
         }
       }
       if (radiant) for (let j = 0; j < 6; j++) {
-        stamp(x + rand() * 30, y + rand() * 12, 4 + rand() * 8, 2 + rand() * 3, .2, 3, .5);
+        stamp(x + rand() * 14 * scale, y + rand() * 6 * scale,
+          (1 + rand() * 4) * scale, (.6 + rand() * 1.4) * scale, .2, 3, .45);
       }
     }
   }
 
-  const count = size === 512 ? 9600 : 4600;
+  const count = size * 15;
   for (let i = 0; i < count; i++) {
-    const x = rand() * size, y = rand() * size, radius = .3 + rand() * 1.65;
-    stamp(x, y, radius, radius * (.26 + rand() * .74), rand() * Math.PI, i % 2 + 1, .14 + rand() * .24);
+    const x = rand() * size, y = rand() * size, radius = .35 + rand() * 1.85 * Math.sqrt(scale);
+    const aspect = kind === 'turf' || kind === 'bark' ? .19 : .48;
+    stamp(x, y, radius, radius * (aspect + rand() * .37), rand() * Math.PI, i % 4, .20 + rand() * .32);
   }
   for (let i = 0; i < 480; i++) {
     const x = rand() * size, y = rand() * size;
@@ -96,7 +101,33 @@ export function makeSurfaceTextures(doc, kind) {
     stamp(x, y + .95, radius, tall, angle, 2, .40);
     stamp(x, y, radius, tall, angle, i % 2 ? 3 : 1, .35);
   }
-  return {
-    map: tiledTexture(color, true), bumpMap: tiledTexture(height), roughnessMap: rough ? tiledTexture(rough) : null,
-  };
+  const map = tiledTexture(color, true);
+  if (!relief) return { map, normalMap: null, roughnessMap: null };
+
+  const heights = relief.getImageData(0, 0, size, size).data;
+  const normal = layer(doc, size).getContext('2d');
+  const rough = layer(doc, size).getContext('2d');
+  const normalPixels = normal.createImageData(size, size);
+  const roughPixels = rough.createImageData(size, size);
+  const wrap = size - 1;
+  for (let y = 0; y < size; y++) {
+    for (let x = 0; x < size; x++) {
+      const offset = (y * size + x) * 4;
+      const dx = (heights[(y * size + ((x - 1) & wrap)) * 4] -
+        heights[(y * size + ((x + 1) & wrap)) * 4]) / 140;
+      const dy = (heights[(((y + 1) & wrap) * size + x) * 4] -
+        heights[(((y - 1) & wrap) * size + x) * 4]) / 140;
+      const unit = 127.5 / Math.sqrt(1 + dx * dx + dy * dy);
+      normalPixels.data[offset] = 127.5 + dx * unit;
+      normalPixels.data[offset + 1] = 127.5 + dy * unit;
+      normalPixels.data[offset + 2] = 127.5 + unit;
+      normalPixels.data[offset + 3] = 255;
+      const grit = 251 - heights[offset] * .26;
+      roughPixels.data.fill(grit, offset, offset + 3);
+      roughPixels.data[offset + 3] = 255;
+    }
+  }
+  normal.putImageData(normalPixels, 0, 0);
+  rough.putImageData(roughPixels, 0, 0);
+  return { map, normalMap: tiledTexture(normal.canvas), roughnessMap: tiledTexture(rough.canvas) };
 }

@@ -188,6 +188,9 @@ export function createMainMenu(root, { onStart, onSettings, net, onSound = () =>
     get open() {
       return !overlay.hidden;
     },
+    setBackdropEconomy(economy) {
+      backdrop.setEconomy(economy);
+    },
     setLoading(active) {
       form.inert = active;
       backdrop.setVisible(!active && !overlay.hidden);

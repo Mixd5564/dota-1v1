@@ -99,6 +99,7 @@ export function effects(scene) {
   const attackFlights = new Map(), palmPoint = new T.Vector3(), fireball = {};
   let flightFrame = 0;
   const scratch = {};
+  const usedGeometry = new Set();
   function draw(state, mouse, hover, pulse, ward, blink, tp, inspected, itemAim, hoveredSentry, liveUnits, camera, actors) {
     let count = 0;
     requiem.begin(state.matchTime, detail.layers);
@@ -108,6 +109,7 @@ export function effects(scene) {
       const m = count < pool.length ? pool[count++] : overflow;
       m.visible = true;
       m.geometry = geometry;
+      usedGeometry.add(geometry);
       m.material = m.userData.opaque;
       m.material.color.set(color);
       m.material.wireframe = false;
@@ -700,6 +702,11 @@ export function effects(scene) {
     flash.intensity = 0;
     sparks.begin();
     sparks.flush();
+  };
+  draw.release = (geometries) => {
+    draw.clear();
+    for (const geometry of usedGeometry) geometries.add(geometry);
+    usedGeometry.clear();
   };
   return draw;
 }

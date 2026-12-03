@@ -1,6 +1,7 @@
 import * as T from 'three';
 import { renderPixelRatio } from '../settings/graphicsPresets.js';
 import { createEnvironment } from './environment3d.js';
+import { createMapLights } from './mapLights.js';
 import { map } from '../engine/map.js';
 import { DEFAULT_HERO_ID } from '../engine/heroes/index.js';
 import { isEntityVisible, isPointVisible } from '../engine/vision.js';
@@ -8,7 +9,8 @@ import { isHoverTarget } from '../engine/targeting.js';
 import { PLANTED_RADIUS } from '../engine/trees.js';
 import { terrainHeight } from './coords.js';
 import { makeTerrain } from './terrain3d.js';
-import { model, heights, tintModel, warmHeroTints, animateTower, disposeModel, TOWER_CRYSTAL_Y, INVISIBILITY_STEPS } from './models3d.js';
+import { model, heights, tintModel, warmHeroTints, animateTower, disposeModel,
+  TOWER_CRYSTAL_Y, INVISIBILITY_STEPS } from './models3d.js';
 import { animateNeutral, createNeutralModel, neutralHeights } from './neutralModels.js';
 import { animateActor } from './animations3d.js';
 import { HERO_MODEL_SCALE, LANE_CREEP_MODEL_SCALE, setActorLow } from './actorModels.js';
@@ -22,17 +24,19 @@ import { overlay } from './overlay2d.js';
 import { createPudgeVfx } from './pudgeVfx.js';
 
 export function createRenderer(canvas, fog, camera) {
-  const gl = new T.WebGLRenderer({ canvas, antialias: true });
+  const gl = new T.WebGLRenderer({ canvas, antialias: false });
   gl.shadowMap.type = T.PCFSoftShadowMap;
   gl.shadowMap.autoUpdate = false;
   const scene = new T.Scene();
+  const battleOverlays = new T.Group();
+  scene.add(battleOverlays);
   const blobs = new T.InstancedMesh(new T.CircleGeometry(1, 16).rotateX(-Math.PI / 2),
     new T.MeshBasicMaterial({ color: 0x091118, opacity: .24, transparent: true, depthWrite: false }), 128);
   const blobPose = new T.Object3D();
   blobs.count = 0;
   blobs.frustumCulled = false;
   blobs.instanceMatrix.setUsage(T.DynamicDrawUsage);
-  scene.add(blobs);
+  battleOverlays.add(blobs);
   scene.background = new T.Color(0x303c46);
   scene.fog = new T.Fog(0x43525d, 850, 1630);
   const hemi = new T.HemisphereLight(0xffecd4, 0x50687a, 1.62);
@@ -40,7 +44,11 @@ export function createRenderer(canvas, fog, camera) {
   const sun = new T.DirectionalLight(0xffe3b2, 2.4);
   sun.position.set(700, 1850, 1700);
   sun.target.position.set(map.bases[0].x, 0, map.bases[0].y);
-  Object.assign(sun.shadow.camera, { left: -900, right: 900, top: 900, bottom: -900, near: 650, far: 3000 });
+  const shadowSpan = 1440;
+  Object.assign(sun.shadow.camera, {
+    left: -shadowSpan / 2, right: shadowSpan / 2, top: shadowSpan / 2, bottom: -shadowSpan / 2,
+    near: 1050, far: 2630,
+  });
   sun.shadow.mapSize.set(1024, 1024);
   sun.shadow.camera.updateProjectionMatrix();
   sun.shadow.normalBias = 1.6;
@@ -51,18 +59,18 @@ export function createRenderer(canvas, fog, camera) {
     [hemi.groundColor, 0x59627b, 0x323d64], [scene.background, 0x303c46, 0x141d35],
     [scene.fog.color, 0x43525d, 0x243452],
   ].map(([color, day, night]) => [color, new T.Color(day), new T.Color(night)]);
-  let lastNight;
+  let lastNight, mapDetail;
   function updateLighting(night) {
     if (lastNight === night) return;
     lastNight = night;
     for (const [color, day, dark] of lighting) color.lerpColors(day, dark, night);
-    sun.intensity = 2.4 - night * 1.18;
-    hemi.intensity = 1.62 - night * .19;
+    sun.intensity = 2.4 - night * (mapDetail === 2 ? 1.46 : 1.19);
+    hemi.intensity = 1.68 - night * .31;
     scene.fog.near = 920 - night * 120;
     scene.fog.far = 1570 - night * 185;
   }
   function centerShadows() {
-    const texel = 1800 / sun.shadow.mapSize.x;
+    const texel = shadowSpan / sun.shadow.mapSize.x;
     const x = Math.round(camera.focus.x / texel) * texel;
     const z = Math.round(camera.focus.y / texel) * texel;
     sun.target.position.set(x, 0, z);
@@ -71,30 +79,43 @@ export function createRenderer(canvas, fog, camera) {
   const terrain = makeTerrain(scene, fog.mask);
   camera.terrain = terrain.ground;
   const environment = createEnvironment(scene, terrain.visibility);
-  const fountainLights = map.bases.map((point) => ({ ...point, height: 78, power: 7800 }));
+  const mapLights = createMapLights(scene);
+  const matchGeometries = new Set();
+  function rememberGeometry(mesh) {
+    mesh.traverse((part) => {
+      if (part.geometry) matchGeometries.add(part.geometry);
+    });
+  }
+  function makeModel(unit, key, useAsset) {
+    const mesh = model(unit, key, useAsset, terrain.architecture);
+    rememberGeometry(mesh);
+    return mesh;
+  }
+  const baseLights = map.structures.filter((point) => point.type === 'fountain' || point.kind === 'Ancient')
+    .map((point) => ({ ...point, height: 78, power: 6400, unitId: point.id }));
   const accents = ['radiant', 'dire'].map((team) => {
-    const color = team === 'dire' ? 0xff7559 : 0xc5f7a6;
-    const light = new T.PointLight(color, 0, 180, 2);
+    const color = team === 'dire' ? 0xff7559 : 0x8bf6ca;
     const anchors = [
-      ...fountainLights.filter(({ faction }) => faction === team),
+      ...baseLights.filter(({ faction }) => faction === team),
       ...map.towers.filter(({ faction }) => faction === team).map((p) => ({
         ...p, height: TOWER_CRYSTAL_Y + 25, power: 5000, unitId: p.id,
       })),
       ...environment.anchors.filter((p) => p.team === team).map((p) => ({ ...p, power: 3300 })),
     ];
-    return { light, anchors };
+    return { color, anchors };
   });
 
-  function setAccentLights(enabled) {
-    for (const { light } of accents) {
-      if (enabled) scene.add(light);
-      else light.removeFromParent();
-    }
-  }
-
   function updateAccentLights(state) {
-    for (const { light, anchors } of accents) {
-      if (!light.parent) continue;
+    mapLights.begin();
+    if (!mapDetail) return;
+    const night = state.dayNight?.nightFactor ?? 0;
+    const intensity = (mapDetail === 2 ? .18 : .11) * (1 + night * .55);
+    function add({ x, y }, color, height, radius) {
+      const base = terrainHeight(x, y);
+      mapLights.add(x, base + height, y, radius, color, intensity, false);
+      mapLights.add(x, base + 1.4, y, radius * 2.45, color, intensity * .23, true);
+    }
+    for (const { color, anchors } of accents) {
       let nearest, distance = 720;
       for (const anchor of anchors) {
         const delta = Math.hypot(anchor.x - camera.focus.x, anchor.y - camera.focus.y);
@@ -106,14 +127,15 @@ export function createRenderer(canvas, fog, camera) {
         distance = delta;
         nearest = anchor;
       }
-      if (!nearest) {
-        light.intensity = 0;
-        continue;
-      }
-      light.position.set(nearest.x, terrainHeight(nearest.x, nearest.y) + nearest.height, nearest.y);
-      light.intensity = nearest.power * (1 + (state.dayNight?.nightFactor ?? 0) * .45)
-        * (.93 + .07 * Math.sin(state.matchTime * 5 + nearest.x));
+      if (nearest) add(nearest, color, nearest.height - 18, Math.sqrt(nearest.power) * .64);
     }
+    for (const rune of state.runes) {
+      if (rune && isEntityVisible(state, state.hero.team, rune) &&
+        Math.abs(rune.x - camera.focus.x) + Math.abs(rune.y - camera.focus.y) < 910) {
+        add(rune, RUNES[rune.type].color, 24 + Math.sin(state.matchTime * 2.8) * 3, 32);
+      }
+    }
+    mapLights.end();
   }
 
   const actors = new Map(), live = new Set(), leveling = new Set(), screenPoint = {},
@@ -124,6 +146,7 @@ export function createRenderer(canvas, fog, camera) {
     const rig = mesh.userData.rig;
     if (rig?.glb) setGlbHeroShadows(rig, options);
     else setActorLow(mesh, options?.preset === 'low');
+    rememberGeometry(mesh);
   }
   function getActorModel(unit, key) {
     const id = key === 'hero' ? unit.team + ':' + (unit.heroId ?? DEFAULT_HERO_ID) : unit.team + ':' + key;
@@ -135,8 +158,8 @@ export function createRenderer(canvas, fog, camera) {
     }
     return actorModels.get(id);
   }
-  const ranges = createRangeIndicators(scene);
-  const cues = effects(scene),
+  const ranges = createRangeIndicators(battleOverlays);
+  const cues = effects(battleOverlays),
     hud = overlay(document.querySelector('#world-overlay'));
   const warmedMatchups = new Map();
   let dpr = 1, graphics, renderedHero, pudgeVfx, warmupGeneration = 0;
@@ -155,6 +178,23 @@ export function createRenderer(canvas, fog, camera) {
     gl.shadowMap.enabled = sun.castShadow = enabled;
     if (enabled) gl.shadowMap.needsUpdate = true;
   }
+  function releaseShadow() {
+    sun.shadow.map?.dispose();
+    sun.shadow.mapPass?.dispose();
+    sun.shadow.map = sun.shadow.mapPass = null;
+  }
+  function applyMapGraphics(options) {
+    const next = options.environmentDetail !== 'full' ? 0 : options.preset === 'medium' ? 1 : 2;
+    if (mapDetail === next) return;
+    mapDetail = next;
+    for (const [unit, { mesh }] of actors) if (unit.structure) tintModel(mesh, null);
+    terrain.setDetail(next);
+    environment.setStoneMaps(terrain.architecture);
+    environment.setDetail(next > 0, next === 2);
+    gl.toneMapping = next === 2 ? T.ACESFilmicToneMapping : T.NoToneMapping;
+    gl.toneMappingExposure = 1.13;
+    lastNight = undefined;
+  }
   async function precompile(state, beforeCompile) {
     const point = state.hero;
     const generation = warmupGeneration;
@@ -163,6 +203,7 @@ export function createRenderer(canvas, fog, camera) {
     if (generation !== warmupGeneration) return;
     await beforeCompile();
     if (generation !== warmupGeneration) return;
+    applyMapGraphics(graphics);
     for (const actor of actors.values()) removeActor(actor);
     actors.clear();
     renderedHero = null;
@@ -173,7 +214,7 @@ export function createRenderer(canvas, fog, camera) {
       for (const key of ['creep_melee', 'creep_ranged']) preview.add(model({ team }, key, false));
       for (const structure of map.structures) {
         if (structure.faction === team) {
-          preview.add(model({ team, structure: structure.kind }, structure.type, false));
+          preview.add(makeModel({ team, structure: structure.kind }, structure.type, false));
         }
       }
     }
@@ -208,6 +249,7 @@ export function createRenderer(canvas, fog, camera) {
     const wingPreviews = [...reused, ...cloaks].map((mesh) => mesh.userData.rig).filter((rig) => rig?.glb && rig.wings);
     try {
       scene.add(preview);
+      rememberGeometry(preview);
       for (const rig of wingPreviews) setGlbWingProgress(rig, 1);
       terrain.update(state.matchTime, fog.update(state), state.dayNight?.nightFactor ?? 0);
       environment.update(sample, { target: sample.trees.at(-1), plant: { x: point.x - 42, y: point.y } });
@@ -226,30 +268,13 @@ export function createRenderer(canvas, fog, camera) {
       }
       const hookHero = state.units.find((unit) => unit.heroId === 'pudge' && unit.alive);
       ranges(hookHero ? { ...sample, hero: hookHero } : sample, {}, { active: true, alt: true, hover: { ability: 'Q' } });
-      // The presets can select different lighting and shadow shader variants.
-      environment.setDetail(false);
-      setShadows(false);
-      setAccentLights(false);
-      cues.setFlash(false);
-      gl.compile(scene, camera.view);
-      gl.render(scene, camera.view);
-      environment.setDetail(true, false);
-      setShadows(true);
-      centerShadows();
-      gl.render(scene, camera.view);
-      environment.setDetail(true);
-      setAccentLights(true);
-      cues.setFlash(true);
+      if (graphics.shadows) centerShadows();
       updateAccentLights(state);
       gl.compile(scene, camera.view);
       gl.render(scene, camera.view);
     } finally {
       // Clear the sample before the browser can present it.
       gl.clear();
-      setShadows(Boolean(graphics?.shadows));
-      setAccentLights(graphics?.shadows > 0 && graphics.environmentDetail === 'full');
-      environment.setDetail(graphics?.environmentDetail === 'full',
-        graphics?.environmentDetail === 'full' && graphics?.preset !== 'medium');
       environment.update(state);
       cues.clear();
       for (const rig of wingPreviews) setGlbWingProgress(rig, 0);
@@ -293,10 +318,29 @@ export function createRenderer(canvas, fog, camera) {
         else disposeModel(mesh);
         actorModels.delete(id);
       }
-      cues.clear();
+      cues.release(matchGeometries);
       pudgeVfx?.dispose();
       pudgeVfx = undefined;
       hud.clear();
+      if (mapDetail !== undefined) {
+        mapDetail = undefined;
+        terrain.release();
+        environment.release();
+        mapLights.release();
+        const materials = new Set();
+        battleOverlays.traverse((mesh) => {
+          if (mesh.isInstancedMesh) mesh.dispose();
+          if (mesh.geometry) matchGeometries.add(mesh.geometry);
+          for (const mat of [mesh.material, mesh.userData.opaque, mesh.userData.translucent, mesh.userData.column]) {
+            if (mat?.isMaterial) materials.add(mat);
+          }
+        });
+        for (const geometry of matchGeometries) geometry.dispose();
+        matchGeometries.clear();
+        for (const mat of materials) mat.dispose();
+        releaseShadow();
+        if (sun.castShadow) gl.shadowMap.needsUpdate = true;
+      }
       gl.renderLists.dispose();
     },
     setGraphics(next) {
@@ -306,20 +350,17 @@ export function createRenderer(canvas, fog, camera) {
         for (const actor of actors.values()) applyActorGraphics(actor.mesh, next);
       }
       if (graphics?.shadows !== next.shadows) {
-        sun.shadow.map?.dispose();
-        sun.shadow.map = null;
+        releaseShadow();
         sun.shadow.mapSize.setScalar(next.shadows || 1024);
         sun.shadow.needsUpdate = true;
         setShadows(next.shadows > 0);
       }
       if (graphics?.renderScale !== next.renderScale) applyPixelRatio(next.renderScale);
       graphics = next;
-      terrain.setDetail(next.environmentDetail !== 'full' ? 0 : next.preset === 'medium' ? 1 : 2);
+      if (mapDetail !== undefined) applyMapGraphics(next);
       fog.setRate?.(next.preset === 'low' ? 18 : next.preset === 'medium' ? 24 : 30, next.preset === 'low' ? 128 : 192);
       blobs.visible = !next.shadows;
       cues.setGraphics(next);
-      environment.setDetail(next.environmentDetail === 'full', next.environmentDetail === 'full' && next.preset !== 'medium');
-      setAccentLights(next.shadows > 0 && next.environmentDetail === 'full');
       if (next.shadows) gl.shadowMap.needsUpdate = true;
     },
     resize(w, h, ratio) {
@@ -334,7 +375,7 @@ export function createRenderer(canvas, fog, camera) {
       updateLighting(night);
       const { x, y } = camera.focus;
       if (sun.castShadow && (gl.shadowMap.needsUpdate || renderedHero !== state.hero
-        || state.matchTime - shadowTime >= 1 / (graphics?.preset === 'medium' ? 30 : 48)
+        || state.matchTime - shadowTime >= 1 / (graphics?.preset === 'medium' ? 20 : 24)
         || Math.abs(x - shadowX) + Math.abs(y - shadowY) >= 24)) {
         centerShadows();
         gl.shadowMap.needsUpdate = true;
@@ -397,7 +438,7 @@ export function createRenderer(canvas, fog, camera) {
           const key = u.type === 'neutral' ? u.variant : u.type === 'creep' ? 'creep_' + u.kind
             : heights[u.type] ? u.type : 'rune';
           const mesh = u.type === 'neutral' ? createNeutralModel(key)
-            : key === 'hero' || key === 'courier' ? getActorModel(u, key) : model(u, key, !u.sentry);
+            : key === 'hero' || key === 'courier' ? getActorModel(u, key) : makeModel(u, key, !u.sentry);
           applyActorGraphics(mesh, graphics);
           const rig = mesh.userData.rig;
           if (rig?.glb) fadeGlbHero(rig, 1);

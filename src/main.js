@@ -263,6 +263,7 @@ function updateLayout(options = settings.getSettings()) {
   mobile.setMode(isMobile(), portrait);
   hud.setSettingsMode(isMobile());
   currentGraphics = resolveGraphics(options.graphics, interfaceMode);
+  startMenu.setBackdropEconomy(isMobile() || currentGraphics.preset === 'low');
   renderer?.setGraphics(currentGraphics);
   if (portrait) previousTime = undefined;
   const { width, height } = canvas.getBoundingClientRect();

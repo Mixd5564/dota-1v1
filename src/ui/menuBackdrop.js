@@ -2,108 +2,133 @@ export function createMenuBackdrop(surface) {
   const context = surface.getContext('2d');
   const owner = surface.ownerDocument, view = owner.defaultView;
   const motion = view.matchMedia('(prefers-reduced-motion: reduce)');
-  const landscape = owner.createElement('canvas');
-  const sky = landscape.getContext('2d');
-  const haze = owner.createElement('canvas');
-  haze.width = 160;
-  haze.height = 64;
-  const mist = haze.getContext('2d');
-  mist.scale(2.5, 1);
-  const gradient = mist.createRadialGradient(32, 32, 0, 32, 32, 32);
-  gradient.addColorStop(0, '#99b3ae6b');
-  gradient.addColorStop(1, '#73848000');
-  mist.fillStyle = gradient;
-  mist.fillRect(0, 0, 64, 64);
-  let visible = false, frame = 0, last = -Infinity;
+  const landscape = owner.createElement('img');
+  const glow = owner.createElement('canvas');
+  glow.width = glow.height = 64;
+  const brush = glow.getContext('2d');
+  const mist = brush.createRadialGradient(32, 32, 0, 32, 32, 32);
+  mist.addColorStop(0, '#b8e4edcf');
+  mist.addColorStop(.42, '#83b3c273');
+  mist.addColorStop(1, '#719ebb00');
+  brush.fillStyle = mist;
+  brush.fillRect(0, 0, 64, 64);
 
-  function paintLandscape() {
-    const { width, height } = landscape;
-    const land = (points, color) => {
-      sky.fillStyle = color;
-      sky.beginPath();
-      points.forEach(([x, y], i) => i ? sky.lineTo(x * width, y * height) : sky.moveTo(x * width, y * height));
-      sky.closePath();
-      sky.fill();
-    };
-    land([[0, .53], [.10, .45], [.22, .45], [.36, .51], [.49, .67], [.28, .94], [0, .85]], '#132b2c');
-    land([[1, .47], [.89, .37], [.73, .43], [.58, .54], [.52, .69], [.82, .93], [1, .86]], '#36262c');
-    land([[0, .60], [.12, .48], [.29, .51], [.42, .62], [.49, .69], [.27, 1], [0, 1]], '#0b171b');
-    land([[1, .53], [.89, .44], [.72, .50], [.59, .61], [.53, .69], [.83, 1], [1, 1]], '#231519');
-    for (const [left, color] of [[true, '#0f2223'], [false, '#27171d']]) {
-      for (let i = 0; i < 9; i++) {
-        const x = left ? i * .041 : 1 - i * .043;
-        const y = .589 - .1 * Math.sin(i / 8 * Math.PI) + .007 * Math.cos(i * 3);
-        const size = .022 + (i % 5) * .009;
-        land([[x - .012, y], [x - .005, y - size * .5], [x, y - size], [x + .006, y - size * .52], [x + .014, y]], color);
-      }
-    }
-    for (const [x, y, scale, color, accent] of [
-      [.17, .71, .105, '#091616', '#5bc995'], [.30, .67, .064, '#142526', '#3b866d'],
-      [.81, .70, .105, '#22151b', '#e67653'], [.71, .63, .065, '#342027', '#a9463c'],
-    ]) {
-      land([[x - scale * .24, y], [x - scale * .17, y - scale * .61], [x - scale * .28, y - scale * .8],
-        [x - scale * .15, y - scale], [x + scale * .16, y - scale], [x + scale * .29, y - scale * .81],
-        [x + scale * .16, y - scale * .6], [x + scale * .25, y]], color);
-      land([[x, y - scale * 1.33], [x + scale * .1, y - scale * 1.16], [x, y - scale * 1.02],
-        [x - scale * .1, y - scale * 1.16]], accent);
-    }
-    for (let i = 0; i < 10; i++) {
-      const y = .69 + (i / 9) ** 2 * .31, spread = .017 + i * .023;
-      sky.strokeStyle = i % 2 ? '#69574742' : '#40736a55';
-      sky.beginPath();
-      sky.moveTo((.51 - spread) * width, y * height);
-      sky.lineTo((.51 + spread) * width, (y + .012) * height);
-      sky.stroke();
-    }
-  }
+  let visible = false, economy = false, frame, last, seconds = 0;
+  let pointerX = 0, pointerY = 0, panX = 0, panY = 0;
 
-  function draw(now) {
-    const width = Math.min(1152, surface.clientWidth), height = Math.round(width * surface.clientHeight / Math.max(1, surface.clientWidth));
-    if (!width || !height) return;
+  function draw() {
+    const clientWidth = surface.clientWidth, clientHeight = surface.clientHeight;
+    if (!clientWidth || !clientHeight) return;
+    const width = Math.min(economy ? 720 : 1600, clientWidth);
+    const height = Math.round(width * clientHeight / clientWidth);
     if (surface.width !== width || surface.height !== height) {
-      landscape.width = surface.width = width;
-      landscape.height = surface.height = height;
-      paintLandscape();
+      surface.width = width;
+      surface.height = height;
     }
+
     context.clearRect(0, 0, width, height);
-    context.drawImage(landscape, 0, 0);
-    const seconds = motion.matches ? 0 : now / 1000;
-    for (let band = 0; band < 7; band++) {
-      const x = (.17 + band * .115 + .13 * Math.sin(seconds * .09 + band * 1.72)) * width;
-      const y = (.5 + .13 * Math.cos(seconds * .07 + band * 1.34)) * height;
-      context.globalAlpha = .44 + band * .045;
-      context.drawImage(haze, x - .24 * width, y, .48 * width, .24 * height);
+    const t = motion.matches ? 0 : seconds;
+    const x = motion.matches ? 0 : panX + Math.sin(t * .22) * .28;
+    const y = motion.matches ? 0 : panY + Math.cos(t * .16) * .18;
+    let runeX = width * .475, runeY = height * .849;
+    if (landscape.complete && landscape.naturalWidth) {
+      const scale = 1.055 * Math.max(width / landscape.naturalWidth, height / landscape.naturalHeight);
+      const w = landscape.naturalWidth * scale, h = landscape.naturalHeight * scale;
+      const left = (width - w) / 2 + x * width * .014;
+      const top = (height - h) / 2 + y * height * .015;
+      context.drawImage(landscape, left, top, w, h);
+      runeX = left + .475 * w;
+      runeY = top + .849 * h;
     }
-    for (let i = 0; i < 42; i++) {
-      const age = (i * .113 + seconds * (.025 + i % 7 * .004)) % 1;
-      const x = ((i * .618 + .05 * Math.sin(seconds * .7 + i)) % 1) * width;
-      const y = (1 - age * .65) * height;
-      context.globalAlpha = Math.sin(Math.PI * age) * (.28 + i % 4 * .14);
-      context.fillStyle = x < width / 2 ? '#99f2ae' : '#ff9960';
-      const size = i % 3 + .7;
-      context.fillRect(x, y, size, size);
+
+    const bands = economy ? 4 : 7;
+    for (let i = 0; i < bands; i++) {
+      const layer = i / (bands - 1);
+      const drift = Math.sin(t * (.11 + layer * .07) + i * 2.4) * .16;
+      const left = (.12 + layer * .76 + drift + x * (.025 + layer * .02)) * width;
+      const top = (.5 + layer * .26 + Math.cos(t * .18 + i) * .035 + y * .025) * height;
+      context.globalAlpha = .12 + .14 * layer;
+      context.drawImage(glow, left - width * .25, top, width * .50, height * (.15 + layer * .1));
+    }
+
+    // Disturb the river highlights near the rune without shifting the painted shoreline.
+    context.globalAlpha = .19 + Math.sin(t * 1.7) * .07;
+    context.drawImage(glow, runeX - width * .06, runeY - height * .052, width * .12, height * .104);
+    for (let i = 0; i < 4; i++) {
+      const phase = (t * .36 + i * .25) % 1;
+      const radius = (.008 + phase * .029) * width;
+      context.globalAlpha = .22 * (1 - phase);
+      context.strokeStyle = '#b3bded';
+      context.beginPath();
+      context.ellipse(runeX, runeY + phase * height * .045, radius, radius * .14, 0, 0, Math.PI * 2);
+      context.stroke();
+    }
+
+    for (let i = 0; i < (economy ? 21 : 68); i++) {
+      const depth = .25 + (i % 5) * .18;
+      const age = (i * .113 + t * (.02 + depth * .022)) % 1;
+      const right = i % 2;
+      const px = ((i * .618 % .44) + (right ? .56 : 0) + x * depth * .026 +
+        Math.sin(t * .54 + i) * .023) * width;
+      const py = (1.01 - age * (.58 + depth * .19) + y * depth * .035) * height;
+      const size = (.65 + depth * 2.4) * width / 1000;
+      const alpha = Math.sin(Math.PI * age) * (.28 + depth * .34);
+      if (depth > .65) {
+        context.globalAlpha = alpha * .32;
+        context.drawImage(glow, px - size * 3, py - size * 3, size * 6, size * 6);
+      }
+      context.globalAlpha = alpha;
+      context.fillStyle = right ? '#ff8b57' : '#f6df92';
+      context.fillRect(px, py, size, size);
     }
     context.globalAlpha = 1;
   }
 
   function tick(now) {
-    frame = 0;
+    frame = undefined;
     if (!visible || owner.hidden) return;
-    if (now - last >= 1000 / 30 - 2) {
+    const elapsed = last === undefined ? 0 : now - last;
+    if (last === undefined || elapsed >= 1000 / (economy ? 24 : 36) - 2) {
       last = now;
-      draw(now);
+      seconds += Math.min(elapsed, 80) / 1000;
+      panX += (pointerX - panX) * .065;
+      panY += (pointerY - panY) * .065;
+      draw();
     }
     if (!motion.matches) frame = view.requestAnimationFrame(tick);
   }
+
   function refresh() {
-    if (frame) view.cancelAnimationFrame(frame);
-    frame = 0;
-    last = -Infinity;
-    if (visible && !owner.hidden) frame = view.requestAnimationFrame(tick);
-    surface.dataset.running = String(Boolean(frame) && !motion.matches);
+    if (frame !== undefined) view.cancelAnimationFrame(frame);
+    frame = last = undefined;
+    if (visible && !owner.hidden) {
+      if (motion.matches) draw();
+      else frame = view.requestAnimationFrame(tick);
+    }
+    surface.dataset.running = String(frame !== undefined);
   }
+
+  landscape.addEventListener('load', () => { if (visible && !owner.hidden) draw(); });
+  landscape.src = new URL('./menu-river.webp', import.meta.url).href;
   owner.addEventListener('visibilitychange', refresh);
   motion.addEventListener('change', refresh);
   view.addEventListener('resize', () => { if (visible && motion.matches) refresh(); });
-  return { setVisible(value) { visible = value; refresh(); } };
+  view.addEventListener('pointermove', (event) => {
+    if (!visible || owner.hidden || event.pointerType !== 'mouse') return;
+    pointerX = event.clientX / view.innerWidth * 2 - 1;
+    pointerY = event.clientY / view.innerHeight * 2 - 1;
+  }, { passive: true });
+
+  return {
+    setVisible(value) {
+      if (visible === value) return;
+      visible = value;
+      refresh();
+    },
+    setEconomy(value) {
+      if (economy === value) return;
+      economy = value;
+      refresh();
+    },
+  };
 }

@@ -86,12 +86,16 @@ export function disposeModel(root) {
     if (part.isSkinnedMesh && part.skeleton) skeletons.add(part.skeleton);
     part.userData.ownedGeometry?.dispose();
     for (const material of part.userData.ownedMaterials ?? []) {
-      for (const tinted of Object.values(tintMaterials.get(material) ?? {})) tinted.dispose();
-      tintMaterials.delete(material);
-      material.dispose();
+      disposeTintedMaterial(material);
     }
   });
   for (const skeleton of skeletons) skeleton.dispose();
+}
+
+export function disposeTintedMaterial(material) {
+  for (const variant of Object.values(tintMaterials.get(material) ?? {})) variant.dispose();
+  tintMaterials.delete(material);
+  material.dispose();
 }
 
 export function part(group, shape, color, x, y, z, w, h, d = w) {
@@ -131,20 +135,25 @@ export function animateTower(root, time, night = 0) {
   }
 }
 
-function bakeMasonry(body, key) {
+function bakeMasonry(body, key, surface) {
   let geometry = masonry.get(key);
   if (!geometry) {
     const parts = body.children.map((mesh) => {
       mesh.updateMatrix();
       const piece = mesh.geometry.index ? mesh.geometry.toNonIndexed() : mesh.geometry.clone();
-      piece.deleteAttribute('uv');
       piece.applyMatrix4(mesh.matrix);
       const colors = new Float32Array(piece.attributes.position.count * 3);
+      const { position, normal, uv } = piece.attributes;
       const { r, g, b } = mesh.material.color;
-      for (let i = 0; i < colors.length; i += 3) {
-        colors[i] = r;
-        colors[i + 1] = g;
-        colors[i + 2] = b;
+      for (let i = 0; i < position.count; i++) {
+        const x = position.getX(i), y = position.getY(i), z = position.getZ(i);
+        const top = Math.abs(normal.getY(i)) > .65;
+        const u = !top && Math.abs(normal.getX(i)) > Math.abs(normal.getZ(i)) ? z : x;
+        uv.setXY(i, u / 37, (top ? z : y) / 37);
+        const weather = .88 + Math.min(Math.max(y / 78, 0), 1) * .17;
+        colors[i * 3] = r * weather;
+        colors[i * 3 + 1] = g * weather;
+        colors[i * 3 + 2] = b * weather;
       }
       piece.setAttribute('color', new T.BufferAttribute(colors, 3));
       return piece;
@@ -154,7 +163,7 @@ function bakeMasonry(body, key) {
     masonry.set(key, geometry);
   }
   body.clear();
-  const shell = new T.Mesh(geometry, stoneSurface);
+  const shell = new T.Mesh(geometry, surface);
   shell.castShadow = true;
   body.add(shell);
 }
@@ -164,7 +173,7 @@ const heroModels = new Map([
   ['pudge', createPudgeActor],
 ]);
 
-export function model(unit, key, useAsset = true) {
+export function model(unit, key, useAsset = true, architecture = stoneSurface) {
   if (key === 'hero') {
     const heroId = unit.heroId ?? DEFAULT_HERO_ID;
     return instantiateHeroModel(heroId, unit.team) ?? (heroModels.get(heroId) ?? heroModels.get(DEFAULT_HERO_ID))(unit.team);
@@ -337,7 +346,7 @@ export function model(unit, key, useAsset = true) {
   const crystal = root.userData.towerCrystal;
   if (crystal) {
     root.add(crystal);
-    bakeMasonry(body, unit.team + ':' + (unit.structure ?? key));
+    bakeMasonry(body, unit.team + ':' + (unit.structure ?? key), architecture);
   }
   if (useAsset && key === 'ward') loadModel(key, heights[key]).then((asset) => {
     if (asset) {

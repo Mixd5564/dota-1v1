@@ -13,6 +13,16 @@
   z-index: -1;
   pointer-events: none;
 }
+.start-menu:has(> .menu-landscape)::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  background:
+    radial-gradient(ellipse at 50% 50%, #070b1488, #080c1627 45%, transparent 68%),
+    radial-gradient(ellipse at 50% 46%, transparent 37%, #07090d9c 100%);
+}
 .start-menu form[role='dialog'] {
   width: min(440px, 100%);
   border-color: #b19a6769;

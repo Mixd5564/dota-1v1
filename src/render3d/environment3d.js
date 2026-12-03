@@ -110,19 +110,22 @@ function lowTree(kind) {
     const green = kind === 'pine';
     return solid([
       painted(new T.CylinderGeometry(.10, .16, .6, 4).translate(0, .3, 0), green ? 0x705238 : 0x46363a),
-      cone(.91, .61, .44, green ? 0x3c7250 : 0x3c3540),
-      cone(.54, .62, .75, green ? 0x678e52 : 0x5b4b5c),
+      cone(.91, .61, .44, green ? 0x417456 : 0x37313c),
+      cone(.54, .62, .75, green ? 0x6c9a50 : 0x56434f),
+      cone(.36, .44, .99, green ? 0x91ab5d : 0x615059),
     ]);
   }
   if (kind === 'grove') return solid([
     painted(new T.CylinderGeometry(.11, .16, .68, 4).translate(0, .34, 0), 0x735640),
     painted(new T.IcosahedronGeometry(1).scale(.98, .36, .86).translate(0, .65, 0), 0x4c7f51),
-    painted(new T.IcosahedronGeometry(1).scale(.58, .26, .49).translate(.13, .86, -.08), 0x809952),
+    painted(new T.IcosahedronGeometry(1).scale(.49, .24, .45).translate(-.48, .68, .2), 0x659456),
+    painted(new T.IcosahedronGeometry(1).scale(.58, .26, .49).translate(.13, .86, -.08), 0x85a758),
   ]);
   return solid([
     timber([0, 0, 0], [.12, 1, 0], .17, 0x53434e),
     timber([0, .32, 0], [-.72, .79, -.35], .12, 0x5f4b51),
     timber([.08, .42, 0], [.75, .87, .35], .105, 0x785760),
+    timber([.35, .63, .18], [.54, .95, .19], .06, 0x5f4b51),
   ]);
 }
 
@@ -278,6 +281,7 @@ export function createEnvironment(scene, visibility) {
   secondary.name = 'Secondary scenery';
   landmarks.name = 'Scenery details';
   accents.name = 'High scenery details';
+  accents.visible = false;
   scene.add(primary, secondary, landmarks, accents);
   const pose = new T.Object3D(), clock = { value: 0 };
   const stone = material(visibility, clock);
@@ -285,7 +289,6 @@ export function createEnvironment(scene, visibility) {
   const drifting = material(visibility, clock, true, null, true);
   const bark = visibility.image?.ownerDocument ? makeSurfaceTextures(visibility.image.ownerDocument, 'bark').map : null;
   const forestSurface = material(visibility, clock, false, bark);
-  const lowForestSurface = material(visibility, clock);
 
   function batch(group, entries, geometry, surface, shadows, dynamic = false) {
     const mesh = new T.InstancedMesh(geometry, surface, entries.length);
@@ -301,7 +304,7 @@ export function createEnvironment(scene, visibility) {
     mesh.instanceMatrix.needsUpdate = true;
     mesh.computeBoundingSphere();
     mesh.castShadow = shadows;
-    mesh.receiveShadow = shadows;
+    mesh.matrixAutoUpdate = false;
     group.add(mesh);
     return mesh;
   }
@@ -405,7 +408,8 @@ export function createEnvironment(scene, visibility) {
       const { kind } = entries[0];
       if (!treeGeometries.has(kind)) treeGeometries.set(kind, [lowTree(kind), tree(kind), tree(kind, true)]);
       const geometries = treeGeometries.get(kind);
-      const crown = batch(primary, entries, geometries[detail], detail ? forestSurface : lowForestSurface, true, true);
+      const crown = batch(primary, entries, geometries[detail], forestSurface, true, true);
+      crown.castShadow = detail === 2;
       treeBatches.push({ crown, geometries });
       const stumps = batch(primary, entries, stump, forestSurface, true, true);
       stumps.name = kind + ' stumps';
@@ -459,17 +463,48 @@ export function createEnvironment(scene, visibility) {
   return {
     anchors: [...layout.secondary, ...scenery].filter(({ kind }) =>
       ['brazier', 'lantern', 'campfire', 'ritual', 'obsidian'].includes(kind)),
+    setStoneMaps({ map, normalMap, roughnessMap }) {
+      stone.dispose();
+      Object.assign(stone, { map, normalMap, roughnessMap });
+      stone.normalScale.set(.66, .66);
+      stone.needsUpdate = true;
+    },
     setDetail(full, high = full) {
-      secondary.visible = landmarks.visible = full;
-      accents.visible = high;
       const next = high ? 2 : full ? 1 : 0;
       if (detail === next) return;
       detail = next;
+      for (const [group, visible] of [[secondary, full], [landmarks, full], [accents, high]]) {
+        if (group.visible && !visible) for (const mesh of group.children) {
+          mesh.dispose();
+          mesh.geometry.dispose();
+        }
+        group.visible = visible;
+      }
+      const previous = new Set();
       for (const { crown, geometries } of treeBatches) {
+        previous.add(crown.geometry);
         crown.geometry = geometries[detail];
-        crown.material = detail ? forestSurface : lowForestSurface;
+        crown.castShadow = detail === 2;
         crown.computeBoundingSphere();
       }
+      for (const geometry of previous) geometry.dispose();
+    },
+    release() {
+      const geometries = new Set();
+      const materials = new Set([stone, glow, drifting, forestSurface]);
+      for (const group of [primary, secondary, landmarks, accents, ghost, highlight,
+        ...planted.flatMap(({ mesh, root }) => [mesh, root])]) {
+        group.traverse((mesh) => {
+          if (!mesh.isMesh) return;
+          if (mesh.isInstancedMesh) mesh.dispose();
+          geometries.add(mesh.geometry);
+          materials.add(mesh.material);
+        });
+      }
+      for (const geometry of geometries) geometry.dispose();
+      for (const mat of materials) mat.dispose();
+      stone.map = stone.normalMap = stone.roughnessMap = null;
+      bark?.dispose();
     },
     update(state, { target, plant } = {}) {
       clock.value = state.matchTime;
