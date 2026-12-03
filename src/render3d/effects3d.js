@@ -633,7 +633,7 @@ export function effects(scene) {
     if (hoveredSentry) mark(hoveredSentry, SENTRY_TRUE_SIGHT, 0x73c7ff);
     if (mouse && itemAim?.mode === 'grenadePlacement') mark(mouse, ITEMS.blood_grenade.radius, 0xff576a);
     if (blink) {
-      const destination = mouse && getBlinkDestination(state.hero, mouse.x, mouse.y);
+      const destination = mouse && getBlinkDestination(state.hero, mouse.x, mouse.y, state.trees);
       if (destination) mark(destination, 9, 0x92caff);
     }
     if (tp) for (const p of getTpTargets(state, state.hero)) mark(p, p.radius || 50, 0x85bdff);

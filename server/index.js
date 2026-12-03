@@ -15,26 +15,36 @@ const mime = {
   '.png': 'image/png',
   '.svg': 'image/svg+xml',
   '.glb': 'model/gltf-binary',
+  '.wav': 'audio/wav',
 };
 export function createGameServer(options) {
   const manager = createRoomManager(options);
   const http = createServer(async (req, res) => {
     try {
-      const url = new URL(req.url, 'http://localhost');
+      if (req.method !== 'GET' && req.method !== 'HEAD') {
+        res.writeHead(405, { Allow: 'GET, HEAD' }).end();
+        return;
+      }
+      const url = new URL(req.url, 'http://render.invalid');
       if (url.pathname === '/health') {
         res.setHeader('content-type', 'application/json');
         res.end(JSON.stringify({ ok: true, version: GAME_VERSION }));
         return;
       }
-      let file = path.resolve(dist, '.' + decodeURIComponent(url.pathname));
-      if (path.relative(dist, file).startsWith('..') || path.isAbsolute(path.relative(dist, file))) {
+      const file = path.resolve(dist, '.' + decodeURIComponent(url.pathname === '/' ? '/index.html' : url.pathname));
+      const relative = path.relative(dist, file);
+      if (relative === '..' || relative.startsWith('..' + path.sep) || path.isAbsolute(relative)) {
         res.writeHead(403).end();
         return;
       }
-      if (!(await stat(file).catch(() => null))?.isFile()) file = path.join(dist, 'index.html');
+      if (!(await stat(file).catch(() => null))?.isFile()) {
+        res.writeHead(404).end();
+        return;
+      }
       res.setHeader('content-type', mime[path.extname(file)] ?? 'application/octet-stream');
+      if (req.method === 'HEAD') return res.end();
       createReadStream(file)
-        .on('error', () => res.writeHead(404).end())
+        .on('error', () => res.headersSent ? res.destroy() : res.writeHead(404).end())
         .pipe(res);
     } catch {
       res.writeHead(400).end();
@@ -59,12 +69,12 @@ export function createGameServer(options) {
     let since = Date.now(),
       count = 0;
     socket.on('error', () => socket.terminate());
-    socket.on('message', (raw) => {
+    socket.on('message', (raw, binary) => {
       if (Date.now() - since >= 1000) {
         since = Date.now();
         count = 0;
       }
-      if (++count > 90) return;
+      if (++count > 90 || binary) return;
       let msg;
       try {
         msg = JSON.parse(raw);

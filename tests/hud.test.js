@@ -229,7 +229,7 @@ test('the shop quotes component discounts and Blink aims from the inventory or b
   hud.draw(hero);
   const field = (id) => root.querySelector(`[data-field="${id}"]`).textContent;
   assert.equal(field('price-power_treads'), 900);
-  assert.equal(field('price-magic_wand'), 450);
+  assert.equal(field('price-magic_wand'), 200);
   root.querySelector('[data-buy="power_treads"]').dispatchEvent(new Event('contextmenu'));
   hud.draw(hero);
   assert.equal(field('item-detail-0'), 'STR');
@@ -327,6 +327,11 @@ test('shop, item hotkeys, rune click and rematch work through the HUD and input 
   assert.equal(centeredOn, state.hero);
   assert.equal(root.querySelector('.match-end').hidden, true);
   assert.equal(state.matchTime, -90);
+  state.entities.radiantT1.alive = false;
+  engine.update(.01);
+  hud.draw(state.hero);
+  assert.equal(field('resultTitle'), 'ПОРАЖЕНИЕ');
+  assert.equal(root.querySelector('.match-replay').focused, true);
 });
 
 test('icon paths target the local PNG pack, with SVG for the fountain and small stat icons', () => {

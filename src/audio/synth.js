@@ -21,6 +21,7 @@ function tone(context, output, time, rate, [from, to, offset, duration, volume, 
   gain.connect(output);
   oscillator.start(start);
   oscillator.stop(start + duration);
+  return [oscillator, gain];
 }
 
 function noise(context, output, time, rate, [from, to, offset, duration, volume, type = 'lowpass']) {
@@ -46,6 +47,7 @@ function noise(context, output, time, rate, [from, to, offset, duration, volume,
   gain.connect(output);
   source.start(start);
   source.stop(start + duration);
+  return [source, filter, gain];
 }
 
 // Each voice specifies its frequency sweep, delay, duration, peak gain and optional waveform.
@@ -92,15 +94,40 @@ const SOUNDS = {
   blink: { tones: [[680, 145, 0, 0.18, 0.21, 'triangle'], [168, 385, 0.08, 0.18, 0.14]], noise: [[820, 3100, 0, 0.24, 0.24, 'bandpass']] },
   [TP_CHANNEL_SOUND]: { tones: [[104, 144, 0, 0.65, 0.12, 'sine', 0.18], [116, 168, 0.45, 0.66, 0.1],
     [132, 198, 0.9, 0.54, 0.1], [148, 220, 1.33, 0.45, 0.09]] },
+  tp_start: { tones: [[440, 150, 0, .35, .14, 'triangle']] },
+  flesh_heap: { tones: [[100, 57, 0, .24, .17, 'triangle']] },
   [TP_COMPLETE_SOUND]: { tones: [[480, 960, 0, 0.29, 0.2, 'triangle'], [720, 1440, 0, 0.4, 0.13]],
     noise: [[3200, 810, 0.01, 0.24, 0.14, 'bandpass']] },
   [COURIER_DELIVER_SOUND]: { tones: [[590, 740, 0, 0.11, 0.12], [880, 1120, 0.075, 0.15, 0.14, 'triangle']] },
 };
 
-export function playSynthSound(context, output, id, rate = 1) {
-  if (!Object.hasOwn(SOUNDS, id)) return;
-  const { tones = [], noise: layers = [] } = SOUNDS[id];
+export function playSynthSound(context, output, id, rate = 1, ended = () => {}, loop = false) {
+  const { tones = [], noise: layers = [] } = Object.hasOwn(SOUNDS, id) ? SOUNDS[id] : {};
   const time = context.currentTime + 0.004;
-  for (const voice of tones) tone(context, output, time, rate, voice);
-  for (const layer of layers) noise(context, output, time, rate, layer);
+  const nodes = [];
+  if (loop) {
+    const oscillator = context.createOscillator(), gain = context.createGain();
+    oscillator.type = id === 'rot' ? 'triangle' : 'sine';
+    oscillator.frequency.value = id === 'rot' ? 43 : 126;
+    gain.gain.value = SILENT;
+    gain.gain.setTargetAtTime(.055, time, .05);
+    oscillator.connect(gain);
+    gain.connect(output);
+    oscillator.start(time);
+    nodes.push([oscillator, gain]);
+  } else {
+    for (const voice of tones) nodes.push(tone(context, output, time, rate, voice));
+    for (const layer of layers) nodes.push(noise(context, output, time, rate, layer));
+  }
+  if (!nodes.length) return;
+  const playing = new Set(nodes.map(([source]) => source));
+  for (const chain of nodes) {
+    const [source] = chain;
+    source.onended = () => {
+      for (const node of chain) node.disconnect();
+      playing.delete(source);
+      if (!playing.size) ended();
+    };
+  }
+  return () => { for (const source of playing) source.stop(); };
 }

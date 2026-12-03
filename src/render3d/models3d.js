@@ -84,6 +84,12 @@ export function disposeModel(root) {
   const skeletons = new Set();
   root.traverse((part) => {
     if (part.isSkinnedMesh && part.skeleton) skeletons.add(part.skeleton);
+    part.userData.ownedGeometry?.dispose();
+    for (const material of part.userData.ownedMaterials ?? []) {
+      for (const tinted of Object.values(tintMaterials.get(material) ?? {})) tinted.dispose();
+      tintMaterials.delete(material);
+      material.dispose();
+    }
   });
   for (const skeleton of skeletons) skeleton.dispose();
 }

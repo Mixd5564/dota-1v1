@@ -1,7 +1,7 @@
 import { getSellPrice, isInBaseShop, isItemReserved, ITEMS } from '../engine/items.js';
 import { isPudge } from '../engine/heroes/pudge.js';
 import { canCastPudge } from '../engine/heroes/pudgeCombat.js';
-import { biteTarget, nearestVisibleEnemyHero } from '../input/abilityAim.js';
+import { biteTarget, canSelfCastItem, nearestVisibleEnemyHero, selfCastItem } from '../input/abilityAim.js';
 import { canCastTp } from '../engine/tp.js';
 import { JOYSTICK_DEADZONE } from '../engine/touchControls.js';
 import { findTreeAt, TANGO_RANGE } from '../engine/trees.js';
@@ -73,7 +73,7 @@ export function createMobileControls(root, surface, engine, camera, hud) {
   const sell = itemMenu.querySelector('[data-item-sell]');
   const move = itemMenu.querySelector('[data-item-move]');
   let mobile = false, portrait = false, observedHero, wasPlayable = false;
-  let movement, pan, aim, lastTap, managed;
+  let movement, pan, aim, lastTap, lastConsumable, managed;
   let nextOrder = -Infinity, followAt = 0, exploringMap = false;
   const playable = () => mobile && !portrait && !hud.menuOpen && !hud.settingsOpen
     && !engine.paused && !engine.state.matchResult;
@@ -145,7 +145,7 @@ export function createMobileControls(root, surface, engine, camera, hud) {
     const { state } = engine;
     const { hero } = state;
     const item = hero[managed.storage][managed.slot];
-    if (!item || item.id !== managed.id) return closeItemMenu();
+    if (!item || item.instance !== managed.instance || item.id !== managed.id) return closeItemMenu();
     const signature = [isInBaseShop(hero), ...Object.keys(STORAGE).flatMap((key) => hero[key].map((entry) => entry?.id))].join('|');
     if (signature !== managed.signature) {
       managed.signature = signature;
@@ -183,7 +183,7 @@ export function createMobileControls(root, surface, engine, camera, hud) {
     const stored = hero[storage];
     const item = tp ? stored : stored[slot];
     if (!item) return;
-    managed = { storage, slot, id: item.id };
+    managed = { storage, slot, id: item.id, instance: item.instance };
     const spec = ITEMS[item.id];
     itemMenu.querySelector('strong').textContent = spec.name;
     itemMenu.querySelector('p').textContent = itemDescriptionText(spec, hero);
@@ -217,6 +217,7 @@ export function createMobileControls(root, surface, engine, camera, hud) {
   function reset() {
     stopMovement();
     pan = lastTap = null;
+    lastConsumable = null;
     exploringMap = false;
     followAt = 0;
     endAim();
@@ -310,9 +311,9 @@ export function createMobileControls(root, surface, engine, camera, hud) {
     const hero = engine.state.hero;
     const pudge = isPudge(hero);
     hud.dismissDescriptions();
-    const slot = Number(button.dataset.itemSlot);
-    const item = hero.inventory[slot];
     const tp = button.classList.contains('tp-slot');
+    const slot = tp ? null : Number(button.dataset.itemSlot);
+    const item = hero.inventory[slot];
     if (!ability && !item && !tp) return;
     if (tp && !canCastTp(engine.state, hero)) return;
     const directional = ability && (pudge ? 'QR' : 'QWE').includes(ability);
@@ -320,7 +321,10 @@ export function createMobileControls(root, surface, engine, camera, hud) {
       && (pudge ? ability === 'Q' ? 'hook' : 'bite' : 'raze') : tp ? 'tp' : ITEM_MODES[item.id];
     touchFeedback(button);
     if (!mode && !ability) {
-      engine.useItem(hero.id, slot);
+      const time = performance.now();
+      const consumable = item.id === 'salve' || item.id === 'clarity';
+      if (consumable && item === lastConsumable?.item && time - lastConsumable.time <= DOUBLE_TAP_INTERVAL) return;
+      if (engine.useItem(hero.id, slot) === true && consumable) lastConsumable = { item, time };
       return;
     }
     aim = { id: event.pointerId, button, ability, item, slot, mode,
@@ -383,19 +387,17 @@ export function createMobileControls(root, surface, engine, camera, hud) {
     if (mode === 'tp') {
       if (!canCastTp(state, hero)) return;
     } else {
-      if (hero.inventory[slot]?.id !== item?.id) return;
+      if (hero.inventory[slot] !== item) return;
       if (engine.useItem(hero.id, slot) !== mode || !mode) return;
     }
-    if (!dragged && (mode === 'cycloneTarget' || mode === 'tp' || mode === 'treePlacement')) {
+    if (!dragged && canSelfCastItem(mode)) {
       const time = performance.now();
-      const key = `${mode}:${slot}`;
-      if (lastTap?.key === key && time - lastTap.time <= DOUBLE_TAP_INTERVAL) {
+      if (lastTap?.mode === mode && lastTap.slot === slot && lastTap.item === item
+        && time - lastTap.time <= DOUBLE_TAP_INTERVAL) {
         lastTap = null;
-        if (mode === 'tp') return engine.issueTpToFountain(hero.id);
-        if (mode === 'treePlacement') return engine.issueQuickPlantCommand(slot, hero.id);
-        return engine.issueCycloneCommand(slot, null, hero.id);
+        return selfCastItem(engine, mode, slot);
       }
-      lastTap = { key, time };
+      lastTap = { mode, slot, item, time };
       return;
     }
     lastTap = null;

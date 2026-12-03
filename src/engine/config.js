@@ -63,7 +63,7 @@ export const WIN_CONDITIONS = {
   blitz: { label: 'Блиц 1v1', kills: 1, objective: 'T1' },
 };
 
-export const normalizeWinCondition = (id) => Object.hasOwn(WIN_CONDITIONS, id) ? id : 'classic';
+export const normalizeWinCondition = (id) => typeof id === 'string' && Object.hasOwn(WIN_CONDITIONS, id) ? id : 'classic';
 
 export const HERO_RESPAWN_TIME = 4;
 export const STARTING_GOLD = 600;

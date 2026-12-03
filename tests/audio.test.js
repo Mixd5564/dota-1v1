@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
+import { readdir, readFile } from 'node:fs/promises';
 import test from 'node:test';
 import { createSoundManager } from '../src/audio/soundManager.js';
+import { SAMPLE_PATHS } from '../src/audio/samples.js';
 import { createLaneMatch } from './laneMatch.js';
 import { laneToWorld } from '../src/engine/map.js';
 import { createSettingsStore, SETTINGS_KEY } from '../src/settings/settingsStore.js';
@@ -50,7 +52,7 @@ test('ability casts, releases and failed attempts each emit the right events', (
   assert.deepEqual(ids(engine), ['error']);
   assert.equal(engine.levelUpAbility(hero.id, 'raze'), true);
   assert.equal(engine.castAbility(hero.id, 'Q'), true);
-  assert.deepEqual(ids(engine), ['raze_cast']);
+  assert.deepEqual(ids(engine), ['ability_level', 'raze_cast']);
   engine.update(0.55);
   assert.deepEqual(ids(engine), ['raze_hit']);
   assert.equal(engine.castAbility(hero.id, 'Q'), false);
@@ -58,7 +60,7 @@ test('ability casts, releases and failed attempts each emit the right events', (
   Object.assign(hero, { level: 6, skillPoints: 1, mana: hero.maxMana });
   assert.equal(engine.levelUpAbility(hero.id, 'requiem'), true);
   assert.equal(engine.castAbility(hero.id, 'R'), true);
-  assert.deepEqual(ids(engine), ['requiem_cast']);
+  assert.deepEqual(ids(engine), ['ability_level', 'requiem_cast']);
   engine.update(1.68);
   assert.deepEqual(ids(engine), ['requiem_release']);
 });
@@ -106,7 +108,7 @@ test('enemy events respect fog at emission and kill and match outcomes are globa
   engine.castAbility(direHero.id, 'Q');
   engine.levelUpAbility(hero.id, 'raze');
   engine.castAbility(hero.id, 'Q');
-  const audible = engine.consumeSoundEvents();
+  const audible = engine.consumeSoundEvents().filter(({ id }) => id === 'raze_cast');
   assert.deepEqual(audible.map(({ team, audibleForRadiant }) => [team, audibleForRadiant]),
     [['dire', false], ['dire', true], ['radiant', true]]);
   assert.equal(audible[0].unitId, direHero.id);
@@ -122,8 +124,8 @@ test('enemy events respect fog at emission and kill and match outcomes are globa
   engine.resetMatch();
   state.entities.radiantT1.hp = 0;
   engine.update(0.01);
-  assert.deepEqual(state.soundEvents.map(({ id }) => id), ['defeat']);
-  assert.equal(state.soundEvents[0].audibleForRadiant, true);
+  assert.deepEqual(state.soundEvents.map(({ id }) => id), ['tower_destroyed', 'defeat']);
+  assert.ok(state.soundEvents.every(({ audibleForRadiant }) => audibleForRadiant));
   engine.resetMatch();
   assert.deepEqual(ids(engine), []);
 });
@@ -192,7 +194,7 @@ test('the player is safe without Web Audio and lazily caches missing samples wit
   time = 50;
   assert.equal(await manager.play('gold'), true);
   assert.deepEqual(voices, [['gold', 1.04], ['gold', 1.04]]);
-  assert.deepEqual(urls, ['/assets/sounds/gold.mp3']);
+  assert.deepEqual(urls, ['/assets/sounds/ui/coins.wav']);
   manager.setOptions({ soundEnabled: false, masterVolume: 70 });
   assert.equal(await manager.play('ruin'), false);
   manager.setOptions({ soundEnabled: true, masterVolume: 0 });
@@ -201,46 +203,52 @@ test('the player is safe without Web Audio and lazily caches missing samples wit
   assert.equal(urls.length, 1);
 });
 
-test('a loaded MP3 wins over synthesis, shares one fetch, and cannot play after mute', async () => {
+test('a late WAV is cached once without replaying the cue after mute', async () => {
   const { context, starts, stopped } = mockContext();
   let reply;
   let requests = 0;
   const sample = new ArrayBuffer(5);
+  const fallback = [];
   const manager = createSoundManager({
     createContext: () => context,
     fetchSound: () => { requests++; return new Promise((resolve) => { reply = resolve; }); },
-    synthesize: () => assert.fail('Decoded MP3 should be used'),
+    synthesize: (_, __, id) => fallback.push(id),
   });
   await manager.unlock();
   manager.playEvents([{ id: 'gold', audibleForRadiant: false }]);
   assert.equal(requests, 0);
-  const pending = manager.play('victory');
-  assert.equal(await manager.play('victory'), false);
+  assert.equal(await manager.play('buy'), true);
+  assert.deepEqual(fallback, ['buy']);
   manager.setOptions({ soundEnabled: false, masterVolume: 70 });
   reply({ ok: true, arrayBuffer: async () => sample });
-  assert.equal(await pending, false);
+  await new Promise(setImmediate);
   assert.equal(starts.length, 0);
   manager.setOptions({ soundEnabled: true, masterVolume: 70 });
-  assert.equal(await manager.play('victory'), true);
+  assert.equal(await manager.play('buy'), true);
+  assert.deepEqual(fallback, ['buy']);
   assert.equal(starts[0].buffer.bytes, sample);
   assert.equal(requests, 1);
   manager.reset();
   assert.deepEqual(stopped, starts);
 });
 
-test('channel cues play once and mute on interruption, including during sample loading', async () => {
-  const { context, starts } = mockContext();
+test('channels stop on interruption, fog, death and reset without replaying pending samples', async () => {
+  const { context, starts, stopped } = mockContext();
   const played = [];
   let reply;
   const manager = createSoundManager({
     createContext: () => context,
-    fetchSound: () => new Promise((resolve) => { reply = resolve; }),
-    synthesize: (_, output, id) => played.push({ output, id }),
+    fetchSound: (url) => url.endsWith('portal_loop.wav')
+      ? new Promise((resolve) => { reply = resolve; }) : Promise.resolve({ ok: false }),
+    synthesize: (_, output, id) => {
+      played.push({ output, id });
+      return () => {};
+    },
   });
   await manager.unlock();
-  const hero = { alive: true, casting: { kind: 'dismember' } };
+  const hero = { alive: true, casting: { slot: 'R' }, modifiers: {} };
   const entities = { radiantHero: hero };
-  const cue = { id: 'dismember', unitId: 'radiantHero', audibleForRadiant: true };
+  const cue = { id: 'requiem_cast', unitId: 'radiantHero', audibleForRadiant: true };
   manager.playEvents([cue], entities);
   manager.playEvents([cue], entities);
   assert.equal(played.length, 1);
@@ -253,6 +261,82 @@ test('channel cues play once and mute on interruption, including during sample l
   hero.tpChannel = null;
   manager.playEvents([], entities);
   reply({ ok: true, arrayBuffer: async () => new ArrayBuffer(4) });
-  await new Promise((resolve) => setImmediate(resolve));
+  await new Promise(setImmediate);
   assert.equal(starts.length, 0);
+
+  hero.tpChannel = { remaining: 2 };
+  manager.playEvents([], entities);
+  assert.equal(starts.length, 1);
+  assert.equal(starts[0].loop, true);
+  manager.playEvents([], entities, () => false);
+  assert.deepEqual(stopped, starts);
+  manager.playEvents([], entities);
+  hero.alive = false;
+  manager.playEvents([], entities);
+  assert.deepEqual(stopped, starts);
+  hero.alive = true;
+  manager.playEvents([], entities);
+  manager.reset();
+  assert.deepEqual(stopped, starts);
+});
+
+test('all 39 case-sensitive WAV paths are covered and decoded during a mixed VS preload', async () => {
+  const root = new URL('../public/assets/sounds/', import.meta.url);
+  const paths = (await readdir(root, { recursive: true, withFileTypes: true }))
+    .filter((entry) => entry.isFile())
+    .map((entry) => `${entry.parentPath.split(/[\\/]/).at(-1)}/${entry.name}`).sort();
+  assert.equal(SAMPLE_PATHS.length, 39);
+  assert.deepEqual(SAMPLE_PATHS, paths);
+  for (const path of paths) {
+    const bytes = await readFile(new URL(path, root));
+    assert.equal(bytes.toString('ascii', 0, 4), 'RIFF');
+    assert.equal(bytes.toString('ascii', 8, 12), 'WAVE');
+  }
+  const { context, starts, stopped } = mockContext();
+  const requested = [];
+  const manager = createSoundManager({ createContext: () => context, fetchSound: async (url) => {
+    const path = url.replace('/assets/sounds/', '');
+    requested.push(path);
+    return { ok: true, arrayBuffer: async () => path };
+  } });
+  await manager.unlock();
+  manager.preload(['shadow_fiend']);
+  manager.preload(['shadow_fiend', 'pudge']);
+  await new Promise(setImmediate);
+  assert.deepEqual(requested.sort(), paths);
+  for (let i = 0; i < 4; i++) {
+    manager.playEvents([{ id: 'dismember_tick', unitId: 'radiantHero', audibleForRadiant: true }], {
+      radiantHero: { alive: true, casting: { kind: 'dismember', targetId: 'direHero' } },
+      direHero: { alive: true },
+    });
+  }
+  assert.deepEqual(starts.map(({ buffer }) => buffer.bytes), [1, 2, 3, 1].flatMap((i) =>
+    [`pudge/dismember_swing${i}.wav`, `pudge/dismember_blood${i}.wav`]));
+  const entities = { radiantHero: { alive: true }, direHero: { alive: true } };
+  manager.playEvents([{ id: 'dismember_tick', unitId: 'radiantHero', targetId: 'direHero',
+    audibleForRadiant: true, finished: true }], entities);
+  assert.equal(starts.length, 10);
+  manager.playEvents([], entities, (unit) => unit !== entities.direHero);
+  assert.deepEqual(stopped, starts);
+});
+
+test('Quickbuy signals a step once when it first becomes affordable and confirms the purchase', () => {
+  const engine = game();
+  const { hero } = engine.state;
+  hero.gold = 0;
+  assert.equal(engine.pinQuickbuy('boots'), true);
+  engine.update(.01);
+  assert.ok(!ids(engine).includes('quickbuy_available'));
+  hero.gold = 500;
+  for (const count of [1, 0, 0]) {
+    engine.update(.01);
+    assert.equal(ids(engine).filter((id) => id === 'quickbuy_available').length, count);
+  }
+  hero.gold = 0;
+  engine.update(.01);
+  hero.gold = 500;
+  engine.update(.01);
+  assert.ok(!ids(engine).includes('quickbuy_available'));
+  assert.equal(engine.buyQuickbuy(), true);
+  assert.deepEqual(ids(engine), ['quickbuy_confirm']);
 });

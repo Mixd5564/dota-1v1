@@ -24,7 +24,9 @@ function replica(send) {
       if (row.inventory && prev.inventory)
         row.inventory = row.inventory.map((item, slot) => {
           const old = prev.inventory[slot];
-          return item && old && old.id === item.id ? Object.assign(old, item) : item;
+          if (!item || !old || old.id !== item.id || old.instance !== item.instance) return item;
+          if (!Object.hasOwn(item, 'backpackCooldown')) delete old.backpackCooldown;
+          return Object.assign(old, item);
         });
       Object.assign(prev, row);
       next.set(key, prev);
@@ -88,7 +90,10 @@ function replica(send) {
         state.treeRevision++;
         treeSignature = signature;
       }
-      sounds.push(...soundEvents);
+      if (!globalThis.document?.hidden) {
+        sounds.push(...soundEvents);
+        if (sounds.length > 64) sounds.splice(0, sounds.length - 64);
+      }
       api.paused = Boolean(pauseBy);
       api.pauseBy = pauseBy;
       interpolation.receive([state.units, state.projectiles, state.hooks, state.soulWaves], serverTime, performance.now());
@@ -100,6 +105,7 @@ function replica(send) {
   }
   for (const name of [
     'buyItem',
+    'buyShopItem',
     'castAbility',
     'issueHookCommand',
     'levelUpAbility',

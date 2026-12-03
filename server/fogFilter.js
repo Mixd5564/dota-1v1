@@ -142,9 +142,13 @@ export function fogFilter(state, side, knownTrees = new Map(), knownCamps = new 
       if (unit.inventory) view.inventory = unit.inventory.map(publicItem);
       if (unit.backpack) view.backpack = unit.backpack.map(publicItem);
       if (unit.tpSlot) view.tpSlot = publicItem(unit.tpSlot);
-      if (view.tpChannel && !point(view.tpChannel.destination)) {
-        view.tpChannel = { ...view.tpChannel, destination: null };
+      if (view.tpChannel) {
+        const { targetId, destination, ...channel } = view.tpChannel;
+        view.tpChannel = { ...channel, destination: point(destination) ? destination : null };
       }
+    }
+    if (unit.team === side && unit.type === 'hero') {
+      view.hasAimedOrder = Boolean(treeOrder || wardOrder || itemOrder || dismemberOrder);
     }
     if (unit.team === side && unit.stash) view.stash = unit.stash.map(encodeOrder);
     if (unit.team === side && unit.cargo) view.cargo = unit.cargo.map(encodeOrder);
@@ -237,7 +241,7 @@ export function fogFilter(state, side, knownTrees = new Map(), knownCamps = new 
     soundEvents: state.soundEvents
       .filter(
         (p) =>
-          p.global || p.team === side || (!['buy', 'sell', 'error', 'gold'].includes(p.id)
+          p.global || p.team === side || (!['buy', 'sell', 'error', 'gold', 'quickbuy_available', 'quickbuy_confirm', 'ability_level'].includes(p.id)
             && (!p.unitId || knownId(p.unitId)) && point(p)),
       )
       .map((p) => ({
@@ -248,6 +252,9 @@ export function fogFilter(state, side, knownTrees = new Map(), knownCamps = new 
           : p.id,
         team: p.team,
         unitId: knownId(p.unitId),
+        variant: p.variant,
+        finished: p.finished,
+        ...(p.targetId && { targetId: knownId(p.targetId) }),
         audibleForRadiant: true,
       })),
   };

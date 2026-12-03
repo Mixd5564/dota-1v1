@@ -38,7 +38,11 @@ export function createQuickbuyPanel(root, engine, settings) {
   const slots = Array.from({ length: SLOT_COUNT }, (_, index) => {
     const button = root.querySelector(`[data-quickbuy-slot="${index}"]`);
     const slot = { button, icon: button.querySelector('img'), price: button.querySelector('small'), id: null };
-    button.addEventListener('click', () => engine.buyQuickbuy(slot.id));
+    let lastBought;
+    button.addEventListener('click', (event) => {
+      if (!slot.id || (event.detail > 1 && slot.id === lastBought)) return;
+      if (engine.buyQuickbuy(slot.id)) lastBought = slot.id;
+    });
     return slot;
   });
 
@@ -47,7 +51,7 @@ export function createQuickbuyPanel(root, engine, settings) {
     event.preventDefault();
     engine.clearQuickbuy();
   });
-  sticky.addEventListener('click', () => engine.buyItem(engine.state.hero.id, TP_SCROLL));
+  sticky.addEventListener('click', () => engine.buyShopItem(engine.state.hero.id, TP_SCROLL));
 
   function updateBinds({ binds }) {
     shortcut.textContent = formatBindLabel(binds.quickbuy);

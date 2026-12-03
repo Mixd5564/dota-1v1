@@ -1,4 +1,5 @@
 import { BLINK_OVERSHOOT_RANGE, BLINK_RANGE, WORLD } from './config.js';
+import { nearbyTrees } from './treeSpatial.js';
 
 const centerX = WORLD.width / 2;
 const centerY = WORLD.height / 2;
@@ -182,7 +183,7 @@ function closestOpenPoint(point, bounds, radius) {
   return closest;
 }
 
-export function getBlinkDestination(hero, x, y) {
+export function getBlinkDestination(hero, x, y, trees) {
   if (!Number.isFinite(x) || !Number.isFinite(y)) return null;
   const dx = x - hero.x;
   const dy = y - hero.y;
@@ -190,6 +191,13 @@ export function getBlinkDestination(hero, x, y) {
   const travel = distance > BLINK_RANGE + EPSILON ? BLINK_OVERSHOOT_RANGE : distance;
   const bounds = collisionBounds(hero.radius);
   const clamp = (position, extent) => Math.max(hero.radius, Math.min(extent - hero.radius, position));
+  const treeFree = ({ x, y }) => {
+    const reach = hero.radius;
+    for (const tree of nearbyTrees(trees, x - reach, y - reach, x + reach, y + reach)) {
+      if (tree.alive && Math.hypot(tree.x - x, tree.y - y) < tree.radius + reach) return false;
+    }
+    return true;
+  };
   // A landing inside a cliff snaps to an edge. If that would exceed the range,
   // back off along the jump direction until there is room for the hero.
   for (let step = travel; step >= 0; step -= hero.radius) {
@@ -199,9 +207,10 @@ export function getBlinkDestination(hero, x, y) {
     const open = closestOpenPoint(requested, bounds, hero.radius);
     if (!open || !isInsideForestBoundary(open, hero.radius + 25)) continue;
     const point = open === requested ? candidate : laneToWorld(open.along, open.across);
-    if (Math.hypot(point.x - hero.x, point.y - hero.y) <= travel + EPSILON) return point;
+    if (Math.hypot(point.x - hero.x, point.y - hero.y) > travel + EPSILON) continue;
+    if (treeFree(point)) return point;
   }
-  return { x: hero.x, y: hero.y };
+  return treeFree(hero) ? { x: hero.x, y: hero.y } : null;
 }
 
 function axisTimes(start, delta, min, max) {

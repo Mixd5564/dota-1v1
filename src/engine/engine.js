@@ -11,7 +11,7 @@ import { aggroNeutralCamp, removeDeadNeutrals, spawnNeutralCamps, updateNeutralS
 import { activateGlyph, refillGlyph, updateFortification } from './glyph.js';
 import { gainGraftFlesh, isPudge } from './heroes/pudge.js';
 import { canCastPudge, canDismemberTarget, castPudge, getPudgeAbilityStats, isRestrained } from './heroes/pudgeCombat.js';
-import { addItemEffect, buyItem, canBuyItem, castTreeItem, consumeItemCharge, getAvailableItems, getTreeItem, ITEMS, moveItem, sellItem, useItem } from './items.js';
+import { addItemEffect, assembleShopItems, buyItem, canBuyItem, castTreeItem, consumeItemCharge, getAvailableItems, getTreeItem, isInBaseShop, ITEMS, moveItem, sellItem, useItem } from './items.js';
 import { getBlinkDestination, isWardPointWalkable, laneToWorld } from './map.js';
 import { clearPath, distanceBetween, setPath } from './movement.js';
 import { grantXp } from './progression.js';
@@ -43,6 +43,9 @@ function clamp(value, min, max) {
 
 export function createEngine({ random = Math.random, botEnabled = true, mode, botDifficulty, skipPrematch, winCondition, radiantHeroId, direHeroId } = {}) {
   const state = createGameState({ mode, botDifficulty, skipPrematch, winCondition, radiantHeroId, direHeroId });
+  const shopPurchases = new WeakMap();
+  const quickbuySignals = new WeakMap();
+  const baseCraftVisitors = new WeakSet();
   let bot;
   let paused = false;
 
@@ -99,6 +102,7 @@ export function createEngine({ random = Math.random, botEnabled = true, mode, bo
     if (!unit) return;
     cancelTpOrder(unit);
     halt(unit);
+    if (unit.modifiers.rot) unit.modifiers.rot.audioSuppressed = true;
     unit.holdPosition = false;
   }
 
@@ -129,11 +133,12 @@ export function createEngine({ random = Math.random, botEnabled = true, mode, bo
       }
       return false;
     }
-    breakInvisibility(unit);
     if (slot === 'D') {
       activateFeast(state, unit, cast);
+      breakInvisibility(unit);
       return true;
     }
+    breakInvisibility(unit);
     halt(unit);
     unit.casting = cast;
     queueSound(state, slot === 'R' ? 'requiem_cast' : 'raze_cast', unit);
@@ -157,12 +162,23 @@ export function createEngine({ random = Math.random, botEnabled = true, mode, bo
     return true;
   }
 
-  function buy(heroId, itemId, delivery = false) {
+  function buy(heroId, itemId, delivery = false, completeRecipe = false, sound = 'buy') {
     const unit = getHero(heroId);
-    const bought = buyItem(unit, itemId, state, delivery);
+    const bought = buyItem(unit, itemId, state, delivery, completeRecipe);
     if (bought && unit.quickbuyTarget === itemId) unit.quickbuyTarget = null;
-    if (unit && (state.mode === 'multiplayer' || unit.team === 'radiant') && Object.hasOwn(ITEMS, itemId)) queueSound(state, bought ? 'buy' : 'error', unit);
+    if (unit && (state.mode === 'multiplayer' || unit.team === 'radiant') && Object.hasOwn(ITEMS, itemId)) queueSound(state, bought ? sound : 'error', unit);
     return bought;
+  }
+
+  function buyShopItem(heroId, itemId) {
+    const hero = getHero(heroId);
+    if (!hero || !Object.hasOwn(ITEMS, itemId)) return false;
+    if (!shopPurchases.has(hero)) shopPurchases.set(hero, new Map());
+    const purchases = shopPurchases.get(hero);
+    if (state.matchTime - (purchases.get(itemId) ?? -Infinity) < .32) return false;
+    if (!buy(heroId, itemId, false, true)) return false;
+    purchases.set(itemId, state.matchTime);
+    return true;
   }
 
   function pinQuickbuy(itemId, heroId = state.hero.id) {
@@ -180,7 +196,27 @@ export function createEngine({ random = Math.random, botEnabled = true, mode, bo
     const next = itemId ?? getNextAffordableQuickbuyItem(target, owned, hero.gold,
       (id) => canBuyItem(hero, id, state));
     if (!next || !isQuickbuyStepReady(target, next, getQuickbuyComponents(target, owned))) return false;
-    return buy(hero.id, next);
+    return buy(hero.id, next, false, false, 'quickbuy_confirm');
+  }
+
+  function notifyQuickbuy(hero) {
+    const target = hero.quickbuyTarget;
+    if (!target) {
+      quickbuySignals.delete(hero);
+      return;
+    }
+    const owned = getAvailableItems(hero, state);
+    const components = getQuickbuyComponents(target, owned);
+    const recipe = [target, ...components].join(':');
+    let signal = quickbuySignals.get(hero);
+    if (signal?.recipe !== recipe) {
+      signal = { recipe, steps: new Set() };
+      quickbuySignals.set(hero, signal);
+    }
+    const next = getNextAffordableQuickbuyItem(target, owned, hero.gold, (id) => canBuyItem(hero, id, state));
+    if (!next || signal.steps.has(next)) return;
+    signal.steps.add(next);
+    queueSound(state, 'quickbuy_available', hero);
   }
 
   function sell(heroId, slotIndex, location) {
@@ -267,7 +303,8 @@ export function createEngine({ random = Math.random, botEnabled = true, mode, bo
 
   function issueGrenadeCommand(slot, x, y, heroId = state.hero.id) {
     const hero = getControlledHero(heroId);
-    if (!hero || useItem(state, hero, slot) !== 'grenadePlacement' || !Number.isFinite(x) || !Number.isFinite(y)
+    if (hero?.inventory[slot]?.id !== 'blood_grenade' || !Number.isFinite(x) || !Number.isFinite(y)
+      || useItem(state, hero, slot) !== 'grenadePlacement'
       || x < 0 || y < 0 || x > WORLD.width || y > WORLD.height) return false;
     const spec = ITEMS.blood_grenade;
     const remainingDistance = Math.hypot(x - hero.x, y - hero.y);
@@ -292,7 +329,7 @@ export function createEngine({ random = Math.random, botEnabled = true, mode, bo
   function issueCycloneCommand(slot, targetId, heroId = state.hero.id) {
     const hero = getHero(heroId);
     const target = state.entities[targetId ?? heroId];
-    if (!hero || useItem(state, hero, slot) !== 'cycloneTarget' || !target?.alive
+    if (hero?.inventory[slot]?.id !== 'cyclone' || useItem(state, hero, slot) !== 'cycloneTarget' || !target?.alive
       || (target.type !== 'hero' && target.type !== 'neutral')
       || target.modifiers.cyclone) return false;
     const spec = ITEMS.cyclone;
@@ -319,6 +356,7 @@ export function createEngine({ random = Math.random, botEnabled = true, mode, bo
     cancelTpOrder(target);
     target.modifiers.cyclone = { remaining: spec.duration, duration: spec.duration, attackerId: hero.id, self: hero === target };
     state.projectiles = state.projectiles.filter(({ targetId }) => targetId !== target.id);
+    queueSound(state, 'cyclone', target);
     aggroNeutralCamp(state, target, hero);
     return true;
   }
@@ -332,7 +370,7 @@ export function createEngine({ random = Math.random, botEnabled = true, mode, bo
     const hero = getControlledHero(heroId);
     const item = hero?.inventory[slot];
     if (!hero?.alive || hero.tpChannel || item?.id !== 'blink_dagger' || !isItemEnabled(item) || item.cooldown > 0) return false;
-    const destination = getBlinkDestination(hero, x, y);
+    const destination = getBlinkDestination(hero, x, y, state.trees);
     if (!destination) return false;
     breakInvisibility(hero);
     const origin = { x: hero.x, y: hero.y, team: hero.team };
@@ -529,6 +567,10 @@ export function createEngine({ random = Math.random, botEnabled = true, mode, bo
       bot?.update(step);
       updateCouriers(state, step);
       for (const hero of heroes) {
+        if (hero.alive && hero.stash.some(Boolean) && isInBaseShop(hero)) {
+          if (!baseCraftVisitors.has(hero)) assembleShopItems(hero, state);
+          baseCraftVisitors.add(hero);
+        } else baseCraftVisitors.delete(hero);
         const order = hero.treeOrder ?? hero.wardOrder ?? hero.itemOrder;
         if (order && !isApproachValid(hero, order)) halt(hero);
       }
@@ -558,6 +600,9 @@ export function createEngine({ random = Math.random, botEnabled = true, mode, bo
           if (rune && !state.hooks.some((hook) => hook.runeId === rune.id)) tryPickupRune(hero, rune);
         }
       }
+    }
+    if (!state.matchResult) {
+      for (const hero of heroes) if (hero === state.hero || state.mode === 'multiplayer') notifyQuickbuy(hero);
     }
   }
 
@@ -681,8 +726,13 @@ export function createEngine({ random = Math.random, botEnabled = true, mode, bo
       hero.joystick = { ...intent, until: state.matchTime + JOYSTICK_LEASE };
       return true;
     },
-    buyItem: buy, pinQuickbuy, buyQuickbuy,
-    clearQuickbuy(heroId = state.hero.id) { const hero = getHero(heroId); if (hero) hero.quickbuyTarget = null; },
+    buyItem: buy, buyShopItem, pinQuickbuy, buyQuickbuy,
+    clearQuickbuy(heroId = state.hero.id) {
+      const hero = getHero(heroId);
+      if (!hero) return;
+      hero.quickbuyTarget = null;
+      quickbuySignals.delete(hero);
+    },
     sellItem: sell,
     moveItem: (heroId, from, to) => moveItem(state, getHero(heroId), from, to),
     useItem: (heroId, slotIndex) => useItem(state, getHero(heroId), slotIndex),
@@ -705,7 +755,9 @@ export function createEngine({ random = Math.random, botEnabled = true, mode, bo
       const hero = getHero(heroId);
       const learned = learnAbility(hero, abilityKey);
       if (learned && abilityKey === 'feast' && hero.modifiers.feast) syncAttackCooldown(hero);
-      if (!learned && hero && (state.mode === 'multiplayer' || hero.team === 'radiant') && Object.hasOwn(hero.abilities, abilityKey)) queueSound(state, 'error', hero);
+      if (hero && (state.mode === 'multiplayer' || hero.team === 'radiant') && Object.hasOwn(hero.abilities, abilityKey)) {
+        queueSound(state, learned ? 'ability_level' : 'error', hero);
+      }
       return learned;
     },
     getEnemyAt: (x, y) => getTargetAt(x, y),

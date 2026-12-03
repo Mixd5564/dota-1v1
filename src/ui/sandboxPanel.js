@@ -39,11 +39,12 @@ export const SANDBOX_MARKUP = `
     </div>
   </details>`;
 
-export function createSandboxPanel(root, engine, onReset, isMobile = () => false) {
+export function createSandboxPanel(root, engine, onReset, isMobile = () => false, onExpand = () => {}) {
   const panel = root.querySelector('.sandbox-panel');
   const summary = panel.querySelector('summary');
   const location = root.querySelector('.sandbox-location');
   let mobileLayout = false;
+  panel.addEventListener('toggle', () => { if (panel.open && isMobile()) onExpand(); });
   root.querySelector('.sandbox-close').addEventListener('click', () => {
     panel.open = false;
     summary.focus();

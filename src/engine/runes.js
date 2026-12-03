@@ -111,6 +111,6 @@ export function pickupRune(state, hero, rune, hooked = false) {
     expiresAt: state.matchTime + ITEM_EFFECT_DURATION });
   state.runes[index] = null;
   state.matchStats[hero.team].runesPicked++;
-  queueSound(state, 'rune_pickup', { team: hero.team, x: rune.x, y: rune.y });
+  queueSound(state, 'rune_pickup', { team: hero.team, x: rune.x, y: rune.y }, false, bottle ? { variant: 'bottle' } : undefined);
   return true;
 }

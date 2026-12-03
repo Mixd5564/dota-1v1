@@ -518,7 +518,7 @@ export function createHUD(root, engine, onRematch = () => {}, {
   const matchTools = root.querySelector('.match-tools');
   const heroConsole = root.querySelector('.hero-console');
   const economyDock = root.querySelector('.economy-dock');
-  const sandboxPanel = createSandboxPanel(root, engine, onRematch, isMobile);
+  const sandboxPanel = createSandboxPanel(root, engine, onRematch, isMobile, closeAbilityDescription);
   let inspectedId = null, inspectedForHero = null;
   const talentPanel = createTalentPanel(root, engine, () => Boolean(inspectedUnit()), settings);
   function inspect(id) {
@@ -601,6 +601,7 @@ export function createHUD(root, engine, onRematch = () => {}, {
     const previous = shopOpen;
     shopOpen = open && !engine.state.matchResult && !modal.open;
     shopPanel.hidden = !shopOpen;
+    if (shopOpen && !previous) closeAbilityDescription();
     if (!shopOpen && previous) drawShop.dismissDescription();
     if (!shopOpen && shopPanel.contains?.(root.ownerDocument?.activeElement)) root.ownerDocument.activeElement.blur();
     shopToggle.setAttribute('aria-expanded', String(shopOpen));
@@ -618,6 +619,11 @@ export function createHUD(root, engine, onRematch = () => {}, {
     mobileDescription.classList.toggle('mobile-description', true);
     root.classList.toggle('descriptions-dismissed', false);
   }
+  function closeAbilityDescription() {
+    mobileDescription?.classList.toggle('mobile-description', false);
+    mobileDescription = null;
+    root.classList.toggle('descriptions-dismissed', true);
+  }
   bindPress(innateEffect.querySelector('.effect-icon'), () => {
     if (isMobile()) showMobileDescription(innateEffect);
   }, isMobile);
@@ -633,9 +639,7 @@ export function createHUD(root, engine, onRematch = () => {}, {
         .some((tip) => tip.checkVisibility?.({ visibilityProperty: true })
           ?? (tip.getClientRects().length > 0 && getComputedStyle(tip).visibility === 'visible'));
     talentPanel.close();
-    mobileDescription?.classList.toggle('mobile-description', false);
-    mobileDescription = null;
-    root.classList.toggle('descriptions-dismissed', true);
+    closeAbilityDescription();
     const focused = root.ownerDocument?.activeElement;
     if (focused?.closest?.(tooltipTriggers) && root.contains(focused)) focused.blur();
     return open;
@@ -683,7 +687,7 @@ export function createHUD(root, engine, onRematch = () => {}, {
       suppressItemClick = dragged.button;
       const target = dropTarget(event);
       const hero = engine.state.hero;
-      if (target && hero[dragged.ref.storage][dragged.ref.slot]?.id === dragged.itemId) {
+      if (target && hero[dragged.ref.storage][dragged.ref.slot] === dragged.item) {
         engine.moveItem(hero.id, dragged.ref, itemSlots.get(target));
       }
     }
@@ -696,7 +700,7 @@ export function createHUD(root, engine, onRematch = () => {}, {
       suppressItemClick = null;
       const item = engine.state.hero[storage][slot];
       if (event.button !== 0 || !item || !canDragItems()) return;
-      dragged = { ref, button, itemId: item.id, pointerId: event.pointerId, x: event.clientX, y: event.clientY, active: false };
+      dragged = { ref, button, item, pointerId: event.pointerId, x: event.clientX, y: event.clientY, active: false };
     });
     for (const type of ['pointercancel', 'lostpointercapture']) button.addEventListener(type, (event) => {
       if (dragged?.pointerId === event.pointerId) resetItemDrag();

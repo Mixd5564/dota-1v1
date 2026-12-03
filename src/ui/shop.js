@@ -1,7 +1,6 @@
 import { AGHANIM } from '../engine/config.js';
 import { isPudge, PUDGE } from '../engine/heroes/pudge.js';
 import { canBuyItem, getAvailableItems, getItemPrice, hasPendingShard, isInBaseShop, ITEMS, TREAD_COMPONENTS, UPGRADE_COMPONENTS } from '../engine/items.js';
-import { getQuickbuyComponents } from '../engine/quickbuy.js';
 import { WARD_ITEM } from '../engine/wards.js';
 import { attachIconFallbacks, getItemIcon, iconMarkup } from './icons.js';
 import { escapeLabel } from './labels.js';
@@ -20,8 +19,6 @@ const STAT_LABELS = { maxHp: 'макс. HP', maxMana: 'макс. маны', hpRe
 const RATE_LABELS = { maxManaRate: 'макс. маны', moveSpeedRate: 'скорости передвижения',
   spellAmp: 'урона заклинаний', manaRestoration: 'восстановления маны', healthRestoration: 'восстановления HP',
   slowResistance: 'сопротивления замедлениям', manaCostReduction: 'к расходу маны', castSpeed: 'скорости каста' };
-const DISCOUNTED_ITEMS = new Set(['power_treads', 'phase_boots', 'arcane_boots',
-  'kaya_and_sange', 'sange_and_yasha', 'yasha_and_kaya']);
 
 export function itemStatsText({ stats } = {}) {
   return Object.entries(stats ?? {}).map(([id, value]) => RATE_LABELS[id]
@@ -166,28 +163,12 @@ export function createShop(root, engine, fields) {
     purchase(id);
   });
 
-  function recipePurchase(id, hero) {
-    if (DISCOUNTED_ITEMS.has(id)) return null;
-    if (!ITEMS[UPGRADE_COMPONENTS[id]?.at(-1)]?.recipeFor) return null;
-    return getQuickbuyComponents(id, getAvailableItems(hero, engine.state).filter((item) => item.id !== id));
-  }
-
-  function canPurchaseParts(parts, hero) {
-    return parts.length > 0 && hero.gold >= parts.reduce((total, part) => total + ITEMS[part].cost, 0)
-      && canBuyItem(hero, parts[0], engine.state);
-  }
-
   function purchase(id) {
-    const hero = engine.state.hero;
-    const parts = recipePurchase(id, hero);
-    if (parts === null) engine.buyItem(hero.id, id);
-    else if (canPurchaseParts(parts, hero)) {
-      for (const part of parts) if (!engine.buyItem(hero.id, part)) break;
-    }
+    engine.buyShopItem(engine.state.hero.id, id);
   }
 
   function drawTree(hero) {
-    const owned = [...hero.inventory, ...hero.backpack, ...hero.stash].filter(Boolean).map(({ id }) => id);
+    const owned = getAvailableItems(hero, engine.state).map(({ id }) => id);
     const parts = (UPGRADE_COMPONENTS[selected] ?? []).map((id) => {
       const index = owned.indexOf(id);
       if (index >= 0) owned.splice(index, 1);
@@ -235,15 +216,14 @@ export function createShop(root, engine, fields) {
       if (fields[`shop-desc-${id}`].textContent !== description) fields[`shop-desc-${id}`].textContent = description;
     }
     for (const { id, button, price } of purchases) {
-      const parts = recipePurchase(id, hero);
-      button.dataset.purchasable = String(parts ? canPurchaseParts(parts, hero) : canBuyItem(hero, id, state));
+      button.dataset.purchasable = String(canBuyItem(hero, id, state, false, true));
       if (id === AGHANIM.shard.id) {
         const status = hero.hasAghsShard ? 'Активно' : hasPendingShard(hero, state) ? 'Куплено'
           : state.matchTime < 0 ? 'С 0:00' : '';
         button.setAttribute('aria-disabled', String(Boolean(status)));
         fields['shop-shard-status'].textContent = status;
         price.textContent = status || ITEMS[id].cost;
-      } else price.textContent = DISCOUNTED_ITEMS.has(id) ? getItemPrice(hero, id, state) : ITEMS[id].cost;
+      } else price.textContent = getItemPrice(hero, id, state, true);
     }
     drawTree(hero);
   }

@@ -183,9 +183,7 @@ test('moving an explicit recipe from stash can use a live backpack component wit
   assert.equal(hero.stash[2].id, 'recipe_magic_wand');
   place(state.map.bases[0]);
   assert.ok(move('stash', 0, 'backpack', 1));
-  assert.ok(move('stash', 1, 'backpack', 2));
-  assert.ok(move('stash', 2, 'inventory', 0));
-  assert.equal(hero.stash[0], null);
+  assert.ok(hero.stash.every((item) => item === null));
   assert.ok(hero.backpack.every((item) => item === null));
   assert.equal(hero.inventory[0].id, 'magic_wand');
   assert.equal(hero.inventory[0].charges, 8);

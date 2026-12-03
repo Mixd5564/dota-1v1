@@ -25,7 +25,8 @@ export function getTpTargets(state, hero) {
 }
 
 export function canCastTp(state, hero) {
-  return Boolean(hero?.alive && !hero.modifiers.fear && !hero.tpChannel && hero.tpSlot.charges > 0
+  return Boolean(hero?.alive && !hero.modifiers.fear && !hero.modifiers.cyclone && !hero.modifiers.hookPull
+    && !hero.modifiers.dismembered && !hero.modifiers.stun && !hero.tpChannel && hero.tpSlot.charges > 0
     && (isWtfMode(state, hero) || (hero.tpSlot.cooldown === 0 && hero.mana >= getManaCost(hero, TP_MANA))));
 }
 
@@ -50,8 +51,9 @@ export function startTp(state, hero, x, y) {
     hero.tpSlot.cooldown = getCooldown(hero, TP_COOLDOWN);
   }
   hero.tpSlot.fullSellTimer = 0;
-  hero.tpChannel = { destination, remaining: TP_DURATION };
+  hero.tpChannel = { destination, targetId: target.id, remaining: TP_DURATION };
   queueSound(state, TP_CHANNEL_SOUND, hero);
+  queueSound(state, 'tp_start', hero);
   return true;
 }
 
@@ -75,6 +77,10 @@ export function finishTp(state, hero, completed = false) {
 
 export function advanceTp(state, hero, dt) {
   if (!hero.tpChannel) return;
+  if (!state.entities[hero.tpChannel.targetId]?.alive) {
+    finishTp(state, hero);
+    return;
+  }
   hero.tpChannel.remaining -= dt;
   if (hero.tpChannel.remaining <= EPSILON) finishTp(state, hero, true);
 }

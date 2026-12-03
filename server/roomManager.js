@@ -83,7 +83,7 @@ export function createRoomManager({ graceMs = 45000, loadTimeoutMs = 15000, pick
     p.timer = setTimeout(() => leave(p), graceMs);
   }
   function handle(socket, msg) {
-    if (!msg || typeof msg !== 'object') return;
+    if (typeof msg?.type !== 'string') return;
     const error = (message) => socket.send(JSON.stringify({ type: 'error', message }));
     if (msg.type === 'ping') {
       if (Number.isFinite(msg.time)) socket.send(JSON.stringify({ type: 'pong', time: msg.time }));

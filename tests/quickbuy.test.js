@@ -44,7 +44,9 @@ test('Quickbuy assembles using inventory, stash and courier without double-payin
   const wand = hero.inventory.find((item) => item?.id === 'magic_wand');
   assert.equal(wand.charges, 7);
   assert.equal(hero.quickbuyTarget, null);
-  assert.equal(engine.consumeSoundEvents().filter(({ id }) => id === 'buy').length, 4);
+  const sounds = engine.consumeSoundEvents();
+  assert.equal(sounds.filter(({ id }) => id === 'buy').length, 1);
+  assert.equal(sounds.filter(({ id }) => id === 'quickbuy_confirm').length, 3);
 });
 
 test('direct target purchases clear Quickbuy and repeated TP purchases respect shop location', () => {

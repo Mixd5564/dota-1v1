@@ -194,6 +194,7 @@ test('Branch, Wand and Wraith Band apply their attribute-derived resource, armor
 
 test('Blink crosses cliffs, snaps blocked landings, clears orders and applies the overshoot penalty', () => {
   const { engine, state, hero } = setup();
+  state.trees = [];
   engine.buyItem(hero.id, 'blink_dagger');
   const item = hero.inventory[0];
   const start = laneToWorld(0, 270);

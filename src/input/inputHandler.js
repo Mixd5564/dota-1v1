@@ -1,7 +1,7 @@
 import { getManaCost } from '../engine/modifiers.js';
 import { ABILITY_KEYS } from '../engine/abilities.js';
 import { isPudge, PUDGE } from '../engine/heroes/pudge.js';
-import { canCastPudge } from '../engine/heroes/pudgeCombat.js';
+import { canCastPudge, isRestrained } from '../engine/heroes/pudgeCombat.js';
 import { isItemEnabled, isWtfMode } from '../engine/config.js';
 import { canCastTp, TP_DOUBLE_PRESS_MS, TP_SCROLL } from '../engine/tp.js';
 import { isHoverTarget } from '../engine/targeting.js';
@@ -10,13 +10,13 @@ import { getTreeItem, ITEMS } from '../engine/items.js';
 import { getInspectableUnit, isEntityVisible, isPointVisible } from '../engine/vision.js';
 import { getWardItem } from '../engine/wards.js';
 import { createSettingsStore, isTalentBind, matchKeyboardEvent, matchMouseEvent, TALENT_BINDS } from '../settings/settingsStore.js';
-import { biteTarget } from './abilityAim.js';
+import { biteTarget, canSelfCastItem, selfCastItem } from './abilityAim.js';
 
 const HOLD_MS = 180;
 const PULSE_MS = 450;
 const RIGHT_REPEAT_MS = 95;
 const RIGHT_MARKER_MS = 250;
-const PLANT_DOUBLE_PRESS_MS = 300;
+const ITEM_DOUBLE_PRESS_MS = 320;
 
 export function createInputHandler(canvas, engine, camera, hud, {
   settings = hud?.settings ?? createSettingsStore(),
@@ -38,22 +38,28 @@ export function createInputHandler(canvas, engine, camera, hud, {
   let aimedAbility = null;
   let selection = null;
   let lastTpAt = -Infinity;
-  let lastPlantAt = -Infinity;
+  let lastItemAt = -Infinity;
+  let lastConsumable;
   let pulseUntil = -Infinity;
   let observedHero = engine.state.hero;
   let wasAlive = observedHero.alive;
   const blocked = () => isMobile() || hud?.menuOpen || hud?.settingsOpen || engine.paused || Boolean(engine.state.matchResult);
 
   const stopRightRepeat = () => { rightRepeat = null; };
-  settings.subscribe(({ autoRepeatRightClick }) => {
+  let quickcast = settings.getSettings().quickcastHook;
+  settings.subscribe(({ autoRepeatRightClick, quickcastHook }) => {
     if (!autoRepeatRightClick) stopRightRepeat();
+    if (quickcast !== quickcastHook) {
+      cancelAim();
+      quickcast = quickcastHook;
+    }
   });
 
   function cancelAim() {
     aimedItem = null;
     aimedAbility = null;
     lastTpAt = -Infinity;
-    lastPlantAt = -Infinity;
+    lastItemAt = -Infinity;
     setAttackMoveMode(false);
   }
 
@@ -64,50 +70,52 @@ export function createInputHandler(canvas, engine, camera, hud, {
       aimedItem = null;
       aimedAbility = null;
       lastTpAt = -Infinity;
-      lastPlantAt = -Infinity;
+      lastItemAt = -Infinity;
     }
     canvas.style.cursor = active || aimedItem || aimedAbility ? 'crosshair' : '';
   }
 
-  function activateItem(slot) {
+  function activateItem(slot, selfCast = false) {
     if (blocked()) return;
-    if (aimedAbility) cancelAim();
     const hero = engine.state.hero;
     const item = hero.inventory[slot];
+    const previous = aimedItem;
+    const time = now();
+    const doublePress = time - lastItemAt <= ITEM_DOUBLE_PRESS_MS;
+    cancelAim();
+    stopRightRepeat();
+    const consumable = item?.id === 'salve' || item?.id === 'clarity';
+    if (consumable && item === lastConsumable?.item && time - lastConsumable.time <= ITEM_DOUBLE_PRESS_MS) return;
     const mode = engine.useItem(hero.id, slot);
-    const same = aimedItem?.mode === mode && aimedItem?.slot === slot && aimedItem?.item === item;
-    const doubleCast = mode === 'treePlacement' || mode === 'cycloneTarget';
-    if (doubleCast && same
-      && now() - lastPlantAt <= PLANT_DOUBLE_PRESS_MS) {
-      const applied = mode === 'treePlacement' ? engine.issueQuickPlantCommand(slot) : engine.issueCycloneCommand(slot, null);
-      if (applied) cancelAim();
-      else lastPlantAt = -Infinity;
+    if (consumable && mode === true) lastConsumable = { item, time };
+    const same = previous?.mode === mode && previous?.slot === slot && previous?.item === item;
+    const doubleCast = canSelfCastItem(mode);
+    if (doubleCast && (selfCast || (same && doublePress))) {
+      selfCastItem(engine, mode, slot);
       return;
     }
     if (['wardPlacement', 'blinkPlacement', 'treeTarget', 'treePlacement', 'cycloneTarget', 'grenadePlacement'].includes(mode)) {
-      stopRightRepeat();
       aimedItem = same && !doubleCast ? null : { slot, mode, item };
-      lastTpAt = -Infinity;
-      lastPlantAt = doubleCast ? now() : -Infinity;
+      lastItemAt = doubleCast ? time : -Infinity;
       setAttackMoveMode(false);
     }
   }
 
-  function activateTp(hotkey = false) {
-    if (blocked() || !canCastTp(engine.state, engine.state.hero)) return;
+  function activateTp(hotkey = false, selfCast = false) {
+    if (blocked()) return;
     stopRightRepeat();
     const time = now();
-    if (hotkey && aimedItem?.mode === 'tp' && time - lastTpAt <= TP_DOUBLE_PRESS_MS) {
-      engine.issueTpToFountain();
-      cancelAim();
+    const same = aimedItem?.mode === 'tp';
+    const doublePress = time - lastTpAt <= TP_DOUBLE_PRESS_MS;
+    cancelAim();
+    if (!canCastTp(engine.state, engine.state.hero)) return;
+    if (selfCast || (same && doublePress)) {
+      selfCastItem(engine, 'tp');
       return;
     }
-    if (!hotkey && aimedItem?.mode === 'tp') {
-      cancelAim();
-      return;
-    }
+    if (!hotkey && same) return;
     aimedItem = { mode: 'tp' };
-    lastTpAt = hotkey ? time : -Infinity;
+    lastTpAt = time;
     setAttackMoveMode(false);
   }
 
@@ -173,17 +181,17 @@ export function createInputHandler(canvas, engine, camera, hud, {
     if (blocked()) return;
     const { state } = engine;
     const { hero } = state;
+    const previous = aimedAbility;
+    cancelAim();
+    stopRightRepeat();
     if (isPudge(hero) && (slot === 'Q' || slot === 'R')) {
       if (!canCastPudge(state, hero, slot)) return;
-      const previous = aimedAbility;
-      cancelAim();
-      stopRightRepeat();
       if (slot === 'Q' && settings.getSettings().quickcastHook) commitAbility(slot, pointer ?? edgePointer);
       else if (previous !== slot) {
         aimedAbility = slot;
         canvas.style.cursor = 'crosshair';
       }
-    } else if (engine.castAbility(hero.id, slot)) stopRightRepeat();
+    } else engine.castAbility(hero.id, slot);
   }
 
   function runBinding(event, matches, source) {
@@ -197,7 +205,12 @@ export function createInputHandler(canvas, engine, camera, hud, {
         return true;
       }
     }
-    const action = Object.keys(binds).find((id) => !isTalentBind(id) && matches(event, binds[id]));
+    let action = Object.keys(binds).find((id) => !isTalentBind(id) && matches(event, binds[id]));
+    const selfCast = !action && event.altKey && !event.ctrlKey;
+    if (selfCast) {
+      const bare = { code: event.code, button: event.button, shiftKey: event.shiftKey, metaKey: event.metaKey };
+      action = Object.keys(binds).find((id) => (id.startsWith('item') || id === 'tpScroll') && matches(bare, binds[id]));
+    }
     if (!action || (event.ctrlKey && !action.startsWith('ability'))) return false;
     event.preventDefault();
     if (event.repeat) return true;
@@ -209,13 +222,13 @@ export function createInputHandler(canvas, engine, camera, hud, {
         if (key) engine.levelUpAbility(id, key);
       } else activateAbility(slot);
     } else if (action.startsWith('item')) {
-      activateItem(Number(action.at(-1)));
+      activateItem(Number(action.at(-1)), selfCast);
     } else if (action === 'tpScroll') {
-      activateTp(true);
+      activateTp(true, selfCast);
     } else if (action === 'quickbuy') {
       engine.buyQuickbuy();
     } else if (action === 'buyTp') {
-      engine.buyItem(id, TP_SCROLL);
+      engine.buyShopItem(id, TP_SCROLL);
     } else if (action === 'courierDeliver') {
       engine.commandCourierDeliver(engine.state.hero.team);
     } else if (action === 'attackMove') {
@@ -278,6 +291,11 @@ export function createInputHandler(canvas, engine, camera, hud, {
       && pointer && !drag && !aimedItem && !aimedAbility && !attackMoveMode && hero.alive && !hero.casting && !hero.tpChannel;
   }
 
+  function hasAimedOrder() {
+    const hero = engine.state.hero;
+    return hero.hasAimedOrder || hero.treeOrder || hero.wardOrder || hero.itemOrder || hero.dismemberOrder;
+  }
+
   canvas.addEventListener('mousedown', (event) => {
     if (event.button !== 2 || blocked()) return;
     if (typeof event.altKey === 'boolean') altPressed = event.altKey;
@@ -286,6 +304,10 @@ export function createInputHandler(canvas, engine, camera, hud, {
     stopRightRepeat();
     if (aimedItem || aimedAbility) {
       cancelAim();
+      return;
+    }
+    if (hasAimedOrder()) {
+      engine.issueStopCommand();
       return;
     }
     setAttackMoveMode(false);
@@ -392,8 +414,9 @@ export function createInputHandler(canvas, engine, camera, hud, {
   }
 
   events.addEventListener('keydown', (event) => {
-    const editing = event.target?.matches?.('input, textarea, select, [contenteditable]');
-    if (editing && event.code !== 'Escape' && event.code !== 'F9') return;
+    const textField = 'input, textarea, select, [contenteditable]:not([contenteditable="false"])';
+    const editing = event.target?.closest?.(textField) || event.target?.matches?.(textField);
+    if (editing && event.code !== 'Escape') return;
     if (!blocked() && engine.state.hero.alive && (event.altKey || event.code === 'AltLeft' || event.code === 'AltRight')) {
       altPressed = true;
       hud?.setAltPressed?.(true);
@@ -417,7 +440,7 @@ export function createInputHandler(canvas, engine, camera, hud, {
           return;
         } else if (hud?.inspectedUnit) {
           hud.inspect(null);
-        } else if (engine.state.hero.treeOrder) {
+        } else if (hasAimedOrder()) {
           engine.issueStopCommand();
         } else if (hud?.shopOpen) hud.closeShop();
         else if (attackMoveMode) setAttackMoveMode(false);
@@ -460,6 +483,7 @@ export function createInputHandler(canvas, engine, camera, hud, {
     selection = null;
     pulseUntil = -Infinity;
     cancelAim();
+    lastConsumable = null;
     altPressed = false;
     hud?.setAltPressed?.(false);
     hud?.resetItemDrag?.();
@@ -467,6 +491,9 @@ export function createInputHandler(canvas, engine, camera, hud, {
     drag = null;
   }
   events.addEventListener('blur', reset);
+  events.document?.addEventListener('visibilitychange', () => {
+    if (events.document.hidden) reset();
+  });
 
   return {
     activateAbility,
@@ -523,7 +550,8 @@ export function createInputHandler(canvas, engine, camera, hud, {
       observedHero = hero;
       wasAlive = hero.alive;
       if (blocked()) return;
-      if (hero.modifiers.cyclone || (hero.modifiers.fear && aimedItem?.mode !== 'cycloneTarget')) {
+      if (hero.modifiers.cyclone || hero.modifiers.stun || isRestrained(hero)
+        || (hero.modifiers.fear && aimedItem?.mode !== 'cycloneTarget')) {
         if (aimedItem || attackMoveMode) cancelAim();
       }
       if (aimedItem) {

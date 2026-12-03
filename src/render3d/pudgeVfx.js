@@ -57,6 +57,8 @@ function stainMap() {
 }
 
 export function createPudgeVfx(scene) {
+  const group = new T.Group();
+  scene.add(group);
   const pose = new T.Object3D();
   const start = new T.Vector3(), end = new T.Vector3(), delta = new T.Vector3();
   const xAxis = new T.Vector3(1, 0, 0);
@@ -78,13 +80,13 @@ export function createPudgeVfx(scene) {
     mesh.instanceMatrix.setUsage(T.DynamicDrawUsage);
     mesh.frustumCulled = false;
     mesh.count = 0;
-    scene.add(mesh);
+    group.add(mesh);
     return mesh;
   }
   function mesh(geometry, material) {
     const part = new T.Mesh(geometry, material);
     part.visible = false;
-    scene.add(part);
+    group.add(part);
     return part;
   }
   const hooks = Array.from({ length: 2 }, () => ({
@@ -333,5 +335,19 @@ export function createPudgeVfx(scene) {
     for (const batch of [red, blue, gold, heal, cuts, fog, flies]) if (batch.count) batch.instanceMatrix.needsUpdate = true;
     if (fog.count) cloudStyle.needsUpdate = true;
   }
-  return { draw, clear };
+  function dispose() {
+    group.removeFromParent();
+    const geometries = new Set(), materials = new Set();
+    for (const mesh of group.children) {
+      mesh.dispose?.();
+      geometries.add(mesh.geometry);
+      materials.add(mesh.material);
+    }
+    for (const geometry of geometries) geometry.dispose();
+    for (const material of materials) material.dispose();
+    fog.material.uniforms.fogMap.value?.dispose();
+    bloodMap?.dispose();
+    group.clear();
+  }
+  return { draw, clear, dispose };
 }

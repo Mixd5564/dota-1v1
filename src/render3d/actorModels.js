@@ -320,6 +320,8 @@ function heroModel(root, team, design, low) {
   }));
   motes.frustumCulled = false;
   root.add(motes);
+  root.userData.ownedMaterials = [eyes, core, edges, robe, motes, ...arms.map(({ talons }) => talons)]
+    .map(({ material }) => material);
   root.userData.geometryVariants = variants;
   root.userData.rig = { core, eyes, edges, robe, arms, motes };
 }

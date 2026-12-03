@@ -1,0 +1,450 @@
+import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
+import { once } from 'node:events';
+import { mkdir, mkdtemp, readFile, readdir, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { setTimeout as wait } from 'node:timers/promises';
+import WebSocket from 'ws';
+import { SAMPLE_PATHS } from '../src/audio/samples.js';
+
+const [origin, chrome, output] = process.argv.slice(2);
+assert.ok(origin && chrome && output, 'Pass the production URL, Chrome executable and screenshots directory');
+await mkdir(output, { recursive: true });
+
+async function until(check, label) {
+  const end = Date.now() + 45000;
+  while (Date.now() < end) {
+    const result = await check();
+    if (result) return result;
+    await wait(60);
+  }
+  assert.fail(label);
+}
+
+const assets = new URL('../public/assets/', import.meta.url);
+const paths = (await readdir(assets, { recursive: true, withFileTypes: true }))
+  .filter((entry) => entry.isFile() && /\.(glb|png)$/.test(entry.name))
+  .map(({ parentPath, name }) => join(parentPath, name).split(/[\\/]assets[\\/]/).at(-1).replaceAll('\\', '/'))
+  .concat(SAMPLE_PATHS.map((path) => 'sounds/' + path));
+const types = { glb: 'model/gltf-binary', png: 'image/png', wav: 'audio/wav' };
+assert.equal((await fetch(origin)).status, 200);
+assert.deepEqual(await (await fetch(origin + '/health')).json(), { ok: true, version: '5.0.0' });
+for (let index = 0; index < paths.length; index += 12) {
+  await Promise.all(paths.slice(index, index + 12).map(async (path) => {
+    const response = await fetch(origin + '/assets/' + path);
+    assert.equal(response.status, 200, path);
+    assert.equal(response.headers.get('content-type'), types[path.split('.').at(-1)], path);
+    assert.ok((await response.arrayBuffer()).byteLength > 0, path);
+  }));
+}
+assert.equal((await fetch(origin + '/assets/sounds/missing.wav')).status, 404);
+console.log('HTTP', Object.fromEntries(Object.keys(types).map((ext) => [ext, paths.filter((path) => path.endsWith('.' + ext)).length])));
+
+const profile = await mkdtemp(join(tmpdir(), 'dota-wave4-chrome-'));
+const browser = spawn(chrome, [
+  '--headless=new', '--remote-debugging-port=0', '--no-first-run',
+  `--user-data-dir=${profile}`, '--enable-gpu', '--use-angle=d3d11',
+  '--disable-gpu-vsync', '--disable-frame-rate-limit', '--mute-audio', 'about:blank',
+], { stdio: 'ignore' });
+
+function connect(url) {
+  return new Promise((resolve, reject) => {
+    const socket = new WebSocket(url);
+    const messages = [];
+    const handlers = new Map();
+    let pending = 0;
+    socket.on('error', reject);
+    socket.on('message', (data) => {
+      const msg = JSON.parse(data);
+      if (msg.id !== undefined) {
+        const { answer, fail } = handlers.get(msg.id);
+        handlers.delete(msg.id);
+        if (msg.error) fail(new Error(JSON.stringify(msg.error)));
+        else answer(msg.result);
+      } else messages.push(msg);
+    });
+    socket.on('open', () => resolve({
+      messages, socket,
+      send(method, params = {}) {
+        const id = ++pending;
+        return new Promise((answer, fail) => {
+          handlers.set(id, { answer, fail });
+          socket.send(JSON.stringify({ id, method, params }));
+        });
+      },
+    }));
+  });
+}
+
+// Count global DOM listeners and live callbacks without counting DOM nodes owned by each screen.
+function observePage() {
+  const listeners = new Set(), frames = new Set(), timers = new Set(), intervals = new Set(), sockets = new Set();
+  const added = EventTarget.prototype.addEventListener, removed = EventTarget.prototype.removeEventListener;
+  EventTarget.prototype.addEventListener = function (type, listener, options) {
+    if (listener && (this === document || this === window || this.id === 'game')) {
+      const capture = typeof options === 'boolean' ? options : Boolean(options?.capture);
+      if (![...listeners].some((entry) => entry.target === this && entry.type === type && entry.listener === listener && entry.capture === capture)) {
+        listeners.add({ target: this, type, listener, capture });
+      }
+    }
+    return added.call(this, type, listener, options);
+  };
+  EventTarget.prototype.removeEventListener = function (type, listener, options) {
+    const capture = typeof options === 'boolean' ? options : Boolean(options?.capture);
+    for (const entry of listeners) {
+      if (entry.target === this && entry.type === type && entry.listener === listener && entry.capture === capture) listeners.delete(entry);
+    }
+    return removed.call(this, type, listener, options);
+  };
+  for (const [request, cancel, handles, repeat] of [
+    ['requestAnimationFrame', 'cancelAnimationFrame', frames, false],
+    ['setTimeout', 'clearTimeout', timers, false],
+    ['setInterval', 'clearInterval', intervals, true],
+  ]) {
+    const schedule = window[request].bind(window), clear = window[cancel].bind(window);
+    window[request] = (callback, ...args) => {
+      const handle = schedule((...values) => {
+        if (!repeat) handles.delete(handle);
+        callback(...values);
+      }, ...args);
+      handles.add(handle);
+      return handle;
+    };
+    window[cancel] = (handle) => {
+      handles.delete(handle);
+      clear(handle);
+    };
+  }
+  window.WebSocket = class extends WebSocket {
+    constructor(...args) {
+      super(...args);
+      sockets.add(this);
+      this.addEventListener('close', () => sockets.delete(this), { once: true });
+    }
+  };
+  const samplePaths = new WeakMap(), bufferPaths = new WeakMap(), liveAudio = new Set(), plays = [];
+  const originalArrayBuffer = Response.prototype.arrayBuffer;
+  Response.prototype.arrayBuffer = async function () {
+    const buffer = await originalArrayBuffer.call(this);
+    if (this.url.includes('/assets/sounds/')) samplePaths.set(buffer, this.url.split('/assets/sounds/').at(-1));
+    return buffer;
+  };
+  const decoded = new Set(), decode = BaseAudioContext.prototype.decodeAudioData;
+  BaseAudioContext.prototype.decodeAudioData = async function (buffer) {
+    const audio = await decode.call(this, buffer);
+    const path = samplePaths.get(buffer);
+    if (path) {
+      decoded.add(path);
+      bufferPaths.set(audio, path);
+    }
+    return audio;
+  };
+  const start = AudioBufferSourceNode.prototype.start, stop = AudioBufferSourceNode.prototype.stop;
+  AudioBufferSourceNode.prototype.start = function (...args) {
+    const path = bufferPaths.get(this.buffer);
+    if (path) {
+      plays.push(path);
+      liveAudio.add(this);
+      this.addEventListener('ended', () => liveAudio.delete(this), { once: true });
+    }
+    return start.apply(this, args);
+  };
+  AudioBufferSourceNode.prototype.stop = function (...args) {
+    if (!args.length) liveAudio.delete(this);
+    return stop.apply(this, args);
+  };
+  window.releaseAudit = () => ({
+    listeners: listeners.size, raf: frames.size, timers: timers.size, intervals: intervals.size, sockets: sockets.size,
+    decoded: [...decoded].sort(), plays: [...plays], loops: [...liveAudio].filter((source) => source.loop).length,
+  });
+}
+
+let cdp;
+try {
+  const port = await until(async () => (await readFile(join(profile, 'DevToolsActivePort'), 'utf8').catch(() => '')).split('\n')[0], 'Chrome did not start');
+  const [tab] = await (await fetch(`http://127.0.0.1:${port}/json/list`)).json();
+  cdp = await connect(tab.webSocketDebuggerUrl);
+  const { send, messages } = cdp;
+  await send('Page.enable');
+  await send('Runtime.enable');
+  await send('Log.enable');
+  await send('Page.addScriptToEvaluateOnNewDocument', { source: `(${observePage})()` });
+
+  async function evaluate(expression) {
+    const response = await send('Runtime.evaluate', { expression, returnByValue: true, awaitPromise: true });
+    if (response.exceptionDetails) throw new Error(response.exceptionDetails.exception?.description ?? expression);
+    return response.result.value;
+  }
+  let mobile = false;
+  const visible = (selector) => evaluate(`
+    [...document.querySelectorAll(${JSON.stringify(selector)})].some(el => el.checkVisibility({checkOpacity:true, checkVisibilityCSS:true}))
+  `);
+  const own = (selector) => '[data-page]:not([hidden]) ' + selector;
+  async function pointFor(selector) {
+    await until(() => visible(selector), 'Missing: ' + selector);
+    return evaluate(`(() => {
+      const el = [...document.querySelectorAll(${JSON.stringify(selector)})].find(el => el.checkVisibility({checkOpacity:true, checkVisibilityCSS:true}));
+      el.scrollIntoView({block:'nearest',inline:'nearest'});
+      const {x,y,width,height} = el.getBoundingClientRect();
+      return {x:x+width/2,y:y+height/2};
+    })()`);
+  }
+  async function click(selector, { hold = 0, modifiers = 0 } = {}) {
+    const point = await pointFor(selector);
+    if (mobile) {
+      await send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [point] });
+      if (hold) await wait(hold);
+      await send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+    } else {
+      await send('Input.dispatchMouseEvent', { type: 'mousePressed', ...point, button: 'left', clickCount: 1, modifiers });
+      await send('Input.dispatchMouseEvent', { type: 'mouseReleased', ...point, button: 'left', clickCount: 1, modifiers });
+    }
+  }
+  async function key(code, key = code.slice(-1).toLowerCase(), modifiers = 0) {
+    const windowsVirtualKeyCode = code.startsWith('Key') ? code.charCodeAt(3) : 0;
+    for (const type of ['keyDown', 'keyUp']) {
+      await send('Input.dispatchKeyEvent', { type, code, key, windowsVirtualKeyCode, modifiers });
+    }
+  }
+  async function bounds(...selectors) {
+    const bad = await evaluate(`(${JSON.stringify(selectors)}).flatMap(selector => {
+      const el = [...document.querySelectorAll(selector)].find(el => el.checkVisibility({checkOpacity:true,checkVisibilityCSS:true}));
+      if (!el) return [selector + ' missing'];
+      const {left,top,right,bottom} = el.getBoundingClientRect();
+      return left >= -1 && top >= -1 && right <= innerWidth+1 && bottom <= innerHeight+1
+        ? [] : [selector + ' ' + JSON.stringify({left,top,right,bottom})];
+    })`);
+    assert.deepEqual(bad, []);
+  }
+  async function shot(size, name) {
+    const { data } = await send('Page.captureScreenshot', { format: 'png', captureBeyondViewport: false });
+    await writeFile(join(output, `${size}-${name}.png`), Buffer.from(data, 'base64'));
+  }
+  async function setViewport(width, height, touch) {
+    mobile = touch;
+    await send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile });
+    await send('Emulation.setTouchEmulationEnabled', { enabled: mobile, maxTouchPoints: 1 });
+    await until(() => evaluate(`innerWidth === ${width} && innerHeight === ${height}`), 'Wrong viewport');
+  }
+  const action = (id) => `button[data-action="${id}"]`;
+  const startLocal = async (hero, enemy, size) => {
+    await click(own(action('modes')));
+    await click(own(action('sandbox')));
+    await click('[data-local-pick] .pick-hero[data-hero="queen_of_pain"]');
+    assert.match(await evaluate("document.querySelector('#local-pick-hint').textContent"), /Скоро/);
+    if (await evaluate("document.querySelector('[name=pickMirror]').checked")) await click('[name="pickMirror"]');
+    await click(`[data-local-pick] .pick-hero[data-hero="${hero}"]`);
+    await click('[data-local-pick] [data-pick-slot="1"]');
+    await click(`[data-local-pick] .pick-hero[data-hero="${enemy}"]`);
+    await bounds('.start-menu form');
+    if (size) await shot(size, 'pick');
+    await click('[data-local-pick] .pick-confirm');
+    if (!mobile && await visible('.fullscreen-window')) {
+      await click('.fullscreen-skip');
+      await click('.fullscreen-window');
+    }
+    await until(() => visible('.match-loading'), 'VS did not appear');
+    await bounds('.match-loading', '.vs-matchup');
+    if (size) await shot(size, 'vs');
+    await until(() => visible('.hero-attributes'), 'HUD did not appear');
+    await until(async () => !await visible('.match-loading'), 'VS did not close');
+  };
+  async function exercise(hero) {
+    if (mobile) await click('.sandbox-panel summary');
+    await click('[data-sandbox="sandboxMaxLevel"]');
+    await click('[data-sandbox="sandboxToggleWtf"]');
+    await click('[data-sandbox="sandboxToggleFreezeBot"]');
+    await click('[data-sandbox="sandboxToggleDayNight"]');
+    await click('[data-sandbox="sandboxRespawnBot"]');
+    if (mobile) await click('.sandbox-close');
+    for (const slot of hero === 'pudge' ? ['Q', 'W'] : ['W', 'R']) {
+      await click(`[data-slot="${slot}"] .ability-upgrade`);
+    }
+    await click('[aria-describedby="ability-tip-W"].ability-icon');
+    if (hero === 'pudge') {
+      await until(() => evaluate('releaseAudit().loops === 1'), 'Rot did not loop');
+      const before = await evaluate("releaseAudit().plays.filter(path => path === 'pudge/rot.wav').length");
+      await key('KeyS');
+      await until(() => evaluate('releaseAudit().loops === 0'), 'Stop did not silence Rot');
+      assert.equal(await evaluate("releaseAudit().plays.filter(path => path === 'pudge/rot.wav').length"), before);
+      if (!mobile) {
+        await key('KeyQ');
+        await click('#game');
+      }
+    } else {
+      await click('[aria-describedby="ability-tip-R"].ability-icon');
+      await wait(220);
+      await key('KeyS');
+      await click('[aria-describedby="ability-tip-R"].ability-icon');
+      await until(() => evaluate("releaseAudit().plays.includes('shadow_fiend/requiem_of_souls.wav')"), 'Requiem release was not played');
+    }
+    await bounds('.hero-attributes', '.shop-toggle');
+  }
+  async function exitMatch() {
+    await click('.match-tools .settings-button');
+    await click('.settings-menu');
+    await until(() => visible(own(action('modes'))), 'Menu did not return');
+    await wait(250);
+  }
+  const memory = () => evaluate(`(() => {
+    const { geometries, textures } = document.querySelector('#game').dataset;
+    const { listeners, raf, timers, intervals, sockets, loops } = releaseAudit();
+    return { geometries:+geometries, textures:+textures, listeners, raf, timers, intervals, sockets, loops };
+  })()`);
+
+  async function networkResult(size) {
+    const peer = new WebSocket(origin.replace(/^http/, 'ws') + '/ws');
+    const packets = [];
+    peer.on('message', (raw) => packets.push(JSON.parse(raw)));
+    const message = (type, fields) => peer.send(JSON.stringify({ type, ...fields }));
+    try {
+      await once(peer, 'open');
+      const code = await evaluate("document.querySelector('[data-code]').textContent");
+      message('join', { code, name: 'Release audit' });
+      await until(() => packets.some(({ type }) => type === 'room'), 'Peer did not join');
+      message('ready', { heroId: 'shadow_fiend', ready: true });
+      await click('[data-network-pick] .pick-confirm');
+      const { matchId } = await until(() => packets.find(({ type }) => type === 'start'), 'Online session did not start');
+      message('loaded', { matchId });
+      await until(() => packets.some(({ type }) => type === 'live'), 'Online session did not go live');
+      await until(() => visible('.hero-attributes'), 'Online HUD is missing');
+      message('leave');
+      await until(() => visible('.match-end'), 'Online match did not show results');
+      await bounds('.match-end > section', '.match-results-actions', '.match-replay');
+      assert.match(await evaluate("document.querySelector('[data-field=resultTitle]').textContent"), /победа/i);
+      await shot(size, 'results');
+      await click('.match-end .match-menu');
+      await until(() => evaluate('releaseAudit().sockets === 0 && releaseAudit().intervals === 0'), 'A socket or ping timer survived leave');
+    } finally {
+      peer.close();
+    }
+  }
+
+  await send('Page.navigate', { url: origin });
+  await until(() => visible(own(action('modes'))), 'Menu failed to load');
+  await setViewport(1920, 1080, false);
+  const selectedSize = process.env.DOTA_AUDIT_VIEWPORT;
+  const cycles = [];
+  for (let i = 0; !selectedSize && i < 5; i++) {
+    const hero = i % 2 ? 'shadow_fiend' : 'pudge';
+    await startLocal(hero, i % 2 ? 'pudge' : 'shadow_fiend');
+    await exercise(hero);
+    if (i === 0 || i === 4) {
+      await evaluate("document.querySelector('.sandbox-location').value = 'direFountain'");
+      await click('.sandbox-jump');
+      await until(() => evaluate("document.querySelector('.hero-console').dataset.unitAlive === 'false'"), 'Fountain did not kill the player');
+      assert.ok(await evaluate("releaseAudit().plays.includes('pudge/death.wav')"));
+      await click('.sandbox-reset');
+      await until(() => visible('.match-loading'), 'Sandbox reset did not restart VS');
+      await until(async () => !await visible('.match-loading'), 'Sandbox reset did not finish loading');
+      await until(() => evaluate("document.querySelector('.hero-console').dataset.unitAlive === 'true'"), 'Sandbox reset did not respawn the player');
+    }
+    const battle = await memory();
+    await exitMatch();
+    const menu = await memory();
+    cycles.push({ cycle: i + 1, battle, menu });
+    console.log('CYCLE', JSON.stringify(cycles.at(-1)));
+  }
+  if (cycles.length) {
+    const first = cycles[0].menu;
+    for (const { menu } of cycles.slice(1)) {
+      assert.ok(menu.geometries - first.geometries <= 1, JSON.stringify(cycles));
+      assert.deepEqual({ ...menu, geometries: first.geometries }, first);
+    }
+    assert.deepEqual(cycles[4].menu, cycles[1].menu);
+    assert.deepEqual(await evaluate('releaseAudit().decoded'), SAMPLE_PATHS);
+  }
+
+  for (const [width, height, touch] of [[1920, 1080, false], [1366, 768, false], [1280, 720, false], [844, 390, true], [667, 375, true]]) {
+    const size = `${width}x${height}`;
+    if (selectedSize && selectedSize !== size) continue;
+    await setViewport(width, height, touch);
+    await bounds('.start-menu form');
+    await shot(size, 'menu');
+    await click(own(action('updates')));
+    await click('.changelog-entry:first-child .changelog-details summary');
+    await bounds('.changelog', '.changelog-list');
+    assert.ok(await evaluate("document.querySelector('.changelog-list').scrollHeight > document.querySelector('.changelog-list').clientHeight"));
+    await shot(size, 'updates');
+    await click('.changelog-close');
+    await click(own(action('settings')));
+    await bounds('.settings-modal');
+    await shot(size, 'settings');
+    await click('.settings-close');
+    await click(own(action('modes')));
+    await click(own(action('network')));
+    await click(own(action('create')));
+    await until(() => visible('[data-page="lobby"]:not([hidden]) .pick-confirm'), 'Lobby did not open');
+    await bounds('.start-menu form');
+    await click('.pick-room-options summary');
+    await shot(size, 'lobby');
+    await networkResult(size);
+    await startLocal('pudge', 'shadow_fiend', size);
+    await bounds('.hero-attributes', '.hero-effects');
+    await shot(size, 'hud');
+    if (touch) await click('[data-slot="W"] .ability-icon', { hold: 450 });
+    else await send('Input.dispatchMouseEvent', { type: 'mouseMoved', ...await pointFor('[data-slot="W"] .ability-icon') });
+    await until(() => visible('#ability-tip-W'), 'Ability scale tooltip is missing');
+    await bounds('#ability-tip-W');
+    await shot(size, 'tooltip');
+    await click('.shop-toggle');
+    await until(async () => !await visible('#ability-tip-W'), 'Ability tooltip covers the shop');
+    if (touch) {
+      await click('[data-buy="boots"]');
+      await click('[data-mobile-pin]');
+      assert.equal(await visible('.quickbuy'), false, 'Quickbuy overlaps the open shop');
+    } else await click('[data-buy="boots"]', { modifiers: 8 });
+    await bounds('#item-shop');
+    await shot(size, 'shop');
+    await click('.shop-close');
+    await bounds('.quickbuy');
+    if (touch) {
+      await click('[data-slot="W"] .ability-icon', { hold: 450 });
+      await until(() => visible('#ability-tip-W'), 'Could not reopen the ability tooltip');
+      await click('.sandbox-panel summary');
+      await until(async () => !await visible('#ability-tip-W'), 'Ability tooltip covers the sandbox drawer');
+    }
+    await bounds('.sandbox-panel');
+    await shot(size, 'sandbox');
+    if (touch) await click('.sandbox-close');
+    if ((width === 1920) || (width === 844)) {
+      if (touch) await click('.sandbox-panel summary');
+      await click('[data-sandbox="sandboxMaxLevel"]');
+      if (touch) await click('.sandbox-close');
+      await click('[data-slot="W"] .ability-upgrade');
+      await click('[data-slot="W"] .ability-icon');
+      await until(() => evaluate('releaseAudit().loops >= 1'), 'Rot did not start for the FPS test');
+      await wait(1000);
+      const fps = [];
+      for (let i = 0; i < 12; i++) {
+        await wait(275);
+        fps.push(await evaluate("Number(document.querySelector('[data-field=debug-fps]').textContent)"));
+      }
+      const gpu = await evaluate(`(() => {
+        const gl = document.querySelector('#game').getContext('webgl2');
+        return gl.getParameter(gl.getExtension('WEBGL_debug_renderer_info').UNMASKED_RENDERER_WEBGL);
+      })()`);
+      console.log('FPS', size, JSON.stringify(fps), gpu);
+      assert.ok(fps.toSorted((a, b) => a - b)[Math.floor(fps.length / 2)] >= (touch ? 50 : 144), 'FPS target missed');
+    }
+    await exitMatch();
+    console.log('LAYOUT', size, 'OK');
+  }
+  const errors = messages.filter((msg) => msg.method === 'Runtime.exceptionThrown' ||
+    msg.method === 'Runtime.consoleAPICalled' && msg.params.type === 'error' ||
+    msg.method === 'Log.entryAdded' && msg.params.entry.level === 'error');
+  assert.deepEqual(errors, []);
+  console.log('BROWSER', '0 console errors or unhandled rejections', selectedSize ?? '39 decoded WAV');
+} catch (error) {
+  if (cdp) {
+    const { data } = await cdp.send('Page.captureScreenshot', { format: 'png' });
+    await writeFile(join(output, 'failure.png'), Buffer.from(data, 'base64'));
+    console.error(cdp.messages.filter(({ method, params }) => method === 'Runtime.exceptionThrown' ||
+      method === 'Log.entryAdded' && params.entry.level === 'error'));
+  }
+  throw error;
+} finally {
+  cdp?.socket.close();
+  browser.kill();
+}

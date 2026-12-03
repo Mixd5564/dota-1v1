@@ -60,6 +60,7 @@ export function createGameState({ mode = 'duel', botDifficulty = 'medium', skipP
     hookSequence: 0,
     razeBursts: [],
     itemEffects: [],
+    itemSequence: 0,
     soulWaves: [],
     combatTexts: [],
     soundEvents: [],

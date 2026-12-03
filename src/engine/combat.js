@@ -65,6 +65,8 @@ function aimAndAttack(state, unit, target, dt, random) {
     const hand = unit.hookInFlight ? 0 : (unit.nextAttackHand ?? 0);
     unit.lastAttack = { hand, time: state.matchTime };
     unit.nextAttackHand = 1 - hand;
+    queueSound(state, 'attack_launch', unit, false, { variant: unit.heroId });
+  } else if (unit.type === 'creep' || unit.type === 'tower') {
     queueSound(state, 'attack_launch', unit);
   }
 
@@ -237,6 +239,7 @@ function kill(state, unit, killer) {
     return;
   }
   if (unit.type === 'hero') {
+    if (isPudge(unit)) queueSound(state, 'pudge_death', unit);
     syncAttackCooldown(unit);
     state.matchStats[unit.team].deaths++;
     unit.respawnTimer = state.mode === 'sandbox' ? SANDBOX_RESPAWN_TIME : HERO_RESPAWN_TIME;
@@ -266,6 +269,7 @@ function kill(state, unit, killer) {
   if (isStructure(unit)) {
     const opponent = unit.team === 'radiant' ? 'dire' : 'radiant';
     recordMatchEvent(state, 'tower_destroyed', opponent, unit.id);
+    queueSound(state, 'tower_destroyed', { team: opponent, x: unit.x, y: unit.y }, true);
   }
   unit.attackMove = false;
   if (unit === state.hero) state.attackMove = false;

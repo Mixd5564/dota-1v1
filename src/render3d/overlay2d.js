@@ -129,6 +129,11 @@ export function overlay(canvas) {
       || y + 3 < plate.y || y - 14 > plate.bottom);
   }
   return {
+    clear() {
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+      fearPlates.length = 0;
+      heroPlatesOnScreen.length = 0;
+    },
     resize(w, h, dpr) {
       pixelRatio = dpr;
       canvas.width = w * dpr;

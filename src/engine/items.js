@@ -186,6 +186,12 @@ function carriedItems(hero) {
   return [hero.inventory, hero.backpack];
 }
 
+function assemblyStorages(hero, remote = false) {
+  if (remote) return [hero.stash];
+  const carried = carriedItems(hero);
+  return isInBaseShop(hero) ? [...carried, hero.stash] : carried;
+}
+
 export function isItemReserved(hero, item, state) {
   return pendingItems(hero, state).some((order) => order?.components?.includes(item));
 }
@@ -214,40 +220,41 @@ function findDestination(storages, itemId, components, charges) {
   return null;
 }
 
-function purchasePlan(hero, itemId, state, delivery) {
+function purchasePlan(hero, itemId, state, delivery, completeRecipe) {
   const remote = (state?.mode === 'duel' || state?.mode === 'multiplayer'
     || delivery || (state?.mode === 'sandbox' && itemId === AGHANIM.shard.id)) && !isInBaseShop(hero);
   const pending = pendingItems(hero, state);
   const components = [];
   const recipe = RECIPES[itemId];
-  if (!recipe || DIRECT_RECIPE_PURCHASES.has(itemId)) {
+  if (!recipe || completeRecipe || DIRECT_RECIPE_PURCHASES.has(itemId)) {
     const available = getAvailableItems(hero, state);
     const parts = getRecipeComponents(itemId, available.map((item) => item.id)) ?? [];
-    for (const id of (recipe ? parts.slice(0, -1) : parts)) {
+    for (const id of (recipe && !completeRecipe ? parts.slice(0, -1) : parts)) {
       const index = available.findIndex((item) => item.id === id);
       if (index >= 0) components.push(...available.splice(index, 1));
     }
   }
   const credit = components.reduce((sum, item) => sum + ITEMS[item.id].cost, 0);
-  const destination = findDestination(remote ? [hero.stash] : carriedItems(hero), itemId, components);
+  const storages = remote ? [hero.stash] : carriedItems(hero);
+  if (!remote && isInBaseShop(hero) && components.some((part) => hero.stash.includes(part))) storages.push(hero.stash);
+  const destination = findDestination(storages, itemId, components);
   return { remote, components, price: ITEMS[itemId].cost - credit, destination, pending };
 }
 
-export function getItemPrice(hero, itemId, state) {
-  return purchasePlan(hero, itemId, state).price;
+export function getItemPrice(hero, itemId, state, completeRecipe = false) {
+  return purchasePlan(hero, itemId, state, false, completeRecipe).price;
 }
 
-export function canBuyItem(hero, itemId, state, delivery = false) {
+export function canBuyItem(hero, itemId, state, delivery = false, completeRecipe = false) {
   if (!hero || !Object.hasOwn(ITEMS, itemId)) return false;
-  if (Object.hasOwn(RECIPES, itemId) && !DIRECT_RECIPE_PURCHASES.has(itemId)) return false;
-  const { price, destination, remote, pending } = purchasePlan(hero, itemId, state, delivery);
+  if (!completeRecipe && Object.hasOwn(RECIPES, itemId) && !DIRECT_RECIPE_PURCHASES.has(itemId)) return false;
+  const { price, destination, remote, pending, components } = purchasePlan(hero, itemId, state, delivery, completeRecipe);
   if (itemId === AGHANIM.shard.id) {
     return !(state?.matchTime < 0) && hero.gold >= price && !hero.hasAghsShard
       && !pending.some((item) => item?.id === itemId) && (!remote || Boolean(destination));
   }
-  const storages = remote ? [hero.stash] : carriedItems(hero);
   return hero.gold >= price && Boolean(destination || (!remote && itemId === TP_SCROLL)
-    || findAssembly(hero, storages, state, { id: itemId }))
+    || (!components.length && findAssembly(hero, assemblyStorages(hero, remote), state, { id: itemId })))
     && (itemId !== WARD_ITEM || state?.wardShop[hero.team].stock > 0)
     && (itemId !== 'bottle' || ![...hero.inventory, ...hero.backpack, ...pending].some((item) => item?.id === 'bottle'));
 }
@@ -282,7 +289,7 @@ function inventoryStats(hero) {
   return { bonuses, points };
 }
 
-function changeInventory(hero, change, keepRatio = false) {
+function changeInventory(hero, change) {
   const before = inventoryStats(hero);
   const { maxHp, maxMana } = hero;
   change();
@@ -300,10 +307,10 @@ function changeInventory(hero, change, keepRatio = false) {
   hero.souls = Math.min(hero.souls, getSoulLimit(hero));
   syncAttackCooldown(hero);
   if (hero.alive && hero.maxHp !== maxHp) {
-    hero.hp = keepRatio ? hero.hp * hero.maxHp / maxHp : Math.max(1, Math.min(hero.maxHp, hero.hp + hero.maxHp - maxHp));
+    hero.hp = hero.hp / maxHp * hero.maxHp;
   }
   if (hero.maxMana !== maxMana) {
-    hero.mana = keepRatio ? hero.mana * hero.maxMana / maxMana : Math.max(0, Math.min(hero.maxMana, hero.mana + hero.maxMana - maxMana));
+    hero.mana = hero.mana / maxMana * hero.maxMana;
   }
 }
 
@@ -313,7 +320,8 @@ function replaceItem(hero, index, next) {
 
 function findAssembly(hero, storages, state, incoming, cargo = []) {
   if (incoming && !Object.values(UPGRADE_COMPONENTS).some((parts) => parts.includes(incoming.id))) return null;
-  const available = storages.flat().concat(cargo).filter((item) => item && !isItemReserved(hero, item, state));
+  const available = storages.flat().concat(cargo).filter((item) => item && !item.components?.length
+    && !isItemReserved(hero, item, state));
   if (incoming) available.push(incoming);
   const ids = available.map((item) => item.id);
   for (const result of Object.keys(UPGRADE_COMPONENTS)) {
@@ -351,7 +359,8 @@ function assemble(hero, storages, state, incoming, cargo = []) {
       const index = cargo.indexOf(part);
       if (index >= 0) cargo.splice(index, 1);
     }
-    storage[slot] = { id: result, charges: stick?.charges ?? ITEMS[result].charges ?? null,
+    storage[slot] = { id: result, instance: state && ++state.itemSequence,
+      charges: stick?.charges ?? ITEMS[result].charges ?? null,
       fullSellTimer: Math.min(...matched.map((item) => item.fullSellTimer ?? 0)),
       cooldown: stick?.cooldown ?? 0, backpackCooldown, storedRune: null, storedRuneTimer: 0,
       ...(treadAttr && { treadAttr }) };
@@ -361,23 +370,29 @@ function assemble(hero, storages, state, incoming, cargo = []) {
   return true;
 }
 
-export function buyItem(hero, itemId, state, delivery = false) {
-  if (!canBuyItem(hero, itemId, state, delivery)) return false;
+export function assembleShopItems(hero, state) {
+  return assemble(hero, [...carriedItems(hero), hero.stash], state);
+}
+
+export function buyItem(hero, itemId, state, delivery = false, completeRecipe = false) {
+  if (!canBuyItem(hero, itemId, state, delivery, completeRecipe)) return false;
   if (itemId === WARD_ITEM && !takeWardStock(state, hero.team)) return false;
-  const { remote, components, price, destination } = purchasePlan(hero, itemId, state, delivery);
+  const { remote, components, price, destination } = purchasePlan(hero, itemId, state, delivery, completeRecipe);
   const { charges = null, treadAttr } = ITEMS[itemId];
   hero.gold -= price;
   if (!remote && itemId === AGHANIM.shard.id) {
     hero.hasAghsShard = true;
     return true;
   }
-  const item = { id: itemId, charges, cooldown: 0, storedRune: null, storedRuneTimer: 0,
+  const item = { id: itemId, instance: state && ++state.itemSequence,
+    charges, cooldown: 0, storedRune: null, storedRuneTimer: 0,
     fullSellTimer: Math.min(FULL_SELL_TIME, ...components.map((part) => part.fullSellTimer ?? 0)) };
   if (itemId === 'blood_grenade' && state && hero.grenadeReadyAt > state.matchTime) {
     item.cooldown = hero.grenadeReadyAt - state.matchTime;
   }
   if (treadAttr) item.treadAttr = TREAD_COMPONENTS[components.find((part) => Object.hasOwn(TREAD_COMPONENTS, part.id))?.id] ?? treadAttr;
-  if (assemble(hero, remote ? [hero.stash] : carriedItems(hero), state, item)) return true;
+  const storages = assemblyStorages(hero, remote);
+  if (!components.length && assemble(hero, storages, state, item)) return true;
   const stack = !remote && itemId === TP_SCROLL ? hero.tpSlot : destination.storage[destination.slot];
   if (canStack(stack, itemId)) {
     const merge = () => mergeCharges(stack, item);
@@ -385,21 +400,20 @@ export function buyItem(hero, itemId, state, delivery = false) {
     else merge();
     return true;
   }
-  const held = components.filter((part) => carriedItems(hero).some((storage) => storage.includes(part)));
-  for (const part of components) {
-    const slot = hero.stash.indexOf(part);
-    if (slot >= 0) hero.stash[slot] = null;
-  }
   const courier = state?.couriers?.[hero.team];
   if (courier && components.some((part) => courier.cargo.includes(part))) {
     courier.cargo = courier.cargo.filter((part) => !components.includes(part));
   }
+  const consumed = components.flatMap((part) => [part, ...(part.components ?? [])]);
   if (remote) {
+    const held = consumed.filter((part) => carriedItems(hero).some((storage) => storage.includes(part)));
+    settleOrder(hero, item, consumed.filter((part) => !held.includes(part)));
     item.components = held;
     destination.storage[destination.slot] = item;
   } else {
-    equipItem(hero, item, destination, held);
+    equipItem(hero, item, destination, consumed);
   }
+  assemble(hero, storages, state);
   return true;
 }
 
@@ -412,7 +426,7 @@ function settleOrder(hero, item, components) {
   for (const part of components) {
     item.fullSellTimer = Math.min(item.fullSellTimer ?? 0, part.fullSellTimer ?? 0);
     if (part.backpackCooldown > (item.backpackCooldown ?? 0)) item.backpackCooldown = part.backpackCooldown;
-    const storage = carriedItems(hero).find((slots) => slots.includes(part));
+    const storage = [...carriedItems(hero), hero.stash].find((slots) => slots.includes(part));
     if (storage) storage[storage.indexOf(part)] = null;
   }
   delete item.components;
@@ -429,6 +443,7 @@ function mergeCharges(target, source) {
   const incomingTimer = source.fullSellTimer ?? 0;
   target.fullSellTimer = target.charges > 0 ? Math.min(target.fullSellTimer ?? 0, incomingTimer) : incomingTimer;
   target.charges += source.charges;
+  if (target.id === 'blood_grenade') target.cooldown = Math.max(target.cooldown ?? 0, source.cooldown ?? 0);
 }
 
 export function deliverItem(hero, item, state) {
@@ -440,13 +455,17 @@ export function deliverItem(hero, item, state) {
     mergeCharges(hero.tpSlot, item);
     return true;
   }
-  if (assemble(hero, carriedItems(hero), state, item)) return true;
   const components = item.components ?? [];
+  const storages = assemblyStorages(hero);
+  if (!components.length && assemble(hero, storages, state, item)) return true;
   const destination = findDestination(carriedItems(hero), item.id, components, item.charges);
   if (!destination) return false;
   const { storage, slot } = destination;
   if (canStack(storage[slot], item.id, item.charges)) changeInventory(hero, () => mergeCharges(storage[slot], item));
-  else equipItem(hero, item, destination, components);
+  else {
+    equipItem(hero, item, destination, components);
+    assemble(hero, storages, state);
+  }
   return true;
 }
 
@@ -517,8 +536,7 @@ export function moveItem(state, hero, from, to) {
       destination[to.slot] = components.includes(item) ? null : item;
     }
   });
-  assemble(hero, carriedItems(hero), state);
-  if (toStash || fromStash) assemble(hero, [hero.stash], state);
+  assemble(hero, assemblyStorages(hero), state);
   return true;
 }
 
@@ -537,7 +555,7 @@ export function useItem(state, hero, slotIndex) {
   if (item.id === 'power_treads') {
     breakInvisibility(hero);
     item.fullSellTimer = 0;
-    changeInventory(hero, () => { item.treadAttr = NEXT_TREAD[item.treadAttr]; }, true);
+    changeInventory(hero, () => { item.treadAttr = NEXT_TREAD[item.treadAttr]; });
     queueSound(state, 'treads_toggle', hero);
     return true;
   }
@@ -581,7 +599,10 @@ export function useItem(state, hero, slotIndex) {
   }
   if (buff) hero.modifiers[item.id] = { ...buff };
   if (buff || heal) addItemEffect(state, 'heal', hero, false);
-  if (buff || heal) queueSound(state, item.id === 'bottle' ? 'bottle' : 'consume', hero);
+  if (buff || heal) {
+    if (item.id === 'bottle') queueSound(state, 'bottle', hero);
+    else queueSound(state, 'consume', hero, false, { variant: item.id });
+  }
   consumeItemCharge(hero, slotIndex);
   return true;
 }
@@ -627,7 +648,9 @@ export function castTreeItem(state, hero, { slot, item, target }) {
     }
     consumeItemCharge(hero, slot);
   }
-  addItemEffect(state, 'tree_cut', { x: target.x, y: target.y, team: hero.team, biome: target.biome });
+  const cut = { x: target.x, y: target.y, team: hero.team, biome: target.biome };
+  addItemEffect(state, 'tree_cut', cut, false);
+  queueSound(state, 'tree_cut', cut, false, { variant: item.id });
   return true;
 }
 

@@ -457,7 +457,7 @@
 [data-interface="mobile"] .glyph-button { padding: 0; }
 [data-interface="mobile"] .glyph-button svg { width: 21px; margin: auto; }
 [data-interface="mobile"] .quickbuy { display: none; }
-[data-interface="mobile"] .quickbuy:has([data-quickbuy-slot]:not([hidden])) {
+[data-interface="mobile"] .economy-dock:not(:has(.shop-panel:not([hidden]))) .quickbuy:has([data-quickbuy-slot]:not([hidden])) {
   position: absolute;
   inset: 0 auto auto calc(100% + 6px);
   display: block;

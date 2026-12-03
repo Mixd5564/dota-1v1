@@ -28,6 +28,7 @@ const schemas = {
   learnTalent: [choice(10, 15, 20, 25), choice('left', 'right')],
   learnNextTalent: [choice('left', 'right')],
   buyItem: [item],
+  buyShopItem: [item],
   sellItem: [slot, storage],
   useItem: [slot],
   moveItem: [ref, ref],
@@ -61,6 +62,7 @@ export function applyCommand(engine, side, name, args) {
     case 'castAbility':
     case 'issueHookCommand':
     case 'buyItem':
+    case 'buyShopItem':
     case 'sellItem':
     case 'moveItem':
     case 'useItem':

@@ -196,7 +196,8 @@ test('basic abilities unlock at 1/3/5/7 and rejected upgrades preserve points', 
       assert.equal(hero.abilities[key], cap);
       assert.equal(hero.skillPoints, points);
     }
-    assert.deepEqual(engine.consumeSoundEvents().map(({ id }) => id), ['error', 'error', 'error']);
+    assert.deepEqual(engine.consumeSoundEvents().map(({ id }) => id),
+      Array.from({ length: 3 }, () => [...Array(cap).fill('ability_level'), 'error']).flat());
   }
 });
 

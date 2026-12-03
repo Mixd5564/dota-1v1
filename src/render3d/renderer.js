@@ -277,20 +277,27 @@ export function createRenderer(canvas, fog, camera) {
       warmedMatchups.set(key, pending);
       return pending;
     },
-    releaseHeroes() {
+    get memory() { return gl.info.memory; },
+    releaseMatch() {
       warmupGeneration++;
       warmedMatchups.clear();
-      for (const [unit, actor] of actors) {
-        if (!actor.mesh.userData.rig?.glb) continue;
-        removeActor(actor);
-        actors.delete(unit);
-      }
+      for (const actor of actors.values()) removeActor(actor);
+      actors.clear();
+      live.clear();
+      leveling.clear();
+      renderedHero = null;
       for (const [id, mesh] of actorModels) {
-        if (!mesh.userData.rig?.glb) continue;
+        if (!mesh.userData.rig) continue;
         mesh.removeFromParent();
-        disposeGlbHero(mesh.userData.rig);
+        if (mesh.userData.rig.glb) disposeGlbHero(mesh.userData.rig);
+        else disposeModel(mesh);
         actorModels.delete(id);
       }
+      cues.clear();
+      pudgeVfx?.dispose();
+      pudgeVfx = undefined;
+      hud.clear();
+      gl.renderLists.dispose();
     },
     setGraphics(next) {
       if (graphics === next) return;

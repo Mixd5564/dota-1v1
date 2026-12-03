@@ -344,6 +344,7 @@ export function createPudgeActor(team) {
   ring.position.y = 1.2;
   ring.name = 'Faction ring';
   root.add(ring);
+  root.userData.ownedGeometry = heldHook.geometry;
   root.userData.rig = { pudge: true, body, belly, head, legs, arms, flaps, heldHook, hookHand };
   return root;
 }

@@ -143,7 +143,7 @@ test('TP consumes 75 mana and a scroll, ignores move orders and lands 140 px on 
   assert.equal(hero.attackTargetId, null);
   assert.ok(Math.abs(hero.tpSlot.cooldown - 77) < 1e-7);
   assert.ok(distanceBetween(hero, { x: tower.x, y: tower.y + 140 }) < 1e-7);
-  assert.deepEqual(engine.consumeSoundEvents().map(({ id }) => id), ['tp_channel', 'tp_complete']);
+  assert.deepEqual(engine.consumeSoundEvents().map(({ id }) => id), ['tp_channel', 'tp_start', 'tp_complete']);
 });
 
 test('Stop and death consume TP, and a destroyed T1 is excluded from targeting', () => {

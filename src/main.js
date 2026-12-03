@@ -15,6 +15,7 @@ import { createNetClient } from './net/netClient.js';
 import { createMobileControls } from './ui/mobileControls.js';
 import { resolveInterfaceMode } from './settings/interfaceMode.js';
 import { renderPixelRatio, resolveGraphics } from './settings/graphicsPresets.js';
+import { isEntityVisible } from './engine/vision.js';
 import './ui/hud.css';
 import './ui/shop.css';
 import './ui/mobile.css';
@@ -58,7 +59,7 @@ function resetView(hero) {
 }
 
 const hudRoot = document.querySelector('#hero-hud');
-let loadSequence = 0, localMirrorOnly = true, enteredMatchId;
+let matchLoad, localMirrorOnly = true, enteredMatchId;
 const fullscreen = createFullscreenPrompt(document.body);
 const hud = createHUD(hudRoot, engine, () => {
   const { radiantHeroId, direHeroId, mode } = engine.state;
@@ -133,8 +134,10 @@ startMenu = createMainMenu(hudRoot, {
   beforeReady: (confirm) => isMobile() ? confirm() : fullscreen.beforeStart(confirm),
 });
 function enterMenu(page) {
-  loadSequence++;
-  renderer?.releaseHeroes();
+  matchLoad?.abort();
+  stopFrames();
+  renderer?.releaseMatch();
+  reportMemory();
   loading.hide();
   startMenu.setLoading(false);
   mobile.hide();
@@ -152,20 +155,45 @@ function enterMatch(hero) {
   hud.syncOverlay();
   resetView(hero);
   canvas.focus();
+  startFrames();
 }
-const delay = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
-const paint = () => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+function waitForLoad(signal, schedule, cancel) {
+  if (signal.aborted) return Promise.resolve();
+  return new Promise((resolve) => {
+    const handle = schedule(finish);
+    function finish() {
+      signal.removeEventListener('abort', abort);
+      resolve();
+    }
+    function abort() {
+      cancel(handle);
+      finish();
+    }
+    signal.addEventListener('abort', abort, { once: true });
+  });
+}
 async function loadMatch(matchup, game) {
-  const sequence = ++loadSequence;
+  matchLoad?.abort();
+  const load = matchLoad = new AbortController();
+  const { signal } = load;
+  const delay = (ms) => waitForLoad(signal, (done) => setTimeout(done, ms), clearTimeout);
+  const nextPaint = () => waitForLoad(signal, (done) => requestAnimationFrame(done), (handle) => cancelAnimationFrame(handle));
+  const paint = async () => {
+    await nextPaint();
+    await nextPaint();
+  };
+  stopFrames();
+  renderer?.releaseMatch();
   fullscreen.dismiss();
   startMenu.setOpen(true);
   startMenu.setLoading(true);
   hud.syncOverlay();
   loading.show(matchup);
+  sound.preload([matchup.radiantHeroId, matchup.direHeroId]);
   const visibleUntil = performance.now() + 1000;
   try {
     await paint();
-    if (sequence !== loadSequence) return;
+    if (signal.aborted) return;
     if (!renderer) {
       renderer = createRenderer(canvas, fog, camera);
       lastSize = undefined;
@@ -174,35 +202,37 @@ async function loadMatch(matchup, game) {
     resetView(engine.state.hero);
     loading.stage(1);
     await paint();
-    if (sequence !== loadSequence) return;
+    if (signal.aborted) return;
     const state = engine.state;
     await Promise.all([
       loading.loadAssets(matchup), prepareTreadIcons(),
       renderer.warmup(state, async () => {
-        if (sequence !== loadSequence) return;
+        if (signal.aborted) return;
         loading.stage(2);
         await paint();
       }),
     ]);
-    if (sequence !== loadSequence) return;
+    if (signal.aborted) return;
     await delay(Math.max(0, visibleUntil - performance.now()));
-    if (sequence !== loadSequence) return;
+    if (signal.aborted) return;
     loading.stage(3);
     if (game) {
       game.markLoaded();
-      if (!await game.whenLive || sequence !== loadSequence) return;
+      if (!await game.whenLive || signal.aborted) return;
       enteredMatchId = game.matchup.matchId;
     }
     startMenu.setLoading(false);
     enterMatch(engine.state.hero);
     loading.fade();
     await delay(180);
-    if (sequence === loadSequence) loading.hide();
+    if (!signal.aborted) loading.hide();
   } catch (error) {
-    if (sequence !== loadSequence) return;
+    if (signal.aborted) return;
     console.error('Ошибка загрузки матча', error);
     enterMenu(game ? 'network' : 'modes');
     startMenu.status('Не удалось загрузить арену. Попробуйте ещё раз.');
+  } finally {
+    if (matchLoad === load) matchLoad = undefined;
   }
 }
 startMenu.setOpen(true);
@@ -249,26 +279,51 @@ camera.centerOn(engine.state.hero.x, engine.state.hero.y);
 let fps = 0;
 let lastPanelDraw = -Infinity;
 let lastMinimapDraw = -Infinity;
-let nextMobileFrame, mobileTimer, mobileRaf;
+let nextMobileFrame, mobileTimer, frameRequest;
 const MOBILE_FRAME_INTERVAL = 1000 / 60;
+
+function reportMemory() {
+  if (!renderer || !settings.getSettings().showDebugPanel) return;
+  const { geometries, textures } = renderer.memory;
+  if (Number(canvas.dataset.geometries) !== geometries) canvas.dataset.geometries = geometries;
+  if (Number(canvas.dataset.textures) !== textures) canvas.dataset.textures = textures;
+}
+
+function stopFrames() {
+  clearTimeout(mobileTimer);
+  cancelAnimationFrame(frameRequest);
+  frameRequest = mobileTimer = undefined;
+  previousTime = nextMobileFrame = undefined;
+}
+
+function startFrames() {
+  if (frameRequest === undefined && !startMenu.open && !document.hidden) {
+    frameRequest = requestAnimationFrame(frame);
+  }
+}
+
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) {
+    stopFrames();
+    sound.reset();
+    engine.consumeSoundEvents();
+  } else startFrames();
+});
 
 function drawScheduledMobileFrame() {
   clearTimeout(mobileTimer);
-  cancelAnimationFrame(mobileRaf);
+  cancelAnimationFrame(frameRequest);
   frame(performance.now());
 }
 
 function checkMobileDeadline() {
   if (performance.now() >= nextMobileFrame) drawScheduledMobileFrame();
-  else mobileRaf = requestAnimationFrame(checkMobileDeadline);
+  else frameRequest = requestAnimationFrame(checkMobileDeadline);
 }
 
 function frame(now) {
-  if (startMenu.open || document.hidden) {
-    previousTime = nextMobileFrame = undefined;
-    requestAnimationFrame(frame);
-    return;
-  }
+  frameRequest = undefined;
+  if (startMenu.open || document.hidden) return;
   const lowMobile = isMobile() && currentGraphics.preset === 'low';
   const elapsed = previousTime === undefined ? 0 : (now - previousTime) / 1000;
   previousTime = now;
@@ -285,11 +340,13 @@ function frame(now) {
     camera.tick(dt);
   }
   input.updateRightRepeat();
-  sound.playEvents(engine.consumeSoundEvents(), engine.state.entities);
+  const state = engine.state;
+  sound.playEvents(engine.consumeSoundEvents(), state.entities, (unit) => isEntityVisible(state, state.hero.team, unit),
+    !engine.paused && !state.matchResult);
   const options = settings.getSettings();
   if (portrait) {
     nextMobileFrame = undefined;
-    requestAnimationFrame(frame);
+    startFrames();
     return;
   }
   const pointer = isMobile() ? mobile.pointer : input.pointer;
@@ -321,6 +378,7 @@ function frame(now) {
   if (now - lastPanelDraw >= panelInterval || elapsed === 0) {
     hud.draw(engine.state.hero);
     lastPanelDraw = now;
+    reportMemory();
   }
   hud.drawCast();
   hud.drawDebug(options.showDebugPanel, now, fps, mouse, engine.state.hero);
@@ -330,11 +388,9 @@ function frame(now) {
     nextMobileFrame = Math.max((nextMobileFrame ?? now) + MOBILE_FRAME_INTERVAL, finishedAt + 1);
     mobileTimer = setTimeout(drawScheduledMobileFrame, nextMobileFrame - finishedAt);
     // Let the display callback take over if the timer is late.
-    mobileRaf = requestAnimationFrame(checkMobileDeadline);
+    frameRequest = requestAnimationFrame(checkMobileDeadline);
   } else {
     nextMobileFrame = undefined;
-    requestAnimationFrame(frame);
+    startFrames();
   }
 }
-
-requestAnimationFrame(frame);

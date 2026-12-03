@@ -96,10 +96,11 @@ export function castPudge(state, hero, slot, target, halt) {
     }
     return true;
   }
-  breakInvisibility(hero);
   chargeEnergyItem(state, hero);
+  breakInvisibility(hero);
   if (slot === 'E') {
     hero.modifiers.fleshHeap = { remaining: stats.duration, duration: stats.duration, block: stats.block };
+    queueSound(state, 'flesh_heap', hero);
     return true;
   }
   halt(hero);
@@ -176,6 +177,7 @@ function advanceHook(state, hook, dt, damage, kill) {
       hook.offsetY = target.y - hook.y;
       const rune = state.runes.includes(target);
       queueVisual(state, rune ? 'hook_rune' : 'hook_hit', hook);
+      queueSound(state, 'hook_hit', hook);
       if (rune) hook.runeId = target.id;
       else if (target.type !== 'hero' && target.team !== caster.team) kill(state, target, caster);
       else {
@@ -220,6 +222,7 @@ function advanceHook(state, hook, dt, damage, kill) {
   }
   if (hook.distance > EPS) return true;
   caster.hookInFlight = false;
+  queueSound(state, 'hook_return', hook);
   if (rune && caster.alive) {
     caster.mana = Math.min(caster.maxMana, caster.mana + hook.mana);
     pickupRune(state, caster, rune, true);
@@ -249,6 +252,9 @@ function updateDismember(state, hero, dt, magicDamage) {
     if (amount > 0 && hero.alive) restoreHealth(hero, amount);
     if (target.alive) queueVisual(state, 'dismember_hit', target, { endX: hero.x, endY: hero.y,
       unitId: target.id, casterId: hero.id });
+    if (hero.alive && target.alive) {
+      queueSound(state, 'dismember_tick', hero, false, { finished: cast.remaining <= EPS, targetId: target.id });
+    }
     cast.elapsed = 0;
   }
   if (!target.alive || cast.remaining <= EPS) {
