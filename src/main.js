@@ -13,6 +13,7 @@ import { createMatchLoading } from './ui/matchLoading.js';
 import { bindFullscreenButton, bindFullscreenKeyboard, createFullscreenPrompt } from './ui/fullscreen.js';
 import { createMatchLeaveGuard } from './ui/matchLeaveGuard.js';
 import { createNetClient } from './net/netClient.js';
+import { bindAndroidBack } from './platform/androidBack.js';
 import { createMobileControls } from './ui/mobileControls.js';
 import { resolveInterfaceMode } from './settings/interfaceMode.js';
 import { renderPixelRatio, resolveGraphics } from './settings/graphicsPresets.js';
@@ -246,6 +247,7 @@ async function loadMatch(matchup, game) {
   }
 }
 startMenu.setOpen(true);
+bindAndroidBack(hudRoot);
 net.resume(new URLSearchParams(location.search).get('room'));
 hud.syncOverlay();
 const minimap = createMinimap(document.querySelector('#minimap'), camera, input, fog,

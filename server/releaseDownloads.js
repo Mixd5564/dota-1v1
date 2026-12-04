@@ -17,12 +17,14 @@ export function cacheReleaseDownloads(fetchRelease) {
       const release = await response.json();
       const assets = Array.isArray(release.assets) ? release.assets : [];
       const assetUrl = (extension) => {
+        let fallbackUrl = null;
         for (const asset of assets) {
           if (typeof asset?.name !== 'string' || !asset.name.toLowerCase().endsWith(extension)) continue;
           const link = releaseLink(asset.browser_download_url, 'download/');
-          if (link) return link;
+          if (link && (extension !== '.apk' || /^dota-1v1-.+\.apk$/i.test(asset.name))) return link;
+          fallbackUrl ??= link;
         }
-        return null;
+        return fallbackUrl;
       };
       return {
         latestTag: typeof release.tag_name === 'string' ? release.tag_name : null,

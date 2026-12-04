@@ -9,16 +9,20 @@ export function createUpdateDialog(root) {
     <p>Для игры по сети нужна актуальная версия. Игра с ботами и песочница доступны.</p>
     <progress max="1" aria-label="Загрузка APK" hidden></progress>
     <p role="status" hidden></p>
-    <footer><button type="button" autofocus>Позже</button>
-      <a class="fullscreen-enter" target="_blank" rel="noopener noreferrer">Обновить</a></footer>
+    <footer><button class="update-later" type="button" autofocus>Позже</button>
+      <button class="update-settings" type="button" hidden>Открыть настройки</button>
+      <a class="update-browser" target="_blank" rel="noopener noreferrer" hidden>Скачать в браузере</a>
+      <a class="fullscreen-enter update-action" target="_blank" rel="noopener noreferrer">Обновить</a></footer>
   </dialog>`);
   const dialog = root.querySelector('.update-dialog');
   const versions = dialog.querySelector('.update-versions');
   const progress = dialog.querySelector('progress');
   const status = dialog.querySelector('[role="status"]');
-  const later = dialog.querySelector('button');
-  const update = dialog.querySelector('a');
-  let install, busy = false, installFailed = false;
+  const later = dialog.querySelector('.update-later');
+  const update = dialog.querySelector('.update-action');
+  const settings = dialog.querySelector('.update-settings');
+  const browser = dialog.querySelector('.update-browser');
+  let installer, busy = false;
 
   function setDetails(info = {}) {
     const downloads = info.downloads ?? info;
@@ -30,32 +34,49 @@ export function createUpdateDialog(root) {
       ? minimum + ' или новее'
       : version ?? 'актуальная версия');
     const asset = releaseLink(CLIENT_PLATFORM === 'desktop' ? downloads.exeUrl : downloads.apkUrl, 'download/');
-    update.href = asset ?? releaseLink(info.releasesUrl) ?? RELEASES_URL;
-    install = getApkInstaller(CLIENT_PLATFORM, asset);
+    browser.href = update.href = asset ?? releaseLink(info.releasesUrl) ?? RELEASES_URL;
+    installer = getApkInstaller(CLIENT_PLATFORM, asset);
+  }
+
+  function showStatus(message) {
+    status.textContent = message;
+    status.hidden = !message;
   }
 
   later.onclick = () => dialog.close();
   dialog.oncancel = (event) => {
     if (busy) event.preventDefault();
   };
+  settings.onclick = async () => {
+    try {
+      await installer?.openSettings?.();
+    } catch {
+      showStatus('Не удалось открыть настройки Android. Разрешите установку приложений для игры в настройках системы.');
+    }
+  };
   update.onclick = async (event) => {
-    if (busy || (install && !installFailed)) event.preventDefault();
-    if (busy || !install || installFailed) return;
+    if (busy || installer) event.preventDefault();
+    if (busy || !installer) return;
     busy = later.disabled = true;
     update.setAttribute('aria-disabled', 'true');
-    status.hidden = true;
+    status.hidden = browser.hidden = settings.hidden = true;
     progress.hidden = false;
     progress.removeAttribute('value');
     try {
-      await install((value) => {
+      const result = await installer.install((value) => {
         if (busy && Number.isFinite(value)) progress.value = Math.max(0, Math.min(1, value));
       });
-      progress.value = 1;
+      if (result?.status === 'permissionRequired') {
+        progress.hidden = true;
+        settings.hidden = !installer.openSettings;
+        showStatus('Разрешите установку приложений из этого источника в настройках Android. Затем нажмите «Обновить» ещё раз.');
+      } else {
+        progress.value = 1;
+      }
     } catch {
       progress.hidden = true;
-      status.textContent = 'Не удалось установить APK. Нажмите «Обновить», чтобы открыть ссылку.';
-      status.hidden = false;
-      installFailed = true;
+      browser.hidden = false;
+      showStatus('Не удалось установить APK. Повторите попытку или скачайте файл в браузере.');
     } finally {
       busy = later.disabled = false;
       update.removeAttribute('aria-disabled');
@@ -65,8 +86,7 @@ export function createUpdateDialog(root) {
     show(info) {
       setDetails(info);
       if (dialog.open) return;
-      installFailed = false;
-      status.hidden = progress.hidden = true;
+      status.hidden = progress.hidden = settings.hidden = browser.hidden = true;
       dialog.showModal();
     },
     refresh(info) {

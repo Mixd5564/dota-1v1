@@ -65,7 +65,7 @@ async function startServer(t, options) {
 
 test('HTTP CORS reflects allowed origins and reuses the release result across callers', async (t) => {
   t.mock.timers.enable({ apis: ['Date'], now: Date.now() });
-  const apkUrl = RELEASES_PATH + 'download/v5.0.0/game.apk';
+  const apkUrl = RELEASES_PATH + 'download/v5.0.0/dota-1v1-5.0.0.apk';
   const exeUrl = RELEASES_PATH + 'download/v5.0.0/game.exe';
   const notesUrl = RELEASES_PATH + 'tag/v5.0.0';
   let releaseRequests = 0;
@@ -78,7 +78,8 @@ test('HTTP CORS reflects allowed origins and reuses the release result across ca
         tag_name: 'v5.0.0', html_url: notesUrl,
         assets: [
           { name: 'fake.apk', browser_download_url: 'https://example.com/fake.apk' },
-          { name: 'game.apk', browser_download_url: apkUrl },
+          { name: 'game.apk', browser_download_url: RELEASES_PATH + 'download/v5.0.0/game.apk' },
+          { name: 'dota-1v1-5.0.0.apk', browser_download_url: apkUrl },
           { name: 'game.exe', browser_download_url: exeUrl },
         ],
       });

@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">Dota 2 1v1 Mid</string>
+    <string name="title_activity_main">Dota 2 1v1 Mid</string>
+    <string name="package_name">com.mixd.dota1v1</string>
+    <string name="custom_url_scheme">com.mixd.dota1v1</string>
+</resources>

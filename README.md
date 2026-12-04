@@ -59,4 +59,19 @@ npm run dev
 
 - Cloudflare Pages собирает клиент командой `npm run build` и публикует каталог `dist`. Для этого проекта на `pages.dev` по умолчанию используется бэкенд Render. Адрес можно переопределить при сборке через `VITE_SERVER_URL`.
 - Render использует `render.yaml` и обслуживает WebSocket, `/health` и веб-клиент. `MIN_ONLINE_VERSION` задаёт минимальную SemVer-версию Android и Windows для онлайна. По умолчанию берётся версия из `package.json`.
-- Android-оболочка может предоставить `window.__DOTA_NATIVE_UPDATER__.installApk({ url, onProgress })`. Метод возвращает промис, а `onProgress` принимает долю загрузки от 0 до 1. Без этого метода кнопка открывает APK или страницу релизов. Для Electron или другой оболочки на `file://` запросы из WebView требуют разрешённого сервером origin либо нативного транспорта.
+- Для Electron или другой оболочки на `file://` запросы из WebView требуют разрешённого сервером origin либо нативного транспорта.
+
+## Сборка Android
+
+Для локальной сборки нужны Node 22, JDK 21 и Android SDK 36. Пакет приложения — `com.mixd.dota1v1`. Gradle берёт версию из `package.json`.
+
+```powershell
+npm ci
+npm run build:android-web
+Set-Location android
+.\gradlew.bat assembleDebug
+```
+
+GitHub Actions публикует подписанный APK при отправке тега `v<версия>` или ручном запуске **Build Android APK**. Для уже существующего релиза выберите коммит с Android-проектом и укажите тег, совпадающий с версией в `package.json`, например `v5.0.0`.
+
+Добавьте в Actions secrets `ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS` и `ANDROID_KEY_PASSWORD`. Храните исходный ключ подписи вне репозитория и подписывайте им все следующие выпуски. Android проверяет подпись при обновлении установленного приложения.

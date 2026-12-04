@@ -1,0 +1,11 @@
+{
+  "appId": "com.mixd.dota1v1",
+  "appName": "Dota 2 1v1 Mid",
+  "webDir": "dist",
+  "android": {
+    "allowMixedContent": false
+  },
+  "server": {
+    "androidScheme": "https"
+  }
+}

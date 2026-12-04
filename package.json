@@ -5,16 +5,26 @@
   "scripts": {
     "dev": "vite",
     "build": "vite build",
-    "start": "node server/index.js"
+    "start": "node server/index.js",
+    "cap:sync": "cap sync android",
+    "build:android-web": "npm run build && npm run cap:sync"
   },
   "keywords": [],
   "author": "Mixd",
   "license": "ISC",
   "type": "module",
   "devDependencies": {
+    "@capacitor/cli": "8.6.3",
     "vite": "^8.4.0"
   },
+  "overrides": {
+    "@capacitor/cli": {
+      "tar": "8.1.2"
+    }
+  },
   "dependencies": {
+    "@capacitor/android": "8.6.3",
+    "@capacitor/core": "8.6.3",
     "three": "^0.181.2",
     "ws": "^8.23.1"
   }
