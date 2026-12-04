@@ -794,12 +794,20 @@ try {
     await startLocal('pudge', 'shadow_fiend', size);
     await bounds(touch ? '.resource.health' : '.hero-attributes', '.hero-effects');
     await shot(size, 'hud');
-    if (touch) await click('[data-slot="W"] .ability-icon', { hold: 450 });
-    else await send('Input.dispatchMouseEvent', { type: 'mouseMoved', ...await pointFor('[data-slot="W"] .ability-icon') });
-    await until(() => visible('#ability-tip-W'), 'Ability scale tooltip is missing');
-    await bounds('#ability-tip-W');
+    if (touch) {
+      await click('[data-slot="W"] .ability-icon', { hold: 450 });
+      assert.equal(await visible('#ability-tip-W'), false);
+      await click('.mobile-stats-toggle');
+      await click('.mobile-stats-skills-tab');
+      await bounds('.mobile-stats-skills');
+    } else {
+      await send('Input.dispatchMouseEvent', { type: 'mouseMoved', ...await pointFor('[data-slot="W"] .ability-icon') });
+      await until(() => visible('#ability-tip-W'), 'Ability scale tooltip is missing');
+      await bounds('#ability-tip-W');
+    }
     await shot(size, 'tooltip');
     await click('.shop-toggle');
+    if (touch) assert.equal(await visible('.mobile-stats-skills'), false, 'Skills cover the shop');
     await until(async () => !await visible('#ability-tip-W'), 'Ability tooltip covers the shop');
     if (touch) {
       await click('[data-buy="boots"]');
@@ -811,10 +819,10 @@ try {
     await click('.shop-close');
     await bounds('.quickbuy');
     if (touch) {
-      await click('[data-slot="W"] .ability-icon', { hold: 450 });
-      await until(() => visible('#ability-tip-W'), 'Could not reopen the ability tooltip');
+      await click('.mobile-stats-toggle');
+      await click('.mobile-stats-skills-tab');
       await click('.sandbox-panel summary');
-      await until(async () => !await visible('#ability-tip-W'), 'Ability tooltip covers the sandbox drawer');
+      await until(async () => !await visible('.mobile-stats-skills'), 'Skills covers the sandbox drawer');
     }
     await bounds('.sandbox-panel');
     await shot(size, 'sandbox');

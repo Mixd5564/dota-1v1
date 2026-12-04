@@ -35,6 +35,7 @@ import { bindPress } from './mobileInput.js';
 import { MOBILE_ICONS } from './mobileIcons.js';
 import { castSectorPath, getCastProgress } from './castProgress.js';
 import { getAbilityScale, getInnateScale, primaryAttribute, scaleMarkup } from './abilityScales.js';
+import { mobileSkillsMarkup } from './mobileSkills.js';
 
 const DEBUG_INTERVAL_MS = 100;
 const compactDecimal = (value) => Number(value.toFixed(1));
@@ -266,13 +267,16 @@ export function createHUD(root, engine, onRematch = () => {}, {
       <span role="status">ПАУЗА · F9</span>
       <button type="button">Продолжить</button>
     </div>
+    <div class="hud-telemetry">
     <dl class="debug-panel" aria-label="Debug" hidden>
       <dt data-field="ping-label" hidden>PING</dt><dd data-field="debug-ping" hidden></dd>
-      <dt>FPS</dt><dd data-field="debug-fps"></dd>
+      <dt data-field="fps-label">FPS</dt><dd data-field="debug-fps"></dd>
       <dt>MOUSE</dt><dd data-field="debug-mouse"></dd>
       <dt>HERO</dt><dd data-field="debug-hero"></dd>
       <dt>VER</dt><dd data-field="debug-version">v${GAME_VERSION}</dd>
     </dl>
+    <output class="performance-counter" hidden></output>
+    </div>
     <section class="match-tools" aria-label="Настройки и крипстат">
       <button type="button" class="settings-button" title="Настройки" aria-label="Настройки"
         aria-haspopup="dialog" aria-controls="game-settings">
@@ -337,6 +341,12 @@ export function createHUD(root, engine, onRematch = () => {}, {
           </div>`).join('')}
       </div>
       <section class="hero-identity" id="hero-hud-stats" aria-label="Характеристики">
+        <div class="mobile-stats-tabs mobile-only" role="group" aria-label="Панель героя">
+          <button type="button" class="mobile-stats-overview-tab" aria-pressed="true">Статы</button>
+          <button type="button" class="mobile-stats-skills-tab" aria-pressed="false" aria-controls="hero-hud-skills">Скиллы</button>
+          <button type="button" class="mobile-stats-close" aria-label="Закрыть статы">×</button>
+        </div>
+        <section class="mobile-stats-skills mobile-only" id="hero-hud-skills" aria-label="Скиллы героя" tabindex="0" hidden></section>
         <header class="portrait-heading">
           <strong data-field="unit-name">${escapeLabel(defaultHero.name)}</strong>
           <span data-field="level"></span>
@@ -532,6 +542,10 @@ export function createHUD(root, engine, onRematch = () => {}, {
   const heroConsole = root.querySelector('.hero-console');
   const economyDock = root.querySelector('.economy-dock');
   const statsToggle = root.querySelector('.mobile-stats-toggle');
+  const statsPanel = root.querySelector('#hero-hud-stats');
+  const statsTab = root.querySelector('.mobile-stats-overview-tab');
+  const skillsTab = root.querySelector('.mobile-stats-skills-tab');
+  const skillsPanel = root.querySelector('.mobile-stats-skills');
   const sandboxPanel = createSandboxPanel(root, engine, onRematch, isMobile, () => {
     closeAbilityDescription();
     setMobileStats(false);
@@ -633,22 +647,25 @@ export function createHUD(root, engine, onRematch = () => {}, {
   root.querySelector('.shop-close').addEventListener('click', () => setShopOpen(false));
   const drawShop = createShop(root, engine, fields);
   const tooltipTriggers = '[aria-describedby], .hero-attributes, .hero-stat-list, .aghanim-panel';
-  let mobileDescription;
-  function showMobileDescription(wrapper) {
-    mobileDescription?.classList.toggle('mobile-description', false);
-    mobileDescription = wrapper;
-    mobileDescription.classList.toggle('mobile-description', true);
-    root.classList.toggle('descriptions-dismissed', false);
-  }
   function closeAbilityDescription() {
-    mobileDescription?.classList.toggle('mobile-description', false);
-    mobileDescription = null;
     root.classList.toggle('descriptions-dismissed', true);
+  }
+  function showStatsTab(skills) {
+    statsPanel.dataset.mobileTab = skills ? 'skills' : 'stats';
+    skillsPanel.hidden = !skills;
+    statsTab.setAttribute('aria-pressed', String(!skills));
+    skillsTab.setAttribute('aria-pressed', String(skills));
+    if (skills) {
+      const { hero } = engine.state;
+      skillsPanel.innerHTML = mobileSkillsMarkup(hero, isWtfMode(engine.state, hero));
+      skillsPanel.scrollTop = 0;
+    }
   }
   function setMobileStats(open) {
     if ((statsToggle.getAttribute('aria-expanded') === 'true') === open) return false;
     root.classList.toggle('mobile-stats-open', open);
     statsToggle.setAttribute('aria-expanded', String(open));
+    if (open) showStatsTab(false);
     return true;
   }
   statsToggle.addEventListener('click', () => {
@@ -661,12 +678,12 @@ export function createHUD(root, engine, onRematch = () => {}, {
     closeAbilityDescription();
     setMobileStats(true);
   });
+  statsTab.addEventListener('click', () => showStatsTab(false));
+  skillsTab.addEventListener('click', () => showStatsTab(true));
+  root.querySelector('.mobile-stats-close').addEventListener('click', () => setMobileStats(false));
   root.addEventListener('pointerdown', (event) => {
-    if (isMobile() && !statsToggle.contains(event.target)) setMobileStats(false);
+    if (isMobile() && !statsToggle.contains?.(event.target) && !statsPanel.contains?.(event.target)) setMobileStats(false);
   }, true);
-  bindPress(innateEffect.querySelector('.effect-icon'), () => {
-    if (isMobile()) showMobileDescription(innateEffect);
-  }, isMobile);
   root.addEventListener('pointerover', (event) => {
     if (!isMobile() && event.target.closest(tooltipTriggers)) root.classList.toggle('descriptions-dismissed', false);
   });
@@ -930,9 +947,7 @@ export function createHUD(root, engine, onRematch = () => {}, {
       modal.setMobile(mobileLayout);
     },
     dismissDescriptions,
-    showMobileAbilityDescription(button) {
-      showMobileDescription(button.closest('.ability'));
-    },
+    closeMobileStats: () => setMobileStats(false),
     drawCast,
     resetItemDrag,
     toggleQuickPause,
@@ -952,7 +967,7 @@ export function createHUD(root, engine, onRematch = () => {}, {
     captureSettingsKey: modal.captureKey,
     toggleShop: () => setShopOpen(!shopOpen),
     closeShop: () => setShopOpen(false),
-    drawDebug(visible, now, fps, mouse, hero) {
+    drawDebug(visible, now, fps, mouse, hero, showPerformance = false) {
       if (!visible) {
         if (!debug.hidden) debug.hidden = true;
         nextDebugAt = -Infinity;
@@ -963,6 +978,7 @@ export function createHUD(root, engine, onRematch = () => {}, {
       if (debug.hidden !== false) debug.hidden = false;
       fields['debug-ping'].hidden = fields['ping-label'].hidden = engine.state.mode !== 'multiplayer';
       setText(fields['debug-ping'], (engine.ping ?? '…') + ' ms');
+      fields['fps-label'].hidden = fields['debug-fps'].hidden = showPerformance;
       setText(fields['debug-fps'], Math.round(fps));
       setText(fields['debug-mouse'], mouse ? debugCoords(mouse) : '—');
       setText(fields['debug-hero'], debugCoords(hero));

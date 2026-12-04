@@ -320,12 +320,13 @@ export async function auditMobile({ send, evaluate, visible, click, pointFor, se
           await click('[data-quickbuy-slot]:not([hidden])');
           await until(() => hero.quickbuyTarget === null, 'Tap did not buy the Quickbuy step');
           await click(ability('W'), { hold: 450 });
-          await until(() => visible('#ability-tip-W'), 'Long press did not open the ability tooltip');
-          assert.ok(await evaluate("document.querySelector('#ability-tip-W').getBoundingClientRect().right < innerWidth / 2"),
-            'The scale tooltip covers the center of the arena');
+          assert.equal(await visible('#ability-tip-W'), false, 'Long press showed the ability tooltip');
+          await click(statsToggle);
+          await click('.mobile-stats-skills-tab');
+          await until(() => visible('.mobile-stats-skills'), 'Skills tab did not open');
           await shot(size, heroId + '-scale');
+          await click('.mobile-stats-close');
           if (pudge && width === 844) {
-            await click('#game');
             const fps = [];
             let last = await evaluate('battleDraws()');
             for (let i = 0; i < 5; i++) {

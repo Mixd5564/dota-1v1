@@ -22,12 +22,14 @@ import { effects } from './effects3d.js';
 import { createRangeIndicators } from './rangeIndicators.js';
 import { overlay } from './overlay2d.js';
 import { createPudgeVfx } from './pudgeVfx.js';
+import { createCreepBatches } from './creepBatches.js';
 
 export function createRenderer(canvas, fog, camera) {
   const gl = new T.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance' });
   gl.shadowMap.type = T.PCFSoftShadowMap;
   gl.shadowMap.autoUpdate = false;
   const scene = new T.Scene();
+  const creepBatches = createCreepBatches(scene);
   const battleOverlays = new T.Group();
   scene.add(battleOverlays);
   const blobs = new T.InstancedMesh(new T.CircleGeometry(1, 16).rotateX(-Math.PI / 2),
@@ -285,6 +287,11 @@ export function createRenderer(canvas, fog, camera) {
       ranges(hookHero ? { ...sample, hero: hookHero } : sample, {}, { active: true, alt: true, hover: { ability: 'Q' } });
       if (graphics.shadows) centerShadows();
       updateAccentLights(state);
+      creepBatches.begin(camera.view, Boolean(graphics.shadows));
+      for (const mesh of preview.children) {
+        if (mesh.userData.rig?.laneCreep) creepBatches.add(mesh);
+      }
+      creepBatches.finish();
       gl.compile(scene, camera.view);
       const textures = new Set();
       scene.traverseVisible((part) => {
@@ -300,6 +307,8 @@ export function createRenderer(canvas, fog, camera) {
     } finally {
       // Clear the sample before the browser can present it.
       gl.clear();
+      creepBatches.begin(camera.view, false);
+      creepBatches.finish();
       environment.update(state);
       cues.clear();
       for (const rig of wingPreviews) setGlbWingProgress(rig, 0);
@@ -330,6 +339,7 @@ export function createRenderer(canvas, fog, camera) {
     get memory() { return gl.info.memory; },
     get drawCalls() { return gl.info.render.calls; },
     releaseMatch() {
+      creepBatches.release();
       warmupGeneration++;
       warmedMatchups.clear();
       for (const actor of actors.values()) removeActor(actor);
@@ -431,6 +441,7 @@ export function createRenderer(canvas, fog, camera) {
       for (const rune of state.runes) if (rune && isEntityVisible(state, team, rune)) live.add(rune);
       const target = state.entities[hover];
       const hovered = isHoverTarget(state.hero, target) && live.has(target) ? target : null;
+      creepBatches.begin(camera.view, sun.castShadow);
       for (const [u, a] of actors)
         if (!live.has(u)) {
           if (a.mesh.userData.tint || a.mesh.userData.translucent) tintModel(a.mesh, null);
@@ -446,6 +457,7 @@ export function createRenderer(canvas, fog, camera) {
               const fall = rig?.pudgeSkin ? T.MathUtils.smoothstep(fade, 0, .74) : fade;
               a.mesh.rotation.z = fall * 1.4;
               a.mesh.position.y = terrainHeight(u.x, u.y) + (rig?.pudgeSkin ? fall * 15 - fade * 5 : -fade * 12);
+              if (rig?.laneCreep) creepBatches.add(a.mesh);
               continue;
             }
           }
@@ -478,7 +490,7 @@ export function createRenderer(canvas, fog, camera) {
           a.hit.matrixAutoUpdate = false;
           actors.set(u, a);
           // Picking manages its own matrices. The render and shadow passes only need the model.
-          scene.add(a.mesh);
+          if (!rig?.laneCreep) scene.add(a.mesh);
         }
         const rig = a.mesh.userData.rig, t = state.matchTime,
           offset = u.type === 'hero' ? 2 + 2 * Math.sin(t * 3)
@@ -510,6 +522,7 @@ export function createRenderer(canvas, fog, camera) {
           tintModel(a.mesh, tint, opacityStep);
         }
         if ((!u.structure && a.key !== 'ward' && a.key !== 'rune') || cyclone) animateActor(a, u, t, lift, state);
+        if (rig?.laneCreep) creepBatches.add(a.mesh);
         if (rig?.glb) a.top = a.height + rig.flight.position.y * a.mesh.scale.y;
         if (u.type === 'courier') a.top = a.mesh.position.y - ground + a.height;
         if (u.structure) animateTower(a.mesh, t, night);
@@ -532,6 +545,7 @@ export function createRenderer(canvas, fog, camera) {
           blobs.setMatrixAt(blobs.count++, blobPose.matrix);
         }
       }
+      creepBatches.finish();
       if (blobs.count) blobs.instanceMatrix.needsUpdate = true;
       const pointer = rangeState.pointer;
       const hoveredSentry = pointer && state.wards.find((unit) => {
@@ -547,7 +561,7 @@ export function createRenderer(canvas, fog, camera) {
       const overlayRate = graphics?.preset === 'low' ? 36 : 72;
       if (time - overlayTime >= 1000 / overlayRate
         || Math.abs(overlayX - x) + Math.abs(overlayY - y) > 10 || overlayDistance !== camera.distance) {
-        hud.draw(state, camera, actors);
+        hud.draw(state, camera, actors, rangeState.mobileHud);
         overlayTime = time;
         overlayX = x;
         overlayY = y;

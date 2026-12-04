@@ -11,8 +11,7 @@
 }
 .loading-screen[hidden] { display: none; }
 .loading-screen.fade-out { opacity: 0; }
-.loading-version,
-.performance-counter {
+.loading-version {
   position: fixed;
   top: max(10px, env(safe-area-inset-top));
   font: 12px/1.3 ui-monospace, monospace;
@@ -40,17 +39,11 @@
   transition: transform 230ms ease-out;
 }
 .performance-counter {
-  top: max(150px, calc(env(safe-area-inset-top) + 10px));
-  right: max(12px, env(safe-area-inset-right));
-  z-index: 16;
   padding: 4px 7px;
   border-radius: 3px;
   background: #0d1117d9;
   color: #f6e2bc;
-  pointer-events: none;
-}
-[data-interface="mobile"] .performance-counter {
-  top: calc(max(10px, env(safe-area-inset-top)) + 58px);
+  font: 11px/1.3 ui-monospace, monospace;
 }
 @media (prefers-reduced-motion: reduce) {
   .loading-screen, .loading-track i { transition: none; }

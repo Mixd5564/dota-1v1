@@ -1,6 +1,7 @@
 import { BIND_GROUPS, CAMERA_SPEED, MASTER_VOLUME, formatBindLabel, keyboardBind, mouseBind } from '../settings/settingsStore.js';
 import { GRAPHICS_OPTIONS } from '../settings/graphicsPresets.js';
 import { bindFullscreenButton, setSkipFullscreenPrompt, skipsFullscreenPrompt } from './fullscreen.js';
+import { CLIENT_PLATFORM } from '../net/clientInfo.js';
 import { ABILITY_LABELS, escapeLabel } from './labels.js';
 
 const TOGGLES = {
@@ -64,9 +65,9 @@ export const SETTINGS_MARKUP = `
           <label class="settings-toggle"><span>Режим интерфейса</span>
             <select data-option="interfaceMode"><option value="auto">Авто</option>
               <option value="desktop">ПК</option><option value="mobile">Мобильный</option></select></label>
-          <label class="settings-toggle"><span>Предлагать полноэкранный режим перед матчем</span>
+          ${CLIENT_PLATFORM === 'android' ? '' : `<label class="settings-toggle"><span>Предлагать полноэкранный режим перед матчем</span>
             <input type="checkbox" class="settings-fullscreen-prompt"></label>
-          <button type="button" class="settings-fullscreen-toggle">Переключить полноэкранный режим</button>
+          <button type="button" class="settings-fullscreen-toggle">Переключить полноэкранный режим</button>`}
           <section class="settings-audio" aria-labelledby="settings-audio">
             <h3 id="settings-audio">Звук</h3>
             <div class="settings-audio-levels">
@@ -167,7 +168,7 @@ export function createSettingsModal(root, store, onOpenChange, onSoundTest, onMe
       button.setAttribute('aria-label', `${label} · ${waiting ? 'ожидание ввода' : bind}`);
     }
     for (const { id, input } of toggles) input.checked = settings[id];
-    fullscreenPrompt.checked = !skipsFullscreenPrompt(root.ownerDocument);
+    if (fullscreenPrompt) fullscreenPrompt.checked = !skipsFullscreenPrompt(root.ownerDocument);
     for (const { id, select } of graphicsFields) select.value = String(settings.graphics[id]);
     interfaceMode.value = settings.interfaceMode;
     frameLimit.value = settings.frameLimit;
@@ -252,7 +253,7 @@ export function createSettingsModal(root, store, onOpenChange, onSoundTest, onMe
   speed.addEventListener('input', () => store.setOption('cameraSpeed', Number(speed.value)));
   for (const { name, input } of volumes) input.addEventListener('input', () => store.setOption(name, Number(input.value)));
   mute.addEventListener('click', () => store.setOption('soundEnabled', !store.getSettings().soundEnabled));
-  fullscreenPrompt.addEventListener('change', () => setSkipFullscreenPrompt(root.ownerDocument, !fullscreenPrompt.checked));
+  fullscreenPrompt?.addEventListener('change', () => setSkipFullscreenPrompt(root.ownerDocument, !fullscreenPrompt.checked));
   bindFullscreenButton(root.querySelector('.settings-fullscreen-toggle'));
   root.querySelector('.settings-sound-test').addEventListener('click', onSoundTest);
   close.addEventListener('click', () => setOpen(false));

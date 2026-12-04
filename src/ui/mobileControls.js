@@ -239,7 +239,6 @@ export function createMobileControls(root, surface, engine, camera, hud) {
     cancelBounds = minimapBounds = undefined;
     const previous = aim;
     aim = null;
-    clearTimeout(previous?.holdTimer);
     if (cancelled) lastTap = null;
     if (previous?.button.hasPointerCapture(previous.id)) previous.button.releasePointerCapture(previous.id);
     if (previous?.mode === 'tp') minimap?.classList.remove('tp-map-aiming');
@@ -280,7 +279,10 @@ export function createMobileControls(root, surface, engine, camera, hud) {
     return hero.casting || hero.tpChannel || hero.modifiers.cyclone || hero.modifiers.fear;
   }
   surface.addEventListener('pointerdown', (event) => {
-    if (!playable() || hud.shopOpen || managed || sandbox.open || event.button !== 0) return;
+    if (!playable() || hud.shopOpen || managed || sandbox.open || event.button !== 0) {
+      if (mobile && event.button === 0) hud.closeMobileStats();
+      return;
+    }
     const closedTip = hud.dismissDescriptions();
     const closedPack = root.classList.contains('mobile-items-open');
     root.classList.remove('mobile-items-open');
@@ -354,7 +356,7 @@ export function createMobileControls(root, surface, engine, camera, hud) {
     const tp = button.classList.contains('tp-slot');
     const slot = tp ? null : Number(button.dataset.itemSlot);
     const item = hero.inventory[slot];
-    if (!ability && !item && !tp) return;
+    if (ability === 'P' || (!ability && !item && !tp)) return;
     if (tp && !canCastTp(engine.state, hero)) return;
     const directional = ability && (pudge ? 'QR' : 'QWE').includes(ability);
     const mode = ability ? directional && (!pudge || canCastPudge(engine.state, hero, ability))
@@ -370,13 +372,6 @@ export function createMobileControls(root, surface, engine, camera, hud) {
     }
     aim = { id: event.pointerId, button, ability, item, slot, mode,
       startX: event.clientX, startY: event.clientY, dragged: false };
-    if (ability) {
-      aim.holdTimer = setTimeout(() => {
-        aim.description = true;
-        hud.showMobileAbilityDescription(button);
-        cancel.hidden = true;
-      }, 380);
-    }
     cancel.hidden = !mode;
     if (mode === 'tp') minimap?.classList.add('tp-map-aiming');
     button.setPointerCapture(event.pointerId);
@@ -387,14 +382,11 @@ export function createMobileControls(root, surface, engine, camera, hud) {
     if (outsideViewport(event.clientX, event.clientY, camera.width, camera.height)) return endAim(true);
     aim.dragged ||= movedBeyondTap(aim, event.clientX, event.clientY);
     if (aim.dragged) {
-      clearTimeout(aim.holdTimer);
-      if (!aim.description) {
-        aim.pointer ??= {};
-        aim.pointer.x = event.clientX;
-        aim.pointer.y = event.clientY;
-      }
+      aim.pointer ??= {};
+      aim.pointer.x = event.clientX;
+      aim.pointer.y = event.clientY;
     }
-    if (aim.mode && !aim.description) cancel.classList.toggle('is-targeted', overCancel(event.clientX, event.clientY));
+    if (aim.mode) cancel.classList.toggle('is-targeted', overCancel(event.clientX, event.clientY));
   });
   function targetedTree(point, state) {
     if (!point) return null;
@@ -424,7 +416,6 @@ export function createMobileControls(root, surface, engine, camera, hud) {
       return target && engine.issueDismemberCommand(target.id, hero.id);
     }
     if (ability) {
-      if (ability === 'P') return hud.showMobileAbilityDescription(current.button);
       if (!dragged || mode === 'raze') return engine.castAbility(hero.id, ability);
       return;
     }
@@ -474,7 +465,7 @@ export function createMobileControls(root, surface, engine, camera, hud) {
   for (const type of ['pointerup', 'pointercancel', 'lostpointercapture']) {
     root.addEventListener(type, (event) => {
       if (aim?.id !== event.pointerId) return;
-      const commit = type === 'pointerup' && combatReady() && !aim.description;
+      const commit = type === 'pointerup' && combatReady();
       if (commit && applyAim(aim, event) && movement && ['bite', 'treeTarget', 'treePlacement', 'wardPlacement', 'cycloneTarget'].includes(aim.mode)) {
         movement.approachAt = performance.now() + COMMAND_GRACE;
       }
@@ -530,7 +521,7 @@ export function createMobileControls(root, surface, engine, camera, hud) {
       if (hero.alive && !pan && !exploringMap && now >= followAt) camera.follow(hero.x, hero.y, dt);
       drawItemMenu();
     },
-    get pointer() { return aim?.description ? null : aim?.pointer; },
+    get pointer() { return aim?.pointer; },
     get tpMapPoint() { return aim?.mode === 'tp' && aim.pointer ? mapPoint(aim.pointer.x, aim.pointer.y) : null; },
     get itemAim() { return aim?.mode && !aim.ability ? aim : null; },
     get abilityAim() { return aim?.mode && !aim.description ? aim.ability : null; },

@@ -11,12 +11,29 @@ const HERO_PLATE_WIDTH = HERO_BAR_WIDTH + 2 * HERO_BADGE + 4;
 const FEAR_PLATE_HEIGHT = 17;
 const FRIEND = { accent: '#6abad0', panel: '#17433d', health: '#81d59b' };
 const ENEMY = { accent: '#dc6876', panel: '#492633', health: '#ef7886' };
+const DESKTOP_BARS = {
+  hero: { width: HERO_PLATE_WIDTH, height: HERO_BADGE },
+  creep: { width: 30, height: 5 },
+  structure: { width: 56, height: 5 },
+};
+const MOBILE_BARS = {
+  hero: { width: 82, height: 16 },
+  creep: { width: 17, height: 3 },
+  neutral: { width: 24, height: 4 },
+  structure: { width: 48, height: 4 },
+};
+
+export function worldBarSize(type, mobile) {
+  const kind = type === 'hero' || type === 'creep' || type === 'neutral' ? type : 'structure';
+  return mobile ? MOBILE_BARS[kind] : DESKTOP_BARS[kind === 'neutral' ? 'creep' : kind];
+}
 
 export function overlay(canvas) {
   const damageOffsets = new WeakMap();
   const occupied = [];
   const fearPlates = [];
   const heroPlatesOnScreen = [];
+  const plateLocations = [];
   const screenPoint = {};
   const ctx = canvas.getContext('2d');
   const portraits = new Map();
@@ -50,7 +67,7 @@ export function overlay(canvas) {
   function barWidth(value, max, width) {
     return Math.max(0, Math.min(1, value / max)) * width;
   }
-  function drawHeroPlate(hero, ownTeam, x, y) {
+  function drawHeroPlate(hero, ownTeam, left, top, size) {
     let plate = heroPlates.get(hero);
     if (!plate) {
       const sprite = canvas.ownerDocument.createElement('canvas');
@@ -102,8 +119,8 @@ export function overlay(canvas) {
       }
       Object.assign(plate, { hp, mp, maxHp: hero.maxHp, level: hero.level, ally, portrait, hasPortrait, pixelRatio });
     }
-    ctx.drawImage(plate.sprite, Math.round(x - HERO_PLATE_WIDTH / 2), Math.round(y - HERO_BADGE),
-      plate.sprite.width / pixelRatio, plate.sprite.height / pixelRatio);
+    ctx.drawImage(plate.sprite, left, top, size.width * plate.sprite.width / (HERO_PLATE_WIDTH * pixelRatio),
+      size.height * plate.sprite.height / (HERO_BADGE * pixelRatio));
   }
   function drawFearPlate(fear, left, top, label = 'СТРАХ') {
     let y = top - FEAR_PLATE_HEIGHT - 2;
@@ -128,11 +145,23 @@ export function overlay(canvas) {
     return fearPlates.every((plate) => x + halfWidth < plate.x || x - halfWidth > plate.x + HERO_PLATE_WIDTH
       || y + 3 < plate.y || y - 14 > plate.bottom);
   }
+  function rememberPlate(unit, x, top, height) {
+    const index = heroPlatesOnScreen.length;
+    const plate = plateLocations[index] ??= {};
+    plate.x = Math.round(x - HERO_PLATE_WIDTH / 2);
+    plate.y = top;
+    plate.bottom = top + height;
+    plate.fear = unit.type === 'hero' ? unit.modifiers.fear : null;
+    plate.bite = unit.modifiers.dismembered;
+    plate.hooked = unit.modifiers.hookPull;
+    heroPlatesOnScreen.push(plate);
+  }
   return {
     clear() {
       ctx.clearRect(0, 0, canvas.width, canvas.height);
       fearPlates.length = 0;
       heroPlatesOnScreen.length = 0;
+      plateLocations.length = 0;
     },
     resize(w, h, dpr) {
       pixelRatio = dpr;
@@ -140,7 +169,7 @@ export function overlay(canvas) {
       canvas.height = h * dpr;
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     },
-    draw(state, camera, actors) {
+    draw(state, camera, actors, mobile = false) {
       ctx.clearRect(0, 0, camera.width, camera.height);
       fearPlates.length = 0;
       heroPlatesOnScreen.length = 0;
@@ -156,25 +185,22 @@ export function overlay(canvas) {
           if (u.hp < u.maxHp) bar(ctx, x - 11, y + 4, 22, 3, barWidth(u.hp, u.maxHp, 22), ctx.fillStyle);
         } else if (u.maxHp) {
           const hero = u.type === 'hero';
-          const w = hero ? HERO_PLATE_WIDTH : u.type === 'creep' || u.type === 'neutral' ? 30 : 56,
-            left = Math.round(x - w / 2),
-            top = Math.round(y) - (hero ? HERO_BADGE : 0);
+          const size = worldBarSize(u.type, mobile);
+          const { width: w, height: h } = size;
+          const left = Math.round(x - w / 2), top = Math.round(y) - (hero ? h : 0);
           if (hero) {
-            drawHeroPlate(u, state.hero.team, x, y);
-            heroPlatesOnScreen.push({ x: left, y: top, bottom: top + HERO_BADGE, fear: u.modifiers.fear,
-              bite: u.modifiers.dismembered, hooked: u.modifiers.hookPull });
+            drawHeroPlate(u, state.hero.team, left, top, size);
+            rememberPlate(u, x, top, h);
           } else {
-            bar(ctx, left, top, w, 5, barWidth(u.hp, u.maxHp, w), u.type === 'neutral' ? '#dcba6f'
+            bar(ctx, left, top, w, h, barWidth(u.hp, u.maxHp, w), u.type === 'neutral' ? '#dcba6f'
               : u.team !== state.hero.team ? ENEMY.health : FRIEND.health);
-            if (u.modifiers.dismembered || u.modifiers.hookPull)
-              heroPlatesOnScreen.push({ x: Math.round(x - HERO_PLATE_WIDTH / 2), y: top, bottom: top + 5,
-                bite: u.modifiers.dismembered, hooked: u.modifiers.hookPull });
+            if (u.modifiers.dismembered || u.modifiers.hookPull) rememberPlate(u, x, top, h);
           }
           if (!hero && u.maxMana) {
-            bar(ctx, left, top + 7, w, 3, barWidth(u.mana, u.maxMana, w), '#65acf0');
+            bar(ctx, left, top + h + 2, w, mobile ? 2 : 3, barWidth(u.mana, u.maxMana, w), '#65acf0');
             ctx.fillStyle = '#152822';
             for (let hp = 250; hp < u.maxHp; hp += 250)
-              ctx.fillRect(left + Math.round((hp / u.maxHp) * w), top, 1, 5);
+              ctx.fillRect(left + Math.round((hp / u.maxHp) * w), top, 1, h);
           }
           ctx.fillStyle = '#f2add0';
           if (u.modifiers.razeStack)

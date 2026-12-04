@@ -14,8 +14,8 @@ import { createUpdateDialog } from '../src/ui/updateDialog.js';
 
 test('Android versionCode uses androidVersion independently of the game version', () => {
   assert.equal(packageInfo.version, '5.0.0');
-  assert.equal(packageInfo.androidVersion, '1.0.1');
-  assert.deepEqual(getAndroidBuildVersion(packageInfo.androidVersion), { versionName: '1.0.1', versionCode: 10001 });
+  assert.equal(packageInfo.androidVersion, '1.0.2');
+  assert.deepEqual(getAndroidBuildVersion(packageInfo.androidVersion), { versionName: '1.0.2', versionCode: 10002 });
   assert.equal(androidVersionCode('1.0.1'), 10001);
   assert.equal(androidVersionCode('12.10.3-rc.2+sha'), 121003);
   for (const version of ['v5.0.0', '5.0.01', '5.100.0', '5.0.100', '999999.0.0', '0.0.0']) {
@@ -23,10 +23,10 @@ test('Android versionCode uses androidVersion independently of the game version'
   }
   const script = fileURLToPath(new URL('../scripts/android-version.mjs', import.meta.url));
   const result = execFileSync(process.execPath, [script], {
-    env: { ...process.env, ANDROID_APP_VERSION: '1.0.2' },
+    env: { ...process.env, ANDROID_APP_VERSION: '1.0.3' },
     encoding: 'utf8',
   });
-  assert.deepEqual(JSON.parse(result), { versionName: '1.0.2', versionCode: 10002 });
+  assert.deepEqual(JSON.parse(result), { versionName: '1.0.3', versionCode: 10003 });
 });
 
 test('Android update button targets a GitHub release page in the external browser', async () => {

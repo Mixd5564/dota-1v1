@@ -1,3 +1,5 @@
+import { CLIENT_PLATFORM } from '../net/clientInfo.js';
+
 export const SKIP_FULLSCREEN_PROMPT = 'dota1v1_skip_fullscreen_prompt';
 const GAME_KEYS = ['KeyQ', 'KeyW', 'KeyE', 'KeyD', 'KeyR', 'KeyF', 'Tab'];
 
@@ -20,8 +22,9 @@ function exitMethod(doc) {
   return doc?.exitFullscreen ?? doc?.webkitExitFullscreen;
 }
 
-export function supportsFullscreen(doc) {
-  return Boolean(requestMethod(doc) && exitMethod(doc) && (doc.fullscreenEnabled ?? doc.webkitFullscreenEnabled ?? true));
+export function supportsFullscreen(doc, platform = CLIENT_PLATFORM) {
+  return platform !== 'android'
+    && Boolean(requestMethod(doc) && exitMethod(doc) && (doc.fullscreenEnabled ?? doc.webkitFullscreenEnabled ?? true));
 }
 
 export function bindFullscreenButton(button) {

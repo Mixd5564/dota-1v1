@@ -215,12 +215,13 @@ function buildCreep(dark, ranged, detailed) {
     plate(3, 11, 0, 8, 2.4, 13, trim),
   ];
   const legs = [];
+  const toe = cut(2.4, -7, 0, 4.1, 2.1, 3.2, dark ? 0x211c2b : 0x4c4a3c);
+  const shin = cut(.3, -4, 0, 2.5, 5.2, 2.5, ranged ? cloth : metal, .12);
+  const leg = baked([toe, shin]);
   for (const side of [-1, 1]) {
     body.push(cut(0, 16, side * 6.3, 5, 3, 3.6, ranged ? hood : metal));
     body.push(cut(8.9, 21, side * 2.05, .6, .75, .8, energy));
-    const toe = cut(2.4, -7, 0, 4.1, 2.1, 3.2, dark ? 0x211c2b : 0x4c4a3c);
-    const shin = cut(.3, -4, 0, 2.5, 5.2, 2.5, ranged ? cloth : metal, .12);
-    legs.push({ side, geometry: baked([toe, shin]) });
+    legs.push({ side, geometry: leg });
     if (ranged) {
       body.push(cut(-2, 9.0, side * 3.6, 6, 6.8, 3.4, hood, -.34));
       body.push(staffLine([[-3, 22, side * 4], [-4.7, 25.5, side * 4.2], [-3, 28, side * 2.9]], 1.7, hood));

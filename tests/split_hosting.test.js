@@ -65,8 +65,8 @@ async function startServer(t, options) {
 
 test('HTTP CORS reflects allowed origins and reuses the release result across callers', async (t) => {
   t.mock.timers.enable({ apis: ['Date'], now: Date.now() });
-  const tag = 'android-v1.0.1';
-  const apkUrl = RELEASES_PATH + 'download/' + tag + '/dota-1v1-1.0.1.apk';
+  const tag = 'android-v1.0.2';
+  const apkUrl = RELEASES_PATH + 'download/' + tag + '/dota-1v1-1.0.2.apk';
   const exeUrl = RELEASES_PATH + 'download/' + tag + '/game.exe';
   const notesUrl = RELEASES_PATH + 'tag/' + tag;
   let releaseRequests = 0;
@@ -80,7 +80,7 @@ test('HTTP CORS reflects allowed origins and reuses the release result across ca
         assets: [
           { name: 'fake.apk', browser_download_url: 'https://example.com/fake.apk' },
           { name: 'dota-1v1-0.9.0.apk', browser_download_url: RELEASES_PATH + 'download/' + tag + '/dota-1v1-0.9.0.apk' },
-          { name: 'dota-1v1-1.0.1.apk', browser_download_url: apkUrl },
+          { name: 'dota-1v1-1.0.2.apk', browser_download_url: apkUrl },
           { name: 'game.exe', browser_download_url: exeUrl },
         ],
       });
@@ -94,7 +94,7 @@ test('HTTP CORS reflects allowed origins and reuses the release result across ca
     assert.equal(res.headers.get('vary'), 'Origin');
     assert.deepEqual(await res.json(), {
       ok: true, version: packageInfo.version, minOnlineVersion: packageInfo.version, releasesUrl: RELEASES_URL,
-      androidVersion: '1.0.1', minAndroidVersion: '1.0.1',
+      androidVersion: '1.0.2', minAndroidVersion: '1.0.2',
       downloads: { latestTag: tag, apkUrl, exeUrl, notesUrl },
     });
   }));
@@ -137,7 +137,7 @@ test('WebSocket denies foreign origins and rejects outdated native clients befor
   assert.match((await once(rejected, 'error'))[0].message, /403/);
 
   for (const [platform, source, version] of [
-    ['android', 'capacitor://localhost', '1.0.0'],
+    ['android', 'capacitor://localhost', '1.0.1'],
     ['desktop', 'http://tauri.localhost', '5.0.0-rc.1'],
     ['android', 'https://localhost', ''],
   ]) {
@@ -156,7 +156,7 @@ test('WebSocket denies foreign origins and rejects outdated native clients befor
     assert.equal(String(reason), 'UPDATE_REQUIRED');
   }
   for (const [query, source] of [
-    ['?platform=android&clientVersion=1.0.1', 'https://localhost'],
+    ['?platform=android&clientVersion=1.0.2', 'https://localhost'],
     ['?platform=desktop&clientVersion=5.0.0-rc.2', 'tauri://localhost'],
     ['?platform=web&clientVersion=0.1.0', PAGES_URL],
     ['', undefined],
@@ -181,7 +181,7 @@ test('MIN_ANDROID_VERSION overrides only the Android minimum', async (t) => {
     else process.env.MIN_ANDROID_VERSION = previous;
   }
   const health = await (await fetch(origin + '/health')).json();
-  assert.equal(health.androidVersion, '1.0.1');
+  assert.equal(health.androidVersion, '1.0.2');
   assert.equal(health.minAndroidVersion, '1.0.1-rc.2');
   assert.equal(health.minOnlineVersion, '5.0.0');
 });

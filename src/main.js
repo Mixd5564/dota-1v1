@@ -100,9 +100,7 @@ const hud = createHUD(hudRoot, engine, () => {
   },
 });
 const loading = createMatchLoading(hudRoot);
-const performanceCounter = document.body.appendChild(document.createElement('output'));
-performanceCounter.className = 'performance-counter';
-performanceCounter.hidden = true;
+const performanceCounter = hudRoot.querySelector('.performance-counter');
 const input = createInputHandler(canvas, engine, camera, hud, { isMobile });
 const mobile = createMobileControls(hudRoot, canvas, engine, camera, hud);
 document.addEventListener('pointerdown', (event) => {
@@ -110,7 +108,7 @@ document.addEventListener('pointerdown', (event) => {
   window.getSelection()?.removeAllRanges();
   if (isMobile() && event.target === canvas) return;
   if (event.button !== 0 || event.target.closest(
-    'button, select, label, summary, [tabindex]:not(#game), [role="dialog"], .ability-tooltip, .xp-tooltip, .mobile-item-menu, .mobile-shop-description, .talent-tree',
+    'button, select, label, summary, [tabindex]:not(#game), [role="dialog"], #hero-hud-stats, .ability-tooltip, .xp-tooltip, .mobile-item-menu, .mobile-shop-description, .talent-tree',
   )) return;
   const closedHud = hud.dismissDescriptions();
   const closedMobile = mobile.dismissDescriptions();
@@ -323,7 +321,7 @@ if (android) {
   });
 }
 
-let fps = 0;
+let fps = 0, sampledFrames = 0, sampledSeconds = 0;
 let lastPanelDraw = -Infinity;
 let lastMinimapDraw = -Infinity;
 let frameRequest, frameTimer, firstBattleFrames;
@@ -345,6 +343,7 @@ function stopFrames() {
   lastPanelDraw = lastMinimapDraw = nextCounterAt = -Infinity;
   performanceCounter.hidden = true;
   fps = 0;
+  sampledFrames = sampledSeconds = 0;
   pacer.reset();
 }
 
@@ -384,8 +383,12 @@ function frame() {
   previousTime = now;
   const dt = Math.min(elapsed, 0.05);
   if (elapsed > 0) {
-    const currentFps = 1 / elapsed;
-    fps = fps === 0 ? currentFps : fps + (currentFps - fps) * 0.1;
+    sampledFrames++;
+    sampledSeconds += elapsed;
+    if (sampledSeconds >= .5) {
+      fps = sampledFrames / sampledSeconds;
+      sampledFrames = sampledSeconds = 0;
+    }
   }
 
   if (isMobile()) mobile.frame(dt, now);
@@ -420,6 +423,7 @@ function frame() {
   battleRanges.treeTarget = mouse && (isMobile() ? mobile.treeTarget(mouse) : input.getTreeTarget(mouse.x, mouse.y));
   battleRanges.inspectedUnit = hud.inspectedUnit;
   battleRanges.alt = hud.altPressed;
+  battleRanges.mobileHud = isMobile();
   renderer.draw(state, camera, mouse, isMobile() ? mobile.targetId : input.hoveredTargetId,
     options, input.selectionPulse, mode === 'wardPlacement', mode === 'blinkPlacement', mode === 'tp', battleRanges);
   if (firstBattleFrames && --firstBattleFrames.remaining === 0) {
@@ -445,7 +449,7 @@ function frame() {
     reportMemory();
   }
   hud.drawCast();
-  hud.drawDebug(options.showDebugPanel, now, fps, mouse, engine.state.hero);
+  hud.drawDebug(options.showDebugPanel, now, fps, mouse, engine.state.hero, options.showFpsCounter);
   if (!options.showFpsCounter) {
     if (!performanceCounter.hidden) performanceCounter.hidden = true;
   } else if (performanceCounter.hidden || now >= nextCounterAt) {
