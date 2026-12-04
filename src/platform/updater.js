@@ -1,24 +1,14 @@
-export function getApkInstaller(platform, url, runtime = globalThis.window) {
-  if (platform !== 'android' || !url) return null;
-  const plugin = runtime?.Capacitor?.Plugins?.AppUpdater;
-  if (typeof plugin?.installApk === 'function') {
-    return {
-      async install(onProgress) {
-        const listener = await plugin.addListener('downloadProgress', ({ percent }) => {
-          if (Number.isFinite(percent) && percent >= 0) onProgress(percent / 100);
-        });
-        try {
-          return await plugin.installApk({ url });
-        } finally {
-          await listener.remove();
-        }
-      },
-      openSettings: () => plugin.openInstallSettings(),
-    };
-  }
+import { releaseLink, RELEASES_PATH, RELEASES_URL } from '../net/onlineVersion.js';
 
-  // Keep the extension point for shells providing their own installer.
-  const updater = runtime?.__DOTA_NATIVE_UPDATER__;
-  if (typeof updater?.installApk !== 'function') return null;
-  return { install: (onProgress) => updater.installApk({ url, onProgress }) };
+export function releasePageUrl(value) {
+  const link = releaseLink(value);
+  if (link === RELEASES_URL) return link;
+  if (link && /^tag\/[A-Za-z0-9][A-Za-z0-9._+-]*$/.test(link.slice(RELEASES_PATH.length))) return link;
+  return RELEASES_URL;
+}
+
+export function getAndroidReleaseOpener(platform, runtime = globalThis.window) {
+  const plugin = runtime?.Capacitor?.Plugins?.ExternalBrowser;
+  if (platform !== 'android' || typeof plugin?.openRelease !== 'function') return null;
+  return (url) => plugin.openRelease({ url: releasePageUrl(url) });
 }

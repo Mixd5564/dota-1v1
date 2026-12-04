@@ -12,7 +12,10 @@ export function androidVersionCode(version) {
   return code;
 }
 
+export function getAndroidBuildVersion(versionName = process.env.ANDROID_APP_VERSION ?? packageInfo.androidVersion) {
+  return { versionName, versionCode: androidVersionCode(versionName) };
+}
+
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
-  const { version } = packageInfo;
-  console.log(JSON.stringify({ versionName: version, versionCode: androidVersionCode(version) }));
+  console.log(JSON.stringify(getAndroidBuildVersion()));
 }

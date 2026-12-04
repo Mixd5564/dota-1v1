@@ -5,7 +5,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import path from 'node:path';
 import { WebSocket, WebSocketServer } from 'ws';
 import packageInfo from '../package.json' with { type: 'json' };
-import { compareVersions, needsOnlineUpdate, RELEASES_URL, UPDATE_REQUIRED, UPDATE_REQUIRED_CLOSE } from '../src/net/onlineVersion.js';
+import { compareVersions, needsOnlineUpdate, onlineVersionInfo, RELEASES_URL, UPDATE_REQUIRED, UPDATE_REQUIRED_CLOSE } from '../src/net/onlineVersion.js';
 import { cacheReleaseDownloads } from './releaseDownloads.js';
 import { createRoomManager } from './roomManager.js';
 
@@ -30,10 +30,18 @@ function isAllowedOrigin(origin) {
     || /^http:\/\/(?:localhost|127\.0\.0\.1)(?::\d{1,5})?$/.test(origin);
 }
 
-export function createGameServer({ minOnlineVersion, fetchRelease = fetch, ...options } = {}) {
-  const { version } = packageInfo;
-  const minimum = minOnlineVersion ?? process.env.MIN_ONLINE_VERSION;
-  const minVersion = compareVersions(minimum, version) === null ? version : minimum;
+function versionMinimum(minimum, fallback) {
+  return compareVersions(minimum, fallback) === null ? fallback : minimum;
+}
+
+export function createGameServer({ minOnlineVersion, minAndroidVersion, fetchRelease = fetch, ...options } = {}) {
+  const { version, androidVersion } = packageInfo;
+  const versions = {
+    version,
+    minOnlineVersion: versionMinimum(minOnlineVersion ?? process.env.MIN_ONLINE_VERSION, version),
+    androidVersion,
+    minAndroidVersion: versionMinimum(minAndroidVersion ?? process.env.MIN_ANDROID_VERSION, androidVersion),
+  };
   const downloads = cacheReleaseDownloads(fetchRelease);
   const manager = createRoomManager(options);
   const http = createServer(async (req, res) => {
@@ -61,7 +69,7 @@ export function createGameServer({ minOnlineVersion, fetchRelease = fetch, ...op
         res.setHeader('cache-control', 'no-store');
         if (req.method === 'HEAD') return res.end();
         res.end(JSON.stringify({
-          ok: true, version, minOnlineVersion: minVersion, releasesUrl: RELEASES_URL,
+          ok: true, ...versions, releasesUrl: RELEASES_URL,
           downloads: await downloads(),
         }));
         return;
@@ -106,12 +114,13 @@ export function createGameServer({ minOnlineVersion, fetchRelease = fetch, ...op
       socket.alive = true;
     });
     const { searchParams } = new URL(req.url, 'http://render.invalid');
-    if (needsOnlineUpdate(searchParams.get('platform'), searchParams.get('clientVersion'), minVersion)) {
+    const platform = searchParams.get('platform');
+    const required = onlineVersionInfo(platform, versions);
+    if (needsOnlineUpdate(platform, searchParams.get('clientVersion'), required.minOnlineVersion)) {
       const { apkUrl, exeUrl } = await downloads();
       if (socket.readyState === WebSocket.OPEN) {
         socket.send(JSON.stringify({
-          type: 'error', code: UPDATE_REQUIRED, latestVersion: version,
-          minOnlineVersion: minVersion, releasesUrl: RELEASES_URL, apkUrl, exeUrl,
+          type: 'error', code: UPDATE_REQUIRED, ...required, releasesUrl: RELEASES_URL, apkUrl, exeUrl,
         }));
         socket.close(UPDATE_REQUIRED_CLOSE, UPDATE_REQUIRED);
       }

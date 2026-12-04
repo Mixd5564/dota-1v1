@@ -39,6 +39,14 @@ export function compareVersions(a, b) {
   return Math.sign(leftIds.length - rightIds.length);
 }
 
+export function onlineVersionInfo(platform, health) {
+  const { version, minOnlineVersion, androidVersion, minAndroidVersion } = health;
+  if (platform === 'android') {
+    return { latestVersion: androidVersion, minOnlineVersion: minAndroidVersion ?? androidVersion };
+  }
+  return { latestVersion: version, minOnlineVersion: minOnlineVersion ?? version };
+}
+
 export function needsOnlineUpdate(platform, version, minimum) {
   if (platform !== 'android' && platform !== 'desktop') return false;
   const order = compareVersions(version, minimum);

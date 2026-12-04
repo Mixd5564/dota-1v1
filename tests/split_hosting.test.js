@@ -65,9 +65,10 @@ async function startServer(t, options) {
 
 test('HTTP CORS reflects allowed origins and reuses the release result across callers', async (t) => {
   t.mock.timers.enable({ apis: ['Date'], now: Date.now() });
-  const apkUrl = RELEASES_PATH + 'download/v5.0.0/dota-1v1-5.0.0.apk';
-  const exeUrl = RELEASES_PATH + 'download/v5.0.0/game.exe';
-  const notesUrl = RELEASES_PATH + 'tag/v5.0.0';
+  const tag = 'android-v1.0.0';
+  const apkUrl = RELEASES_PATH + 'download/' + tag + '/dota-1v1-1.0.0.apk';
+  const exeUrl = RELEASES_PATH + 'download/' + tag + '/game.exe';
+  const notesUrl = RELEASES_PATH + 'tag/' + tag;
   let releaseRequests = 0;
   const origin = await startServer(t, {
     async fetchRelease(url, options) {
@@ -75,11 +76,11 @@ test('HTTP CORS reflects allowed origins and reuses the release result across ca
       assert.equal(url, 'https://api.github.com/repos/Mixd5564/dota-1v1/releases/latest');
       assert.ok(options.signal instanceof AbortSignal);
       return Response.json({
-        tag_name: 'v5.0.0', html_url: notesUrl,
+        tag_name: tag, html_url: notesUrl,
         assets: [
           { name: 'fake.apk', browser_download_url: 'https://example.com/fake.apk' },
-          { name: 'game.apk', browser_download_url: RELEASES_PATH + 'download/v5.0.0/game.apk' },
-          { name: 'dota-1v1-5.0.0.apk', browser_download_url: apkUrl },
+          { name: 'dota-1v1-0.9.0.apk', browser_download_url: RELEASES_PATH + 'download/' + tag + '/dota-1v1-0.9.0.apk' },
+          { name: 'dota-1v1-1.0.0.apk', browser_download_url: apkUrl },
           { name: 'game.exe', browser_download_url: exeUrl },
         ],
       });
@@ -93,7 +94,8 @@ test('HTTP CORS reflects allowed origins and reuses the release result across ca
     assert.equal(res.headers.get('vary'), 'Origin');
     assert.deepEqual(await res.json(), {
       ok: true, version: packageInfo.version, minOnlineVersion: packageInfo.version, releasesUrl: RELEASES_URL,
-      downloads: { latestTag: 'v5.0.0', apkUrl, exeUrl, notesUrl },
+      androidVersion: '1.0.0', minAndroidVersion: '1.0.0',
+      downloads: { latestTag: tag, apkUrl, exeUrl, notesUrl },
     });
   }));
   assert.equal(releaseRequests, 1);
@@ -135,7 +137,7 @@ test('WebSocket denies foreign origins and rejects outdated native clients befor
   assert.match((await once(rejected, 'error'))[0].message, /403/);
 
   for (const [platform, source, version] of [
-    ['android', 'capacitor://localhost', '4.99.0'],
+    ['android', 'capacitor://localhost', '0.9.0'],
     ['desktop', 'http://tauri.localhost', '5.0.0-rc.1'],
     ['android', 'https://localhost', ''],
   ]) {
@@ -144,16 +146,19 @@ test('WebSocket denies foreign origins and rejects outdated native clients befor
     socket.once('open', () => socket.send(JSON.stringify({ type: 'create', name: 'Old' })));
     const [data] = await once(socket, 'message');
     assert.deepEqual(JSON.parse(data), {
-      type: 'error', code: 'UPDATE_REQUIRED', latestVersion: packageInfo.version,
-      minOnlineVersion: health.minOnlineVersion, releasesUrl: RELEASES_URL, apkUrl: null, exeUrl: null,
+      type: 'error', code: 'UPDATE_REQUIRED',
+      latestVersion: platform === 'android' ? health.androidVersion : health.version,
+      minOnlineVersion: platform === 'android' ? health.minAndroidVersion : health.minOnlineVersion,
+      releasesUrl: RELEASES_URL, apkUrl: null, exeUrl: null,
     });
     const [code, reason] = await closed;
     assert.equal(code, 4002);
     assert.equal(String(reason), 'UPDATE_REQUIRED');
   }
   for (const [query, source] of [
-    ['?platform=android&clientVersion=' + packageInfo.version, 'https://localhost'],
+    ['?platform=android&clientVersion=1.0.0', 'https://localhost'],
     ['?platform=desktop&clientVersion=5.0.0-rc.2', 'tauri://localhost'],
+    ['?platform=web&clientVersion=0.1.0', PAGES_URL],
     ['', undefined],
     ['', 'https://preview.dota-1v1.pages.dev'],
   ]) {
@@ -163,4 +168,20 @@ test('WebSocket denies foreign origins and rejects outdated native clients befor
     assert.equal(JSON.parse(data).type, 'room');
     socket.close();
   }
+});
+
+test('MIN_ANDROID_VERSION overrides only the Android minimum', async (t) => {
+  const previous = process.env.MIN_ANDROID_VERSION;
+  process.env.MIN_ANDROID_VERSION = '1.0.1-rc.2';
+  let origin;
+  try {
+    origin = await startServer(t, { minOnlineVersion: '5.0.0', fetchRelease: async () => new Response(null, { status: 404 }) });
+  } finally {
+    if (previous === undefined) delete process.env.MIN_ANDROID_VERSION;
+    else process.env.MIN_ANDROID_VERSION = previous;
+  }
+  const health = await (await fetch(origin + '/health')).json();
+  assert.equal(health.androidVersion, '1.0.0');
+  assert.equal(health.minAndroidVersion, '1.0.1-rc.2');
+  assert.equal(health.minOnlineVersion, '5.0.0');
 });

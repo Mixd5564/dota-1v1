@@ -235,8 +235,6 @@
   color: #f0e2c7;
   text-decoration: none;
 }
-.update-dialog a[aria-disabled='true'] { opacity: .6; cursor: wait; }
-.update-dialog progress { width: 100%; accent-color: #d7ad68; }
 .start-menu .win-choice select {
   display: block;
   width: 100%;

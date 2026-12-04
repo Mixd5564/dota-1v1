@@ -4,7 +4,7 @@ import { isItemEnabled } from '../engine/config.js';
 import { isRestrained } from '../engine/heroes/pudgeCombat.js';
 import { ITEMS } from '../engine/items.js';
 import { createInterpolator } from './interpolator.js';
-import { APP_VERSION, CLIENT_PLATFORM } from './clientInfo.js';
+import { CLIENT_PLATFORM, CLIENT_VERSION } from './clientInfo.js';
 import { UPDATE_REQUIRED, UPDATE_REQUIRED_CLOSE } from './onlineVersion.js';
 import { serverConfig } from './serverConfig.js';
 
@@ -185,7 +185,7 @@ export function createNetClient(events) {
     if (socket?.readyState === WebSocket.CONNECTING) return;
     clearTimeout(retry);
     const url = new URL(serverConfig.wsUrl + '/ws');
-    url.searchParams.set('clientVersion', APP_VERSION);
+    url.searchParams.set('clientVersion', CLIENT_VERSION);
     url.searchParams.set('platform', CLIENT_PLATFORM);
     const ws = new WebSocket(url);
     socket = ws;

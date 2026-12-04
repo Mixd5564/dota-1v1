@@ -1,4 +1,5 @@
 export const APP_VERSION = typeof __APP_VERSION__ === 'string' ? __APP_VERSION__ : '';
+export const ANDROID_VERSION = typeof __ANDROID_VERSION__ === 'string' ? __ANDROID_VERSION__ : '';
 
 export function detectClientPlatform(runtime = globalThis.window) {
   const { location, Capacitor } = runtime ?? {};
@@ -13,3 +14,4 @@ export function detectClientPlatform(runtime = globalThis.window) {
 }
 
 export const CLIENT_PLATFORM = detectClientPlatform();
+export const CLIENT_VERSION = CLIENT_PLATFORM === 'android' ? ANDROID_VERSION : APP_VERSION;

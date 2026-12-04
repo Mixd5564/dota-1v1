@@ -1,5 +1,5 @@
 import { CLIENT_PLATFORM } from './clientInfo.js';
-import { compareVersions } from './onlineVersion.js';
+import { compareVersions, onlineVersionInfo } from './onlineVersion.js';
 
 export const PAGES_URL = 'https://dota-1v1.pages.dev';
 export const RENDER_URL = 'https://dota-1v1.onrender.com';
@@ -30,8 +30,10 @@ export async function fetchOnlineHealth(signal) {
   });
   if (!response.ok) throw new Error('Online health check failed');
   const health = await response.json();
-  if (!health?.ok || compareVersions(health.version, health.minOnlineVersion ?? health.version) === null) {
+  if (!health?.ok) throw new Error('Invalid online health response');
+  const versions = onlineVersionInfo(CLIENT_PLATFORM, health);
+  if (compareVersions(versions.latestVersion, versions.minOnlineVersion) === null) {
     throw new Error('Invalid online version');
   }
-  return health;
+  return { ...versions, releasesUrl: health.releasesUrl };
 }

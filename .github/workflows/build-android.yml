@@ -3,11 +3,11 @@ name: Build Android APK
 on:
   push:
     tags:
-      - 'v*'
+      - 'android-v*'
   workflow_dispatch:
     inputs:
       tag:
-        description: 'Release tag (defaults to v + package.json version)'
+        description: 'Release tag (defaults to android-v + package.json androidVersion)'
         type: string
         required: false
 
@@ -42,17 +42,18 @@ jobs:
           REQUESTED_TAG: ${{ github.event_name == 'push' && github.ref_name || inputs.tag }}
         shell: bash
         run: |
-          VERSION="$(node -p "require('./package.json').version")"
-          TAG="${REQUESTED_TAG:-v$VERSION}"
-          if [[ "$TAG" != "v$VERSION" ]]; then
-            echo 'The release tag must match the package.json version.' >&2
+          ANDROID_VERSION="$(node -p "require('./package.json').androidVersion")"
+          TAG="${REQUESTED_TAG:-android-v$ANDROID_VERSION}"
+          if [[ "$TAG" != "android-v$ANDROID_VERSION" ]]; then
+            echo 'The release tag must match the package.json androidVersion.' >&2
             exit 1
           fi
-          printf 'version=%s\ntag=%s\n' "$VERSION" "$TAG" >> "$GITHUB_OUTPUT"
+          printf 'version=%s\ntag=%s\n' "$ANDROID_VERSION" "$TAG" >> "$GITHUB_OUTPUT"
       - run: node --test --test-reporter=dot "tests/*.test.js"
       - run: npm run build
         env:
           VITE_SERVER_URL: https://dota-1v1.onrender.com
+          ANDROID_APP_VERSION: ${{ steps.release.outputs.version }}
       - run: npx cap sync android
       - name: Assemble and verify signed APK
         working-directory: android
@@ -61,7 +62,7 @@ jobs:
           ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
           ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
           ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
-          VERSION: ${{ steps.release.outputs.version }}
+          ANDROID_APP_VERSION: ${{ steps.release.outputs.version }}
         shell: bash
         run: |
           : "${ANDROID_KEYSTORE_BASE64:?Missing ANDROID_KEYSTORE_BASE64}"
@@ -76,7 +77,7 @@ jobs:
           ./gradlew --no-daemon assembleRelease
           APK=app/build/outputs/apk/release/app-release.apk
           "${ANDROID_HOME}/build-tools/36.0.0/apksigner" verify "$APK"
-          cp "$APK" "../dota-1v1-$VERSION.apk"
+          cp "$APK" "../dota-1v1-$ANDROID_APP_VERSION.apk"
       - name: Remove temporary keystore
         if: always()
         run: rm -f "$RUNNER_TEMP/release.keystore"
@@ -89,12 +90,13 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ steps.release.outputs.tag }}
-          VERSION: ${{ steps.release.outputs.version }}
+          ANDROID_VERSION: ${{ steps.release.outputs.version }}
         shell: bash
         run: |
-          APK="dota-1v1-$VERSION.apk"
+          APK="dota-1v1-$ANDROID_VERSION.apk"
           if gh release view "$TAG" > /dev/null 2>&1; then
             gh release upload "$TAG" "$APK" --clobber
+            gh release edit "$TAG" --draft=false --prerelease=false --latest
           else
-            gh release create "$TAG" "$APK" --target "$GITHUB_SHA" --generate-notes
+            gh release create "$TAG" "$APK" --target "$GITHUB_SHA" --generate-notes --latest
           fi

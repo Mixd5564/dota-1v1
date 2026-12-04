@@ -5,7 +5,7 @@ import { createRules } from './rules.js';
 import { bindFullscreenButton, FULLSCREEN_BUTTON } from './fullscreen.js';
 import { bindBotDifficulty, botDifficultyMarkup } from './botDifficultyMeta.js';
 import { createHeroPick, mirrorOption } from './heroPick.js';
-import { APP_VERSION, CLIENT_PLATFORM } from '../net/clientInfo.js';
+import { APP_VERSION, CLIENT_PLATFORM, CLIENT_VERSION } from '../net/clientInfo.js';
 import { needsOnlineUpdate, RELEASES_URL } from '../net/onlineVersion.js';
 import { fetchOnlineHealth, PAGES_URL } from '../net/serverConfig.js';
 import { createUpdateDialog } from './updateDialog.js';
@@ -146,7 +146,7 @@ export function createMainMenu(root, { onStart, onSettings, net, onSound = () =>
     if (check.signal.aborted) return;
     onlineCheck = null;
     status('');
-    if (needsOnlineUpdate(CLIENT_PLATFORM, APP_VERSION, health.minOnlineVersion ?? health.version)) {
+    if (needsOnlineUpdate(CLIENT_PLATFORM, CLIENT_VERSION, health.minOnlineVersion)) {
       updateDialog.show(health);
       return;
     }

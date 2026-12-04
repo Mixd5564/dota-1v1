@@ -58,12 +58,12 @@ npm run dev
 ## Раздельный хостинг
 
 - Cloudflare Pages собирает клиент командой `npm run build` и публикует каталог `dist`. Для этого проекта на `pages.dev` по умолчанию используется бэкенд Render. Адрес можно переопределить при сборке через `VITE_SERVER_URL`.
-- Render использует `render.yaml` и обслуживает WebSocket, `/health` и веб-клиент. `MIN_ONLINE_VERSION` задаёт минимальную SemVer-версию Android и Windows для онлайна. По умолчанию берётся версия из `package.json`.
+- Render использует `render.yaml` и обслуживает WebSocket, `/health` и веб-клиент. `MIN_ANDROID_VERSION` задаёт минимум для Android, а `MIN_ONLINE_VERSION` — для Windows. По умолчанию используются `androidVersion` и `version` из `package.json` соответственно.
 - Для Electron или другой оболочки на `file://` запросы из WebView требуют разрешённого сервером origin либо нативного транспорта.
 
 ## Сборка Android
 
-Для локальной сборки нужны Node 22, JDK 21 и Android SDK 36. Пакет приложения — `com.mixd.dota1v1`. Gradle берёт версию из `package.json`.
+Для локальной сборки нужны Node 22, JDK 21 и Android SDK 36. Пакет приложения — `com.mixd.dota1v1`. Gradle и Vite берут версию Android из `androidVersion` в `package.json`. Чтобы переопределить её локально, задайте одно значение `ANDROID_APP_VERSION` перед сборкой веб-ассетов и APK.
 
 ```powershell
 npm ci
@@ -72,6 +72,8 @@ Set-Location android
 .\gradlew.bat assembleDebug
 ```
 
-GitHub Actions публикует подписанный APK при отправке тега `v<версия>` или ручном запуске **Build Android APK**. Для уже существующего релиза выберите коммит с Android-проектом и укажите тег, совпадающий с версией в `package.json`, например `v5.0.0`.
+GitHub Actions публикует подписанный APK как последний релиз при отправке тега `android-v<версия>` или ручном запуске **Build Android APK**. По умолчанию тег определяется по `androidVersion`, например `android-v1.0.0`. Кнопка «Скачать» открывает страницу релиза в системном браузере.
+
+Если установлен прежний APK 5.0.0 с `versionCode = 50000`, для перехода на 1.0.0 (`versionCode = 10000`) потребуется удалить прежнее приложение.
 
 Добавьте в Actions secrets `ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS` и `ANDROID_KEY_PASSWORD`. Храните исходный ключ подписи вне репозитория и подписывайте им все следующие выпуски. Android проверяет подпись при обновлении установленного приложения.

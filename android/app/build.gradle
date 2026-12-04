@@ -1,5 +1,6 @@
 apply plugin: 'com.android.application'
 
+// Read the Android version through the same resolver used by Vite.
 def appVersion = new groovy.json.JsonSlurper().parseText(providers.exec {
     workingDir rootProject.projectDir.parentFile
     commandLine 'node', 'scripts/android-version.mjs'
