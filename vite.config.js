@@ -1,8 +1,14 @@
 import { readdirSync } from 'node:fs';
 import { defineConfig } from 'vite';
+import packageInfo from './package.json' with { type: 'json' };
 export default defineConfig({
-  server: { proxy: { '/ws': { target: 'ws://localhost:3000', ws: true } } },
+  server: { proxy: {
+    '/ws': { target: 'ws://localhost:3000', ws: true },
+    '/health': { target: 'http://localhost:3000' },
+    '/api/': { target: 'http://localhost:3000' },
+  } },
   define: {
+    __APP_VERSION__: JSON.stringify(packageInfo.version),
     __MODEL_FILES__: JSON.stringify(
       readdirSync(new URL('./public/assets/models/', import.meta.url)).filter((name) =>
         name.endsWith('.glb'),

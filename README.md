@@ -1,6 +1,6 @@
 <div align="center">
 
-<img src="src/ui/menu-river.webp" alt="Dota 2 1v1 Мид" width="100%" />
+<img src="src/ui/menu-river.png" alt="Dota 2 1v1 Мид" width="100%" />
 
 # Dota 2 — 1v1 Мид
 
@@ -51,3 +51,12 @@
 ```bash
 npm install
 npm run dev
+```
+
+Для онлайна запустите `npm start` во втором терминале.
+
+## Раздельный хостинг
+
+- Cloudflare Pages собирает клиент командой `npm run build` и публикует каталог `dist`. Для этого проекта на `pages.dev` по умолчанию используется бэкенд Render. Адрес можно переопределить при сборке через `VITE_SERVER_URL`.
+- Render использует `render.yaml` и обслуживает WebSocket, `/health` и веб-клиент. `MIN_ONLINE_VERSION` задаёт минимальную SemVer-версию Android и Windows для онлайна. По умолчанию берётся версия из `package.json`.
+- Android-оболочка может предоставить `window.__DOTA_NATIVE_UPDATER__.installApk({ url, onProgress })`. Метод возвращает промис, а `onProgress` принимает долю загрузки от 0 до 1. Без этого метода кнопка открывает APK или страницу релизов. Для Electron или другой оболочки на `file://` запросы из WebView требуют разрешённого сервером origin либо нативного транспорта.

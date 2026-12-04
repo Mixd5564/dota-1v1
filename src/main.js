@@ -113,6 +113,10 @@ const net = createNetClient({
   room: room => startMenu.lobby(room),
   status: text => startMenu.status(text),
   expired: () => enterMenu('network'),
+  updateRequired(details) {
+    enterMenu('modes');
+    startMenu.requireUpdate(details);
+  },
   start(game) {
     activeEngine = game;
     if (enteredMatchId === game.matchup.matchId) enterMatch(game.state.hero);

@@ -31,7 +31,8 @@ const paths = (await readdir(assets, { recursive: true, withFileTypes: true }))
   .map(({ parentPath, name }) => join(parentPath, name).split(/[\\/]assets[\\/]/).at(-1).replaceAll('\\', '/'));
 assert.deepEqual(paths.filter((path) => path.endsWith('.wav')).sort(), SAMPLE_PATHS.map((path) => 'sounds/' + path).sort());
 assert.equal((await fetch(origin)).status, 200);
-assert.deepEqual(await (await fetch(origin + '/health')).json(), { ok: true, version: '5.0.0' });
+const { ok, version } = await (await fetch(origin + '/health')).json();
+assert.deepEqual({ ok, version }, { ok: true, version: '5.0.0' });
 for (let index = 0; index < paths.length; index += 12) {
   await Promise.all(paths.slice(index, index + 12).map(async (path) => {
     const response = await fetch(origin + '/assets/' + path);

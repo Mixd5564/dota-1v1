@@ -4,6 +4,9 @@ import { isItemEnabled } from '../engine/config.js';
 import { isRestrained } from '../engine/heroes/pudgeCombat.js';
 import { ITEMS } from '../engine/items.js';
 import { createInterpolator } from './interpolator.js';
+import { APP_VERSION, CLIENT_PLATFORM } from './clientInfo.js';
+import { UPDATE_REQUIRED, UPDATE_REQUIRED_CLOSE } from './onlineVersion.js';
+import { serverConfig } from './serverConfig.js';
 
 const sessionKey = 'mid-duel-session';
 function replica(send) {
@@ -181,7 +184,10 @@ export function createNetClient(events) {
     }
     if (socket?.readyState === WebSocket.CONNECTING) return;
     clearTimeout(retry);
-    const ws = new WebSocket((location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host + '/ws');
+    const url = new URL(serverConfig.wsUrl + '/ws');
+    url.searchParams.set('clientVersion', APP_VERSION);
+    url.searchParams.set('platform', CLIENT_PLATFORM);
+    const ws = new WebSocket(url);
     socket = ws;
     ws.onopen = () => {
       if (ws !== socket) return;
@@ -222,6 +228,11 @@ export function createNetClient(events) {
         }
       } else if (msg.type === 'pong' && game) game.ping = Math.round(performance.now() - msg.time);
       else if (msg.type === 'error') {
+        if (msg.code === UPDATE_REQUIRED) {
+          leave();
+          events.updateRequired(msg);
+          return;
+        }
         if (token && msg.message.includes('истёк')) {
           leave();
           events.expired();
@@ -233,6 +244,11 @@ export function createNetClient(events) {
       if (ws !== socket) return;
       clearInterval(pingTimer);
       socket = null;
+      if (event.code === UPDATE_REQUIRED_CLOSE) {
+        leave();
+        events.updateRequired();
+        return;
+      }
       if (event.code === 4001) {
         leave();
         events.expired();

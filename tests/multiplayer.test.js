@@ -357,10 +357,8 @@ test('two sockets play, reconnect, rematch with swapped sides, and time out', as
   t.after(() => server.close());
   const host = '127.0.0.1:' + server.http.address().port,
     url = 'ws://' + host + '/ws';
-  assert.deepEqual(await (await fetch('http://' + host + '/health')).json(), {
-    ok: true,
-    version: GAME_VERSION,
-  });
+  const { ok, version } = await (await fetch('http://' + host + '/health')).json();
+  assert.deepEqual({ ok, version }, { ok: true, version: GAME_VERSION });
   assert.equal(CHANGELOG[0].version, GAME_VERSION);
   const a = await client(url),
     b = await client(url);

@@ -109,7 +109,7 @@ export function createMenuBackdrop(surface) {
   }
 
   landscape.addEventListener('load', () => { if (visible && !owner.hidden) draw(); });
-  landscape.src = new URL('./menu-river.webp', import.meta.url).href;
+  landscape.src = new URL('./menu-river.png', import.meta.url).href;
   owner.addEventListener('visibilitychange', refresh);
   motion.addEventListener('change', refresh);
   view.addEventListener('resize', () => { if (visible && motion.matches) refresh(); });
