@@ -27,7 +27,12 @@ jobs:
         with:
           distribution: temurin
           java-version: '21'
-      - uses: android-actions/setup-android@v3
+      - name: Setup preinstalled Android SDK
+        run: |
+          SDK_BIN="${ANDROID_HOME:-/usr/local/lib/android/sdk}/cmdline-tools/latest/bin"
+          echo "$SDK_BIN" >> "$GITHUB_PATH"
+          set +o pipefail
+          yes | "$SDK_BIN/sdkmanager" --licenses > /dev/null
       - name: Install Android SDK packages
         run: sdkmanager 'platforms;android-36' 'build-tools;36.0.0'
       - run: npm ci
