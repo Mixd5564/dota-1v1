@@ -46,6 +46,30 @@ class MockElement extends EventTarget {
   focus() { this.focused = true; }
 }
 
+test('HUD writes gold and creep scores only when the displayed values change', () => {
+  const engine = createEngine({ botEnabled: false });
+  const root = new MockElement();
+  const hud = createHUD(root, engine);
+  const fields = ['gold', 'creepScore'].map((name) => root.querySelector(`[data-field="${name}"]`));
+  const writes = [0, 0];
+  fields.forEach((element, index) => {
+    let text = element.textContent;
+    Object.defineProperty(element, 'textContent', {
+      get: () => text,
+      set(value) { text = value; writes[index]++; },
+    });
+  });
+  const hero = engine.state.hero;
+  hud.draw(hero);
+  hud.draw(hero);
+  assert.deepEqual(writes, [1, 1]);
+  hero.gold += 2;
+  hero.lastHits++;
+  hud.draw(hero);
+  hud.draw(hero);
+  assert.deepEqual(writes, [2, 2]);
+});
+
 test('pause, death and blur clear Alt, targeting and interrupted inventory dragging', () => {
   const engine = createEngine({ mode: 'sandbox', botEnabled: false });
   const root = new MockElement();

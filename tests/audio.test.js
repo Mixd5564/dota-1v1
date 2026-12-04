@@ -165,6 +165,7 @@ function mockContext() {
       return node;
     },
     async resume() { this.state = 'running'; },
+    async suspend() { this.state = 'suspended'; },
     async decodeAudioData(bytes) { return { bytes }; },
     createBufferSource() {
       return {
@@ -176,6 +177,34 @@ function mockContext() {
   };
   return { context, gainValues, gains, starts, stopped };
 }
+
+test('Android voice limit evicts old effects and suspend resumes without replaying them', async () => {
+  const { context } = mockContext();
+  let live = 0, peak = 0;
+  const sound = createSoundManager({
+    createContext: () => context,
+    fetchSound: async () => ({ ok: false }),
+    maxVoices: 12,
+    synthesize() {
+      live++;
+      peak = Math.max(peak, live);
+      return () => { live--; };
+    },
+  });
+  await sound.unlock();
+  for (let i = 0; i < 20; i++) await sound.play('error', { unitId: 'unit' + i });
+  assert.equal(live, 12);
+  assert.equal(peak, 12);
+  await sound.setBackground(true);
+  assert.equal(context.state, 'suspended');
+  assert.equal(live, 0);
+  assert.equal(await sound.play('error'), false);
+  await sound.setBackground(false);
+  assert.equal(context.state, 'running');
+  assert.equal(live, 0);
+  await sound.play('error');
+  assert.equal(live, 1);
+});
 
 test('the player is safe without Web Audio and lazily caches missing samples with throttling', async () => {
   const absent = createSoundManager({ createContext: () => null });

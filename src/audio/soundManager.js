@@ -42,8 +42,10 @@ export function createSoundManager({
   synthesize = playSynthSound,
   now = () => performance.now(),
   random = Math.random,
+  maxVoices = MAX_VOICES,
 } = {}) {
   let context, master, music, sfx, resuming;
+  let background = false, audioLifecycle = Promise.resolve();
   let enabled = DEFAULT_SETTINGS.soundEnabled;
   let volume = DEFAULT_SETTINGS.masterVolume;
   let musicVolume = DEFAULT_SETTINGS.musicVolume;
@@ -62,6 +64,7 @@ export function createSoundManager({
   }
 
   function unlock() {
+    if (background) return Promise.resolve(false);
     try {
       if (!context) {
         const next = createContext();
@@ -155,8 +158,21 @@ export function createSoundManager({
     for (const voice of voices) release(voice, true);
   }
 
+  function setBackground(hidden) {
+    background = hidden;
+    if (hidden) reset();
+    audioLifecycle = audioLifecycle.then(async () => {
+      if (!context) return;
+      if (background) {
+        await resuming;
+        if (background) await context.suspend();
+      } else await unlock();
+    }).catch(() => {});
+    return audioLifecycle;
+  }
+
   async function play(id, { variant, unitId, channel, loop = false, synth = true } = {}) {
-    if (!enabled || volume <= 0 || typeof id !== 'string' || !/^[a-z_]+$/.test(id)) return false;
+    if (background || !enabled || volume <= 0 || typeof id !== 'string' || !/^[a-z_]+$/.test(id)) return false;
     const epoch = generation;
     if (context?.state !== 'running' && (!resuming || !(await resuming) || epoch !== generation)) return false;
     if (channel && channels.get(channel.key) !== channel) return false;
@@ -176,8 +192,13 @@ export function createSoundManager({
       if (cue.paths.length > 1) variants.set(voiceKey, (index + 1) % cue.paths.length);
     }
     if (!buffer && !synth) return false;
-    if (voices.size >= MAX_VOICES) {
-      const oldest = [...voices].find((voice) => !voice.channel);
+    if (voices.size >= maxVoices) {
+      let oldest;
+      for (const candidate of voices) {
+        if (candidate.channel || candidate.music) continue;
+        oldest = candidate;
+        break;
+      }
       if (!oldest) return false;
       release(oldest, true);
     }
@@ -185,8 +206,8 @@ export function createSoundManager({
     let voice;
     try {
       const output = context.createGain();
-      voice = { output, channel, fade: loop || id === 'requiem_cast' || channel?.id === 'clarity' };
-      output.connect(MUSIC_CUES.has(id) ? music : sfx);
+      voice = { output, channel, music: MUSIC_CUES.has(id), fade: loop || id === 'requiem_cast' || channel?.id === 'clarity' };
+      output.connect(voice.music ? music : sfx);
       voices.add(voice);
       const synthId = Object.hasOwn(SYNTH_ALIASES, id) ? SYNTH_ALIASES[id] : id;
       const gainKey = loop ? (id === 'rot' ? 'rot_loop' : 'tp_loop') : synthId;
@@ -233,7 +254,7 @@ export function createSoundManager({
   }
 
   return {
-    unlock, play, preload, reset,
+    unlock, play, preload, reset, setBackground,
     setOptions({ soundEnabled = enabled, masterVolume = volume, musicVolume: nextMusic = musicVolume, sfxVolume: nextSfx = sfxVolume }) {
       enabled = soundEnabled;
       volume = masterVolume;

@@ -76,7 +76,7 @@ export function createMobileControls(root, surface, engine, camera, hud) {
   const sell = itemMenu.querySelector('[data-item-sell]');
   const move = itemMenu.querySelector('[data-item-move]');
   let mobile = false, portrait = false, observedHero, wasPlayable = false;
-  let movement, pan, aim, lastTap, lastConsumable, managed;
+  let movement, pan, aim, lastTap, lastConsumable, managed, cancelBounds, minimapBounds;
   let nextOrder = -Infinity, followAt = 0, exploringMap = false;
   const playable = () => mobile && !portrait && !hud.menuOpen && !hud.settingsOpen
     && !engine.paused && !engine.state.matchResult;
@@ -220,23 +220,23 @@ export function createMobileControls(root, surface, engine, camera, hud) {
     Object.assign(movement, { x, y, lastX: x, lastY: y, dx: 0, dy: 0, sent: false,
       approachAt: 0, attackGraceUntil: 0, attackUntil: 0 });
     nextOrder = -Infinity;
-    stick.style.left = `${x}px`;
-    stick.style.top = `${y}px`;
-    knob.style.transform = 'translate(0,0)';
+    stick.style.transform = `translate3d(${x}px,${y}px,0)`;
+    knob.style.transform = 'translate3d(0,0,0)';
     stick.classList.remove('is-engaged');
     stick.hidden = false;
   }
   function overCancel(x, y) {
     if (cancel.hidden) return false;
-    const { left, right, top, bottom } = cancel.getBoundingClientRect();
+    const { left, right, top, bottom } = cancelBounds ??= cancel.getBoundingClientRect();
     return x >= left && x < right && y >= top && y < bottom;
   }
   function mapPoint(x, y) {
-    const bounds = minimap?.getBoundingClientRect();
+    const bounds = minimapBounds ??= minimap?.getBoundingClientRect();
     if (!bounds || x < bounds.left || x >= bounds.right || y < bounds.top || y >= bounds.bottom) return null;
     return minimapToWorld(x, y, bounds);
   }
   function endAim(cancelled = false) {
+    cancelBounds = minimapBounds = undefined;
     const previous = aim;
     aim = null;
     clearTimeout(previous?.holdTimer);
@@ -311,7 +311,7 @@ export function createMobileControls(root, surface, engine, camera, hud) {
       movement.lastY = y;
       movement.dx = rx / scale;
       movement.dy = ry / scale;
-      knob.style.transform = `translate(${movement.dx * STICK_RADIUS}px,${movement.dy * STICK_RADIUS}px)`;
+      knob.style.transform = `translate3d(${movement.dx * STICK_RADIUS}px,${movement.dy * STICK_RADIUS}px,0)`;
       const engaged = distance > STICK_RADIUS * JOYSTICK_DEADZONE;
       stick.classList.toggle('is-engaged', engaged);
       if (engaged) stick.style.setProperty('--stick-angle', `${Math.atan2(rx, -ry)}rad`);
@@ -388,7 +388,11 @@ export function createMobileControls(root, surface, engine, camera, hud) {
     aim.dragged ||= movedBeyondTap(aim, event.clientX, event.clientY);
     if (aim.dragged) {
       clearTimeout(aim.holdTimer);
-      if (!aim.description) aim.pointer = { x: event.clientX, y: event.clientY };
+      if (!aim.description) {
+        aim.pointer ??= {};
+        aim.pointer.x = event.clientX;
+        aim.pointer.y = event.clientY;
+      }
     }
     if (aim.mode && !aim.description) cancel.classList.toggle('is-targeted', overCancel(event.clientX, event.clientY));
   });
@@ -499,6 +503,7 @@ export function createMobileControls(root, surface, engine, camera, hud) {
       orientation.hidden = true;
     },
     setMode(enabled, rotated) {
+      cancelBounds = minimapBounds = undefined;
       if (mobile !== enabled || portrait !== rotated) reset();
       mobile = enabled;
       portrait = rotated;

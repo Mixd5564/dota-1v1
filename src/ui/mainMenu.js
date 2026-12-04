@@ -222,6 +222,7 @@ export function createMainMenu(root, { onStart, onSettings, net, onSound = () =>
   return {
     lobby,
     status,
+    ready: backdrop.ready,
     requireUpdate(details) {
       updateDialog.show(details);
       void fetchOnlineHealth().then((health) => updateDialog.refresh(health)).catch(() => {});

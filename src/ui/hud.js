@@ -176,8 +176,12 @@ function drawAttributes(element, spec, mode) {
   element.innerHTML = attributeMarkup(spec, mode);
 }
 
+const renderedText = new WeakMap();
 function setText(element, value) {
-  if (String(element.textContent) !== String(value)) element.textContent = value;
+  const next = String(value);
+  if (renderedText.get(element) === next) return;
+  renderedText.set(element, next);
+  if (String(element.textContent) !== next) element.textContent = value;
 }
 
 function setAttribute(element, name, value) {
@@ -514,6 +518,7 @@ export function createHUD(root, engine, onRematch = () => {}, {
   const shopToggle = root.querySelector('.shop-toggle');
   const endScreen = root.querySelector('.match-end');
   const rematch = root.querySelector('.match-replay');
+  const swapRematch = root.querySelector('.swap-rematch');
   const drawQuickbuy = createQuickbuyPanel(root, engine, settings);
   let shopOpen = false;
   let quickPaused = false;
@@ -853,7 +858,7 @@ export function createHUD(root, engine, onRematch = () => {}, {
     const fillPercent = Math.round(1000 * current / max) / 10;
     if (bar.percent !== fillPercent) {
       bar.percent = fillPercent;
-      bar.fill.style.width = `${fillPercent}%`;
+      bar.fill.style.transform = `scaleX(${fillPercent / 100})`;
     }
     const rounded = mobileLayout ? Math.round(current) : Math.ceil(current);
     const maxValue = mobileLayout ? Math.round(max) : max;
@@ -957,10 +962,10 @@ export function createHUD(root, engine, onRematch = () => {}, {
       nextDebugAt = now + DEBUG_INTERVAL_MS;
       if (debug.hidden !== false) debug.hidden = false;
       fields['debug-ping'].hidden = fields['ping-label'].hidden = engine.state.mode !== 'multiplayer';
-      fields['debug-ping'].textContent = (engine.ping ?? '…') + ' ms';
-      fields['debug-fps'].textContent = Math.round(fps);
-      fields['debug-mouse'].textContent = mouse ? debugCoords(mouse) : '—';
-      fields['debug-hero'].textContent = debugCoords(hero);
+      setText(fields['debug-ping'], (engine.ping ?? '…') + ' ms');
+      setText(fields['debug-fps'], Math.round(fps));
+      setText(fields['debug-mouse'], mouse ? debugCoords(mouse) : '—');
+      setText(fields['debug-hero'], debugCoords(hero));
     },
     draw(player) {
       const { state } = engine;
@@ -978,14 +983,14 @@ export function createHUD(root, engine, onRematch = () => {}, {
         setText(pauseLabel, by ? `ПАУЗА · ${by}` : 'ПАУЗА');
         const players = engine.room?.players ?? [];
         rematch.disabled = players.length < 2;
-        rematch.textContent = rematch.disabled ? 'Соперник вышел'
+        setText(rematch, rematch.disabled ? 'Соперник вышел'
           : players.find(p => p.side === player.team)?.rematch ? 'Ожидание соперника...'
-            : players.some(p => p.rematch) ? 'Соперник предлагает реванш' : 'Реванш';
+            : players.some(p => p.rematch) ? 'Соперник предлагает реванш' : 'Реванш');
       } else {
         rematch.disabled = false;
-        rematch.textContent = 'Реванш';
+        setText(rematch, 'Реванш');
       }
-      root.querySelector('.swap-rematch').hidden = engine.state.mode !== 'multiplayer';
+      swapRematch.hidden = engine.state.mode !== 'multiplayer';
       drawMatchResult();
       sandboxPanel.draw(isMenuOpen());
       const inspected = inspectedUnit();
@@ -1153,12 +1158,12 @@ export function createHUD(root, engine, onRematch = () => {}, {
         const maxDuration = effect?.duration ?? duration;
         badge.style.setProperty('--effect-progress', maxDuration && Number.isFinite(remaining)
           ? `${Math.min(100, 100 * remaining / maxDuration)}%` : '100%');
-        fields[`time-${id}`].textContent = id === 'presence' ? `−${reduction}`
+        setText(fields[`time-${id}`], id === 'presence' ? `−${reduction}`
           : id === 'shield' ? `${Math.ceil(effect.barrier)}` : id === 'rotSlow' ? `−${Math.round(effect.slow * 100)}%`
           : effect?.stacks > 0 ? `×${effect.stacks}` : Number.isFinite(remaining)
-            ? `${id === 'cyclone' || id === 'feast' || id === 'fear' ? remaining.toFixed(1) : Math.ceil(remaining)}с` : '';
-        fields[`effect-remaining-${id}`].textContent = Number.isFinite(remaining)
-          ? `Осталось ${remaining.toFixed(1)} с${id === 'shield' ? ` · ${Math.ceil(effect.barrier)} HP` : ''}` : '';
+            ? `${id === 'cyclone' || id === 'feast' || id === 'fear' ? remaining.toFixed(1) : Math.ceil(remaining)}с` : '');
+        setText(fields[`effect-remaining-${id}`], Number.isFinite(remaining)
+          ? `Осталось ${remaining.toFixed(1)} с${id === 'shield' ? ` · ${Math.ceil(effect.barrier)} HP` : ''}` : '');
       }
       inventory.forEach((button, index) => {
         const item = hero.inventory[index];

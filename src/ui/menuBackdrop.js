@@ -120,6 +120,7 @@ export function createMenuBackdrop(surface) {
   }, { passive: true });
 
   return {
+    ready: () => landscape.decode().catch(() => {}),
     setVisible(value) {
       if (visible === value) return;
       visible = value;

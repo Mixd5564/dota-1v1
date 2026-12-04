@@ -1015,6 +1015,7 @@ body:has(#hero-hud.game-ui-hidden) #world-overlay { visibility: hidden; }
   grid-template-columns: minmax(0, 1fr);
   position: relative;
   overflow: hidden;
+  contain: layout style paint;
   box-sizing: border-box;
   height: var(--hud-resource-height);
   align-items: center;
@@ -1025,7 +1026,7 @@ body:has(#hero-hud.game-ui-hidden) #world-overlay { visibility: hidden; }
   font: 700 calc(12px + var(--hud-growth) * .01)/1 ui-monospace, monospace;
   text-shadow: 0 1px 2px #091215;
 }
-.resource i { position: absolute; inset: 0 auto 0 0; background: linear-gradient(#389b74, #257a54 46%, #1c563e); box-shadow: inset 0 1px #e1f8d943; }
+.resource i { position: absolute; inset: 0; transform: scaleX(0); transform-origin: left center; background: linear-gradient(#389b74, #257a54 46%, #1c563e); box-shadow: inset 0 1px #e1f8d943; }
 .resource.health::after {
   content: '';
   position: absolute;

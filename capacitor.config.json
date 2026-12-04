@@ -3,7 +3,8 @@
   "appName": "Dota 2 1v1 Mid",
   "webDir": "dist",
   "android": {
-    "allowMixedContent": false
+    "allowMixedContent": false,
+    "backgroundColor": "#0d1117"
   },
   "server": {
     "androidScheme": "https"

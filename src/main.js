@@ -10,10 +10,13 @@ import { prepareTreadIcons } from './ui/icons.js';
 import { createMinimap } from './ui/minimap.js';
 import { createMainMenu } from './ui/mainMenu.js';
 import { createMatchLoading } from './ui/matchLoading.js';
+import { createLoadingScreen, LOADING_FADE_MS } from './ui/loadingScreen.js';
 import { bindFullscreenButton, bindFullscreenKeyboard, createFullscreenPrompt } from './ui/fullscreen.js';
 import { createMatchLeaveGuard } from './ui/matchLeaveGuard.js';
 import { createNetClient } from './net/netClient.js';
+import { CLIENT_PLATFORM } from './net/clientInfo.js';
 import { bindAndroidBack } from './platform/androidBack.js';
+import { createFramePacer, resolveFrameLimit } from './platform/framePacer.js';
 import { createMobileControls } from './ui/mobileControls.js';
 import { resolveInterfaceMode } from './settings/interfaceMode.js';
 import { renderPixelRatio, resolveGraphics } from './settings/graphicsPresets.js';
@@ -21,7 +24,11 @@ import { isEntityVisible } from './engine/vision.js';
 import './ui/hud.css';
 import './ui/shop.css';
 import './ui/mobile.css';
+import './ui/loadingScreen.css';
 
+const android = CLIENT_PLATFORM === 'android';
+const androidLoading = android ? createLoadingScreen(document.body) : null;
+androidLoading?.show('boot');
 const canvas = document.querySelector('#game');
 const localEngine = createEngine();
 let activeEngine = localEngine;
@@ -30,7 +37,7 @@ const camera = new Camera();
 const fog = createFogLayer(canvas);
 let renderer;
 const settings = createSettingsStore();
-const sound = createSoundManager();
+const sound = createSoundManager(android ? { maxVoices: 12 } : undefined);
 const guardMatchLeave = createMatchLeaveGuard(window);
 bindFullscreenKeyboard(document);
 let previousTime;
@@ -93,6 +100,9 @@ const hud = createHUD(hudRoot, engine, () => {
   },
 });
 const loading = createMatchLoading(hudRoot);
+const performanceCounter = document.body.appendChild(document.createElement('output'));
+performanceCounter.className = 'performance-counter';
+performanceCounter.hidden = true;
 const input = createInputHandler(canvas, engine, camera, hud, { isMobile });
 const mobile = createMobileControls(hudRoot, canvas, engine, camera, hud);
 document.addEventListener('pointerdown', (event) => {
@@ -148,6 +158,7 @@ function enterMenu(page) {
   renderer?.releaseMatch();
   reportMemory();
   loading.hide();
+  androidLoading?.hide();
   startMenu.setLoading(false);
   mobile.hide();
   fullscreen.dismiss();
@@ -199,7 +210,9 @@ async function loadMatch(matchup, game) {
   startMenu.setOpen(true);
   startMenu.setLoading(true);
   hud.syncOverlay();
-  loading.show(matchup);
+  if (android) androidLoading.show('match');
+  else loading.show(matchup);
+  const stage = android ? androidLoading.stage : loading.stage;
   sound.preload([matchup.radiantHeroId, matchup.direHeroId]);
   const visibleUntil = performance.now() + 1000;
   try {
@@ -211,7 +224,7 @@ async function loadMatch(matchup, game) {
       updateLayout();
     }
     resetView(engine.state.hero);
-    loading.stage(1);
+    stage(1);
     await paint();
     if (signal.aborted) return;
     const state = engine.state;
@@ -219,24 +232,31 @@ async function loadMatch(matchup, game) {
       loading.loadAssets(matchup), prepareTreadIcons(),
       renderer.warmup(state, async () => {
         if (signal.aborted) return;
-        loading.stage(2);
+        stage(2);
         await paint();
       }),
     ]);
     if (signal.aborted) return;
-    await delay(Math.max(0, visibleUntil - performance.now()));
+    if (!android) await delay(Math.max(0, visibleUntil - performance.now()));
     if (signal.aborted) return;
-    loading.stage(3);
+    if (!android) stage(3);
     if (game) {
       game.markLoaded();
       if (!await game.whenLive || signal.aborted) return;
       enteredMatchId = game.matchup.matchId;
     }
+    if (android) stage(3);
+    const firstFrames = android ? waitForLoad(signal, (done) => {
+      firstBattleFrames = { remaining: 2, done };
+    }, () => { firstBattleFrames = undefined; }) : null;
     startMenu.setLoading(false);
     enterMatch(engine.state.hero);
-    loading.fade();
-    await delay(180);
-    if (!signal.aborted) loading.hide();
+    if (firstFrames) await firstFrames;
+    if (signal.aborted) return;
+    const screen = androidLoading ?? loading;
+    screen.fade();
+    await delay(android ? LOADING_FADE_MS : 180);
+    if (!signal.aborted) screen.hide();
   } catch (error) {
     if (signal.aborted) return;
     console.error('Ошибка загрузки матча', error);
@@ -289,11 +309,27 @@ applySettings(settings.getSettings());
 settings.subscribe(applySettings);
 camera.centerOn(engine.state.hero.x, engine.state.hero.y);
 
+if (android) {
+  const startup = window.Capacitor?.Plugins?.StartupScreen;
+  startup?.ready().catch(() => {});
+  void startMenu.ready().then(() => {
+    // Let the menu be painted below the overlay before fading it out.
+    requestAnimationFrame(() => requestAnimationFrame(() => {
+      if (matchLoad) return;
+      androidLoading.stage(3);
+      androidLoading.fade();
+      setTimeout(() => { if (!matchLoad) androidLoading.hide(); }, LOADING_FADE_MS);
+    }));
+  });
+}
+
 let fps = 0;
 let lastPanelDraw = -Infinity;
 let lastMinimapDraw = -Infinity;
-let nextMobileFrame, mobileTimer, frameRequest;
-const MOBILE_FRAME_INTERVAL = 1000 / 60;
+let frameRequest, frameTimer, firstBattleFrames;
+let nextCounterAt = -Infinity;
+const pacer = createFramePacer();
+const aimedRange = {}, battleRanges = {};
 
 function reportMemory() {
   if (!renderer || !settings.getSettings().showDebugPanel) return;
@@ -303,41 +339,47 @@ function reportMemory() {
 }
 
 function stopFrames() {
-  clearTimeout(mobileTimer);
   cancelAnimationFrame(frameRequest);
-  frameRequest = mobileTimer = undefined;
-  previousTime = nextMobileFrame = undefined;
+  clearTimeout(frameTimer);
+  frameRequest = frameTimer = previousTime = undefined;
+  lastPanelDraw = lastMinimapDraw = nextCounterAt = -Infinity;
+  performanceCounter.hidden = true;
+  fps = 0;
+  pacer.reset();
 }
 
 function startFrames() {
   if (frameRequest === undefined && !startMenu.open && !document.hidden) {
     frameRequest = requestAnimationFrame(frame);
+    // Keep capped frames moving when the compositor delays its callback.
+    const remaining = pacer.remaining(performance.now());
+    if (remaining !== null) frameTimer = setTimeout(frame, remaining);
   }
 }
 
 document.addEventListener('visibilitychange', () => {
   if (document.hidden) {
     stopFrames();
-    sound.reset();
+    void sound.setBackground(true);
     engine.consumeSoundEvents();
-  } else startFrames();
+  } else {
+    void sound.setBackground(false);
+    startFrames();
+  }
 });
 
-function drawScheduledMobileFrame() {
-  clearTimeout(mobileTimer);
+function frame() {
   cancelAnimationFrame(frameRequest);
-  frame(performance.now());
-}
-
-function checkMobileDeadline() {
-  if (performance.now() >= nextMobileFrame) drawScheduledMobileFrame();
-  else frameRequest = requestAnimationFrame(checkMobileDeadline);
-}
-
-function frame(now) {
-  frameRequest = undefined;
+  clearTimeout(frameTimer);
+  frameRequest = frameTimer = undefined;
   if (startMenu.open || document.hidden) return;
+  const now = performance.now();
   const lowMobile = isMobile() && currentGraphics.preset === 'low';
+  const options = settings.getSettings();
+  if (!pacer.shouldDraw(now, resolveFrameLimit(options.frameLimit, CLIENT_PLATFORM, lowMobile))) {
+    startFrames();
+    return;
+  }
   const elapsed = previousTime === undefined ? 0 : (now - previousTime) / 1000;
   previousTime = now;
   const dt = Math.min(elapsed, 0.05);
@@ -357,9 +399,8 @@ function frame(now) {
   if (state.matchResult) guardMatchLeave(false);
   sound.playEvents(engine.consumeSoundEvents(), state.entities, (unit) => isEntityVisible(state, state.hero.team, unit),
     !engine.paused && !state.matchResult);
-  const options = settings.getSettings();
   if (portrait) {
-    nextMobileFrame = undefined;
+    if (!performanceCounter.hidden) performanceCounter.hidden = true;
     startFrames();
     return;
   }
@@ -368,24 +409,33 @@ function frame(now) {
   const itemAim = isMobile() ? mobile.itemAim : input.itemAim;
   const mode = itemAim?.mode;
   const abilityAim = isMobile() ? mobile.abilityAim : input.abilityAim;
-  renderer.draw(engine.state, camera, mouse, isMobile() ? mobile.targetId : input.hoveredTargetId,
-    options, input.selectionPulse, mode === 'wardPlacement', mode === 'blinkPlacement', mode === 'tp', {
-      active: !engine.paused && !engine.state.matchResult,
-      hover: abilityAim ? { ability: abilityAim, aim: mouse } : isMobile() ? mobile.rangeHover
-        : input.aiming || engine.state.hero.casting || engine.state.hero.tpChannel ? null : hud.rangeHover,
-      treeAim: isMobile() ? itemAim : input.treeAim,
-      itemAim,
-      pointer,
-      treeTarget: mouse && (isMobile() ? mobile.treeTarget(mouse) : input.getTreeTarget(mouse.x, mouse.y)),
-      inspectedUnit: hud.inspectedUnit,
-      alt: hud.altPressed,
-    });
+  aimedRange.ability = abilityAim;
+  aimedRange.aim = mouse;
+  battleRanges.active = !engine.paused && !state.matchResult;
+  battleRanges.hover = abilityAim ? aimedRange : isMobile() ? mobile.rangeHover
+    : input.aiming || state.hero.casting || state.hero.tpChannel ? null : hud.rangeHover;
+  battleRanges.treeAim = isMobile() ? itemAim : input.treeAim;
+  battleRanges.itemAim = itemAim;
+  battleRanges.pointer = pointer;
+  battleRanges.treeTarget = mouse && (isMobile() ? mobile.treeTarget(mouse) : input.getTreeTarget(mouse.x, mouse.y));
+  battleRanges.inspectedUnit = hud.inspectedUnit;
+  battleRanges.alt = hud.altPressed;
+  renderer.draw(state, camera, mouse, isMobile() ? mobile.targetId : input.hoveredTargetId,
+    options, input.selectionPulse, mode === 'wardPlacement', mode === 'blinkPlacement', mode === 'tp', battleRanges);
+  if (firstBattleFrames && --firstBattleFrames.remaining === 0) {
+    const { done } = firstBattleFrames;
+    firstBattleFrames = undefined;
+    done();
+  }
   // Keep the 3D view on every frame and refresh the HUD at the local or network UI rate.
   const panelInterval = 1000 / (isMobile() || activeEngine !== localEngine ? 30 : 60);
-  const minimapInterval = lowMobile ? 1000 / 18 : panelInterval;
+  const mobileMinimap = isMobile() || android;
+  const minimapInterval = mobileMinimap ? 1000 / 18 : panelInterval;
   const minimapAge = now - lastMinimapDraw;
-  if (elapsed === 0 || (minimapAge >= minimapInterval
-    && (!lowMobile || !fog.updated || minimapAge >= minimapInterval + MOBILE_FRAME_INTERVAL))) {
+  // Avoid repainting both fog and the minimap on a frame already running below 30 FPS.
+  const deferMinimap = mobileMinimap && fog.updated && elapsed > 1 / 30
+    && minimapAge < minimapInterval + Math.min(elapsed * 1000, 100);
+  if (elapsed === 0 || (minimapAge >= minimapInterval - .8 && !deferMinimap)) {
     minimap.draw(engine.state);
     lastMinimapDraw = now;
   }
@@ -396,15 +446,12 @@ function frame(now) {
   }
   hud.drawCast();
   hud.drawDebug(options.showDebugPanel, now, fps, mouse, engine.state.hero);
-  if (lowMobile) {
-    // A fixed deadline avoids alternating two and three refreshes on a 144 Hz display.
-    const finishedAt = performance.now();
-    nextMobileFrame = Math.max((nextMobileFrame ?? now) + MOBILE_FRAME_INTERVAL, finishedAt + 1);
-    mobileTimer = setTimeout(drawScheduledMobileFrame, nextMobileFrame - finishedAt);
-    // Let the display callback take over if the timer is late.
-    frameRequest = requestAnimationFrame(checkMobileDeadline);
-  } else {
-    nextMobileFrame = undefined;
-    startFrames();
+  if (!options.showFpsCounter) {
+    if (!performanceCounter.hidden) performanceCounter.hidden = true;
+  } else if (performanceCounter.hidden || now >= nextCounterAt) {
+    performanceCounter.hidden = false;
+    performanceCounter.textContent = `${Math.round(fps)} FPS | ${fps ? (1000 / fps).toFixed(1) : '—'} ms | ${renderer.drawCalls} draw calls`;
+    nextCounterAt = now + 500;
   }
+  startFrames();
 }

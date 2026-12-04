@@ -11,6 +11,7 @@ const TOGGLES = {
   quickcastHook: 'Быстрый каст Meat Hook (Q)',
   showEnemyTowerRange: 'Показывать радиус вражеской башни T1',
   showDebugPanel: 'Показывать Debug (FPS, координаты, версия)',
+  showFpsCounter: 'Счётчик FPS',
 };
 const AUDIO_LEVELS = {
   masterVolume: ['master-volume', 'Общая громкость'],
@@ -98,6 +99,11 @@ export const SETTINGS_MARKUP = `
         </section>
         <section class="settings-options" id="settings-panel-graphics" role="tabpanel" aria-labelledby="settings-tab-graphics" hidden>
           ${Object.entries(GRAPHICS_FIELDS).map(([id, field]) => graphicsSelect(id, field)).join('')}
+          <label class="settings-toggle"><span>Частота кадров</span><select data-option="frameLimit">
+            <option value="auto">По умолчанию</option><option value="60">60 FPS</option>
+            <option value="unlimited">Без лимита (частота экрана)</option>
+          </select></label>
+          ${checkbox('showFpsCounter')}
         </section>
       </div>
       <footer>
@@ -132,6 +138,8 @@ export function createSettingsModal(root, store, onOpenChange, onSoundTest, onMe
   }));
   const interfaceMode = root.querySelector('[data-option="interfaceMode"]');
   interfaceMode.addEventListener('change', () => store.setOption('interfaceMode', interfaceMode.value));
+  const frameLimit = root.querySelector('[data-option="frameLimit"]');
+  frameLimit.addEventListener('change', () => store.setOption('frameLimit', frameLimit.value));
   const tabs = Object.keys(TABS).map((id) => ({
     id, button: root.querySelector(`#settings-tab-${id}`), panel: root.querySelector(`#settings-panel-${id}`),
   }));
@@ -162,6 +170,7 @@ export function createSettingsModal(root, store, onOpenChange, onSoundTest, onMe
     fullscreenPrompt.checked = !skipsFullscreenPrompt(root.ownerDocument);
     for (const { id, select } of graphicsFields) select.value = String(settings.graphics[id]);
     interfaceMode.value = settings.interfaceMode;
+    frameLimit.value = settings.frameLimit;
     speed.value = settings.cameraSpeed;
     speedLabel.textContent = `${settings.cameraSpeed} px/s`;
     for (const { name, input, label } of volumes) {

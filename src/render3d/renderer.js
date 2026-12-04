@@ -24,7 +24,7 @@ import { overlay } from './overlay2d.js';
 import { createPudgeVfx } from './pudgeVfx.js';
 
 export function createRenderer(canvas, fog, camera) {
-  const gl = new T.WebGLRenderer({ canvas, antialias: false });
+  const gl = new T.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance' });
   gl.shadowMap.type = T.PCFSoftShadowMap;
   gl.shadowMap.autoUpdate = false;
   const scene = new T.Scene();
@@ -88,6 +88,14 @@ export function createRenderer(canvas, fog, camera) {
   }
   function makeModel(unit, key, useAsset) {
     const mesh = model(unit, key, useAsset, terrain.architecture);
+    if (unit.structure) {
+      const { towerCrystal, trim } = mesh.userData;
+      mesh.traverse((part) => {
+        if (part === mesh || part === towerCrystal || part === trim) return;
+        part.updateMatrix();
+        part.matrixAutoUpdate = false;
+      });
+    }
     rememberGeometry(mesh);
     return mesh;
   }
@@ -162,16 +170,23 @@ export function createRenderer(canvas, fog, camera) {
   const cues = effects(battleOverlays),
     hud = overlay(document.querySelector('#world-overlay'));
   const warmedMatchups = new Map();
-  let dpr = 1, graphics, renderedHero, pudgeVfx, warmupGeneration = 0;
+  let dpr = 1, width, height, drawableRatio, graphics, renderedHero, pudgeVfx, warmupGeneration = 0;
   let shadowTime = -Infinity, shadowX, shadowY;
   let overlayTime = -Infinity, overlayX, overlayY, overlayDistance;
   function removeActor({ mesh }) {
     if (!mesh.userData.rig) disposeModel(mesh);
     scene.remove(mesh);
   }
-  function applyPixelRatio(mode) {
+  function resize(w, h, deviceRatio, mode = graphics?.renderScale) {
+    dpr = deviceRatio;
     const ratio = renderPixelRatio(mode, dpr);
-    if (ratio !== gl.getPixelRatio()) gl.setPixelRatio(ratio);
+    if (w === undefined || (w === width && h === height && ratio === drawableRatio)) return;
+    width = w;
+    height = h;
+    drawableRatio = ratio;
+    gl.setDrawingBufferSize(w, h, ratio);
+    hud.resize(w, h, ratio);
+    overlayTime = -Infinity;
   }
 
   function setShadows(enabled) {
@@ -271,6 +286,16 @@ export function createRenderer(canvas, fog, camera) {
       if (graphics.shadows) centerShadows();
       updateAccentLights(state);
       gl.compile(scene, camera.view);
+      const textures = new Set();
+      scene.traverseVisible((part) => {
+        if (!part.material) return;
+        for (const material of Array.isArray(part.material) ? part.material : [part.material]) {
+          for (const texture of Object.values(material)) {
+            if (texture?.isTexture && texture.image && !texture.isRenderTargetTexture) textures.add(texture);
+          }
+        }
+      });
+      for (const texture of textures) gl.initTexture(texture);
       gl.render(scene, camera.view);
     } finally {
       // Clear the sample before the browser can present it.
@@ -303,6 +328,7 @@ export function createRenderer(canvas, fog, camera) {
       return pending;
     },
     get memory() { return gl.info.memory; },
+    get drawCalls() { return gl.info.render.calls; },
     releaseMatch() {
       warmupGeneration++;
       warmedMatchups.clear();
@@ -344,7 +370,9 @@ export function createRenderer(canvas, fog, camera) {
       gl.renderLists.dispose();
     },
     setGraphics(next) {
-      if (graphics === next) return;
+      if (graphics === next || (graphics && graphics.preset === next.preset
+        && graphics.shadows === next.shadows && graphics.renderScale === next.renderScale
+        && graphics.particleDensity === next.particleDensity && graphics.environmentDetail === next.environmentDetail)) return;
       if (graphics?.preset !== next.preset || graphics?.shadows !== next.shadows) {
         for (const mesh of actorModels.values()) applyActorGraphics(mesh, next);
         for (const actor of actors.values()) applyActorGraphics(actor.mesh, next);
@@ -355,7 +383,7 @@ export function createRenderer(canvas, fog, camera) {
         sun.shadow.needsUpdate = true;
         setShadows(next.shadows > 0);
       }
-      if (graphics?.renderScale !== next.renderScale) applyPixelRatio(next.renderScale);
+      if (graphics?.renderScale !== next.renderScale) resize(width, height, dpr, next.renderScale);
       graphics = next;
       if (mapDetail !== undefined) applyMapGraphics(next);
       fog.setRate?.(next.preset === 'low' ? 18 : next.preset === 'medium' ? 24 : 30, next.preset === 'low' ? 128 : 192);
@@ -363,13 +391,7 @@ export function createRenderer(canvas, fog, camera) {
       cues.setGraphics(next);
       if (next.shadows) gl.shadowMap.needsUpdate = true;
     },
-    resize(w, h, ratio) {
-      dpr = ratio;
-      applyPixelRatio(graphics?.renderScale);
-      gl.setSize(w, h, false);
-      hud.resize(w, h, renderPixelRatio(graphics?.renderScale, dpr));
-      overlayTime = -Infinity;
-    },
+    resize,
     draw(state, camera, mouse, hover, options, pulse, ward, blink, tp, rangeState) {
       const night = state.dayNight?.nightFactor ?? 0;
       updateLighting(night);
@@ -453,6 +475,7 @@ export function createRenderer(canvas, fog, camera) {
             phase: u.type === 'neutral' ? Number(u.id.slice(8)) * 2.399 : 0,
           };
           a.hit.userData.unit = u;
+          a.hit.matrixAutoUpdate = false;
           actors.set(u, a);
           // Picking manages its own matrices. The render and shadow passes only need the model.
           scene.add(a.mesh);
@@ -486,19 +509,24 @@ export function createRenderer(canvas, fog, camera) {
         if (tint !== (a.mesh.userData.tint ?? null) || opacityStep !== (a.mesh.userData.translucent || 0)) {
           tintModel(a.mesh, tint, opacityStep);
         }
-        animateActor(a, u, t, lift, state);
+        if ((!u.structure && a.key !== 'ward' && a.key !== 'rune') || cyclone) animateActor(a, u, t, lift, state);
         if (rig?.glb) a.top = a.height + rig.flight.position.y * a.mesh.scale.y;
         if (u.type === 'courier') a.top = a.mesh.position.y - ground + a.height;
         if (u.structure) animateTower(a.mesh, t, night);
-        a.hit.position.copy(a.mesh.position);
-        a.hit.position.y += a.height / 2 + (rig?.glb ? lift : 0);
         const hitRadius = (u.radius || 12) * (rig?.laneCreep ? LANE_CREEP_MODEL_SCALE : 1);
-        a.hit.scale.set(hitRadius, a.height / 2, hitRadius);
-        a.hit.updateMatrixWorld();
+        const hitPosition = a.mesh.position;
+        const hitY = hitPosition.y + a.height / 2 + (rig?.glb ? lift : 0);
+        if (a.hit.position.x !== hitPosition.x || a.hit.position.y !== hitY
+          || a.hit.position.z !== hitPosition.z || a.hit.scale.x !== hitRadius || a.hit.scale.y !== a.height / 2) {
+          a.hit.position.set(hitPosition.x, hitY, hitPosition.z);
+          a.hit.scale.set(hitRadius, a.height / 2, hitRadius);
+          a.hit.updateMatrix();
+          a.hit.updateMatrixWorld();
+        }
         if (u.alive) camera.colliders.push(a.hit);
         if (blobs.visible && blobs.count < blobs.instanceMatrix.count
           && (u.type === 'hero' || u.type === 'creep' || u.type === 'courier' || u.type === 'neutral')) {
-          blobPose.position.set(u.x, terrainHeight(u.x, u.y) + 1.1, u.y);
+          blobPose.position.set(u.x, ground + 1.1, u.y);
           blobPose.scale.setScalar((u.radius || 15) * 1.25);
           blobPose.updateMatrix();
           blobs.setMatrixAt(blobs.count++, blobPose.matrix);

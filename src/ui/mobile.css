@@ -605,6 +605,8 @@
 }
 [data-interface="mobile"] .mobile-stick {
   position: fixed;
+  left: 0;
+  top: 0;
   width: 90px;
   height: 90px;
   translate: -50% -50%;
