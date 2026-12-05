@@ -1,12 +1,12 @@
 import { AGHANIM } from './config.js';
 import { isPudge } from './heroes/pudge.js';
-import { canBuyItem, getAvailableItems, getItemPrice, getRecipeComponents, isInBaseShop, isItemReserved, ITEMS } from './items.js';
+import { canBuyItem, canReceiveItem, getAvailableItems, getItemPrice, getRecipeComponents, getSellPrice, isInBaseShop, isItemReserved, ITEMS } from './items.js';
 import { getNextAffordableQuickbuyItem, getQuickbuyComponents } from './quickbuy.js';
 
 const BOOTS = ['power_treads', 'phase_boots', 'arcane_boots'];
 const COMBINED = ['kaya_and_sange', 'sange_and_yasha', 'yasha_and_kaya'];
 const INVENTORY_STORAGE = ['inventory', 'backpack'];
-export const BOT_SHOP_ITEMS = Object.freeze(Object.keys(ITEMS));
+export const BOT_SHOP_ITEMS = Object.freeze(Object.keys(ITEMS).filter((id) => id !== 'quelling_blade'));
 
 export function createBotShop(engine, hero, profile) {
   const { state } = engine;
@@ -16,25 +16,34 @@ export function createBotShop(engine, hero, profile) {
   const easy = profile.farmPrediction === 0;
   const startingBand = pudge ? 'bracer' : 'wraith_band';
   const start = easy ? ['tango', 'faerie_fire', 'iron_branch', 'circlet']
-    : profile.advanced ? ['tango', 'faerie_fire', pudge || profile.elite ? 'quelling_blade' : 'iron_branch',
+    : pudge && profile.elite ? ['tango', 'circlet', 'gauntlets', 'faerie_fire']
+    : profile.advanced ? ['tango', 'faerie_fire', 'iron_branch',
       'circlet', pudge ? 'gauntlets' : 'slippers']
-      : ['tango', 'faerie_fire', 'iron_branch', 'iron_branch', ...(pudge ? ['quelling_blade'] : [])];
+      : ['tango', 'faerie_fire', 'iron_branch', 'iron_branch'];
+  const upgrades = pudge
+    ? (againstPudge && !profile.elite ? ['arcane_boots', 'blink_dagger', 'sange', 'kaya_and_sange']
+      : ['phase_boots', 'blink_dagger', 'cyclone', 'kaya_and_sange'])
+    : (againstPudge ? ['phase_boots', 'cyclone', 'blink_dagger', 'kaya'] : ['power_treads', 'yasha', 'blink_dagger', 'yasha_and_kaya']);
   const boughtAt = new Map();
   let opening = true, nextShopAt = -Infinity, goal;
 
   function buy(id, complete = false) {
+    if (!BOT_SHOP_ITEMS.includes(id)) return false;
     if (!engine.buyItem(hero.id, id, true, complete)) return false;
     boughtAt.set(id, state.matchTime);
     return true;
   }
 
-  function makeSpace(incoming, keep) {
+  function makeSpace(incoming, keep, emergency = false) {
     if (hero.backpack.includes(null) || hero.inventory.includes(null)) return true;
     let cheapest;
     for (const storage of INVENTORY_STORAGE) {
       hero[storage].forEach((item, slot) => {
-        const cost = ITEMS[item.id].cost;
-        if (keep.includes(item.id) || cost >= ITEMS[incoming.id].cost || isItemReserved(hero, item, state)) return;
+        const cost = getSellPrice(item);
+        const disposable = item.id === 'iron_branch' || ITEMS[item.id].stackable || ITEMS[item.id].recipeFor;
+        if (keep.includes(item.id) || isItemReserved(hero, item, state)
+          || (!disposable && ITEMS[item.id].cost >= ITEMS[incoming.id].cost)
+          || (!emergency && item.id === 'tango' && hero.hp < hero.maxHp * .75)) return;
         if (!cheapest || cost < cheapest.cost) cheapest = { storage, slot, cost };
       });
     }
@@ -50,14 +59,17 @@ export function createBotShop(engine, hero, profile) {
       return profile.elite && owned.length <= 4 ? 109 : 97;
     }
     if (spec.charges != null || id === 'iron_branch' || spec.recipeFor) return 0;
-    if (id === 'boots') return BOOTS.some(has) ? 0 : profile.advanced ? 108 : 104;
+    if (id === 'boots') {
+      if (BOOTS.some(has)) return 0;
+      if (pudge && profile.elite) return 112;
+      return profile.advanced ? 108 : 104;
+    }
     if (BOOTS.includes(id)) {
       if (BOOTS.some(has) || !has('boots')) return 0;
-      const preferred = pudge ? (againstPudge ? 'arcane_boots' : 'phase_boots') : againstPudge ? 'phase_boots' : 'power_treads';
-      return id === preferred ? 58 : 30;
+      return id === upgrades[0] ? 88 : 0;
     }
     if (id === 'magic_wand') return has('magic_stick') ? 96 : 0;
-    if (id === startingBand) return profile.advanced && has('circlet') ? 111 : 99;
+    if (id === startingBand) return profile.advanced && has('circlet') ? (pudge && profile.elite ? 114 : 111) : 99;
     if (id === 'blink_dagger') return pudge ? 79 : againstPudge ? 66 : 53;
     if (id === 'cyclone') return pudge ? 52 : againstPudge ? 80 : 67;
     if (id === AGHANIM.shard.id) return hero.level >= 7 && !hero.hasAghsShard ? (pudge ? 69 : 64) : 0;
@@ -67,6 +79,7 @@ export function createBotShop(engine, hero, profile) {
       return matching ? 58 + matching * 10 : 0;
     }
     if (COMBINED.some(has) && ['kaya', 'sange', 'yasha'].includes(id)) return 0;
+    if (upgrades.includes(id)) return 75 - upgrades.indexOf(id);
     return Math.min(51, (spec.cost >= 1000 ? 13 : 2)
       + (spec.attributes?.[pudge ? 'str' : 'agi'] ?? 0)
       + (spec.stats?.attackSpeed ?? 0) * (pudge ? .2 : .65)
@@ -78,22 +91,24 @@ export function createBotShop(engine, hero, profile) {
   function buySupplies(has, health, threat) {
     const missingMana = hero.maxMana - hero.mana;
     const supplies = [];
-    if (health < .62 && !hero.modifiers.tango) supplies.push(['tango', 75]);
-    if (health < .43 && !hero.modifiers.salve && !threat && !has('bottle')) supplies.push(['salve', 85]);
-    if (hero.mana < hero.maxMana * .29 && !has('bottle')) supplies.push(threat ? ['enchanted_mango', 75] : ['clarity', 85]);
+    if (health < .74 && !hero.modifiers.tango) supplies.push(['tango', 50]);
+    if (health < (profile.elite && has('bottle') ? .33 : .45) && !hero.modifiers.salve && !has('tango')) supplies.push(['salve', 70]);
+    if (hero.mana < hero.maxMana * .32 && !has('bottle')) supplies.push(threat ? ['enchanted_mango', 55] : ['clarity', 60]);
     if (profile.advanced && state.matchTime >= 0) {
       const wards = state.wards.filter((ward) => ward.team === hero.team);
-      if (!wards.some((ward) => !ward.sentry)) supplies.push(['observer_ward', 85]);
-      if (wards.some((ward) => !ward.sentry) && !wards.some((ward) => ward.sentry)) supplies.push(['ward_sentry', 130]);
+      if (isInBaseShop(hero) || state.couriers[hero.team].status === 'idle_base') {
+        if (!wards.some((ward) => !ward.sentry)) supplies.push(['observer_ward', 85]);
+        if (wards.some((ward) => !ward.sentry) && !wards.some((ward) => ward.sentry)) supplies.push(['ward_sentry', 130]);
+      }
       if (!hero.tpSlot.charges) supplies.push(['tp_scroll', 45]);
-      if (health < .52 && threat) supplies.push(['faerie_fire', 65]);
-      if (profile.elite && threat && has('boots')) supplies.push(['blood_grenade', 115]);
-      if (threat && missingMana > 100 && hero.mana < 100) supplies.push(['enchanted_mango', 60]);
-      if (threat && !againstPudge && has('bottle') && state.matchTime > 60) supplies.push(['infused_raindrops', 120]);
+      if (health < .38 && threat && (has('bottle') || has('boots'))) supplies.push(['faerie_fire', 95]);
+      if (profile.elite && threat && has('boots') && hero.gold > 425) supplies.push(['blood_grenade', 130]);
+      if (threat && missingMana > 100 && hero.mana < 70 && !has('bottle')) supplies.push(['enchanted_mango', 85]);
+      if (threat && !againstPudge && has('bottle') && has('boots') && hero.gold > 420) supplies.push(['infused_raindrops', 150]);
     }
     for (const [id, interval] of supplies) {
       if (has(id) || state.matchTime - (boughtAt.get(id) ?? -Infinity) < interval) continue;
-      if (hero.gold < ITEMS[id].cost + (id === 'observer_ward' ? 0 : profile.advanced ? 285 : 120)) continue;
+      if (hero.gold < ITEMS[id].cost + (id === 'observer_ward' ? 0 : health < .38 ? 50 : profile.advanced ? 240 : 110)) continue;
       buy(id);
     }
   }
@@ -104,10 +119,9 @@ export function createBotShop(engine, hero, profile) {
       for (const [id, time] of boughtAt) boughtAt.set(id, time + delta);
     },
     prepareDelivery(pending) {
-      if (!pending.some((item) => item?.components?.length) && pending.some((item) => item && ITEMS[item.id].cost >= 400)) {
-        const premium = pending.filter(Boolean).sort((a, b) => ITEMS[b.id].cost - ITEMS[a.id].cost)[0];
-        makeSpace(premium, getQuickbuyComponents(goal, []));
-      }
+      const blocked = pending.filter((item) => item && !canReceiveItem(hero, item, state))
+        .sort((a, b) => ITEMS[b.id].cost - ITEMS[a.id].cost)[0];
+      if (blocked) makeSpace(blocked, getQuickbuyComponents(goal, []), true);
     },
     update(health, threat) {
       if (state.matchTime < nextShopAt) return;
@@ -151,6 +165,10 @@ export function createBotShop(engine, hero, profile) {
         }
         const part = getNextAffordableQuickbuyItem(goal, owned, hero.gold, (id) => canBuyItem(hero, id, state, true));
         if (part && (!boughtAt.has(part) || recipe.includes(part)) && buy(part)) return;
+        if (profile.advanced && owned.length < 6 && !has('magic_stick') && !has('magic_wand')
+          && (has('bottle') || has('boots')) && hero.gold >= ITEMS.magic_stick.cost + 75 && buy('magic_stick')) return;
+        if (profile.elite && owned.length < 5 && !has('wind_lace') && !has('cyclone')
+          && has('bottle') && hero.gold >= ITEMS.wind_lace.cost + 90 && buy('wind_lace')) return;
       }
       buySupplies(has, health, threat);
     },

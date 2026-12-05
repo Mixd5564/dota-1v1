@@ -1,7 +1,9 @@
 import { createBotShop } from './botShop.js';
 import { isItemEnabled } from './config.js';
+import { collectBotShopOrders, DELIVERY_RANGE } from './courier.js';
 import { isPudge } from './heroes/pudge.js';
-import { getEnergyItem, getTreeItem, isItemReserved, ITEMS } from './items.js';
+import { getEnergyItem, getTreeItem, isInBaseShop, isItemReserved, ITEMS } from './items.js';
+import { laneToWorld, worldToLane } from './map.js';
 import { distanceBetween } from './movement.js';
 import { TANGO_RANGE } from './trees.js';
 
@@ -15,37 +17,46 @@ function passesInRange(from, to, target, range) {
 export function createBotEconomy(engine, hero, fountain, vision, profile) {
   const { state } = engine;
   const courier = state.couriers[hero.team];
+  courier.botHandoff = true;
   const shop = createBotShop(engine, hero, profile);
   const activeSlot = (id) => hero.inventory.findIndex((item) => item?.id === id && isItemEnabled(item) && !item.cooldown);
   const useReady = (id) => engine.useItem(hero.id, activeSlot(id));
-  let holdCourierUntil = -Infinity, deliveryRequestedAt;
+  const side = hero.team === 'dire' ? 1 : -1;
+  const enemyTowers = state.map.towers.filter(({ faction }) => faction !== hero.team).map(({ id }) => state.entities[id]);
 
-  function dispatch(rival) {
-    const time = state.matchTime;
+  function dispatch(rival, atBase) {
     const pending = [...hero.stash, ...courier.cargo];
     if (!pending.some(Boolean)) {
-      deliveryRequestedAt = undefined;
-      if (profile.advanced && courier.status === 'returning' && rival && distanceBetween(courier, rival) < rival.attackRange + 100) {
+      if (courier.status === 'returning' && rival && distanceBetween(courier, rival) < rival.attackRange + 100) {
         engine.commandCourierBoost(hero.team);
       }
       return;
     }
-    deliveryRequestedAt ??= time;
+    if (atBase) {
+      shop.prepareDelivery([...hero.stash, ...(courier.alive && distanceBetween(courier, courier.base) <= DELIVERY_RANGE ? courier.cargo : [])]);
+      collectBotShopOrders(state, hero);
+    }
     if (!courier.alive) return;
-    const danger = state.map.towers.some(({ id, faction }) => {
-      const tower = state.entities[id];
-      return faction !== hero.team && tower.alive && passesInRange(courier, hero, tower, tower.attackRange + 35);
-    }) || (rival && passesInRange(courier, hero, rival, rival.attackRange + 12));
-    if (danger) {
-      if (courier.status === 'delivering') {
-        engine.commandCourierReturn(hero.team);
+    const routingFrom = courier.status === 'returning' ? courier.base : courier;
+    const unsafe = (point) => enemyTowers.some((tower) => tower.alive
+      && passesInRange(routingFrom, point, tower, tower.attackRange + 30))
+      || (rival && passesInRange(routingFrom, point, rival, rival.attackRange + 42));
+    if (unsafe(courier.rendezvous ?? hero)) {
+      const start = worldToLane(hero.x, hero.y).along * side;
+      const behind = [165, 295, 440, 640, 920, 1200].map((gap) => laneToWorld((start + gap) * side));
+      courier.rendezvous = behind.find((point) => !unsafe(point)) ?? courier.base;
+    }
+    if (courier.status === 'delivering') {
+      if (distanceBetween(courier, hero) <= DELIVERY_RANGE + 24) shop.prepareDelivery(courier.cargo);
+      if (profile.advanced && state.matchTime - courier.flightStartedAt < 1 && distanceBetween(courier, courier.rendezvous ?? hero) > 400) {
         engine.commandCourierBoost(hero.team);
       }
-      holdCourierUntil = time + 1.2;
       return;
     }
-    if (time < holdCourierUntil || courier.status !== 'idle_base') return;
-    shop.prepareDelivery(pending);
+    if (courier.status === 'returning') {
+      if (!courier.fetchAtBase && hero.stash.some(Boolean)) engine.commandCourierDeliver(hero.team);
+      return;
+    }
     if (engine.commandCourierDeliver(hero.team) && profile.advanced && distanceBetween(courier, hero) > 400) {
       engine.commandCourierBoost(hero.team);
     }
@@ -75,7 +86,7 @@ export function createBotEconomy(engine, hero, fountain, vision, profile) {
 
   function use(health, threat, rival) {
     const missingMana = hero.maxMana - hero.mana;
-    const atBase = distanceBetween(hero, fountain) <= state.map.fountainRadius;
+    const atBase = isInBaseShop(hero);
     if (health < (profile.advanced ? .32 : .25)) useReady('faerie_fire');
     if (missingMana >= 100 && (threat || hero.mana < hero.maxMana * .46)) useReady('enchanted_mango');
     if (missingMana >= 155) useReady('arcane_boots');
@@ -107,21 +118,28 @@ export function createBotEconomy(engine, hero, fountain, vision, profile) {
   }
 
   return {
-    update(health, threat, rival) {
+    update(health, threat, rival, canPunish) {
+      const atBase = isInBaseShop(hero);
+      if (atBase && hero.stash.some(Boolean)) {
+        shop.prepareDelivery(hero.stash);
+        collectBotShopOrders(state, hero);
+      }
       shop.update(health, threat);
-      dispatch(rival);
+      dispatch(rival, atBase);
       equip(health, threat);
-      use(health, threat, rival);
+      use(health, threat, canPunish ? rival : null);
     },
     shiftClock(delta) {
       shop.shiftClock(delta);
-      holdCourierUntil += delta;
-      if (deliveryRequestedAt !== undefined) deliveryRequestedAt += delta;
     },
-    get needsRendezvous() {
-      if (!courier.alive || deliveryRequestedAt === undefined || state.matchTime >= holdCourierUntil) return false;
-      const important = [...hero.stash, ...courier.cargo].some((item) => item && ITEMS[item.id].cost >= 200);
-      return state.matchTime - deliveryRequestedAt > (important ? (profile.elite ? 7 : 12) : (profile.elite ? 26 : 60));
+    get meetingPoint() {
+      return courier.status === 'delivering' && courier.rendezvous
+        && distanceBetween(courier, courier.rendezvous) < Math.max(270, distanceBetween(hero, courier.rendezvous) + 60)
+        ? courier.rendezvous : null;
+    },
+    get shouldRecover() {
+      return (hero.modifiers.salve && hero.hp < hero.maxHp * .84)
+        || (hero.hp < hero.maxHp * .52 && activeSlot('salve') >= 0);
     },
     recoverWithTree(health, threat) {
       if (health >= .76 || hero.modifiers.tango) return false;
@@ -138,15 +156,6 @@ export function createBotEconomy(engine, hero, fountain, vision, profile) {
         return engine.issueQuickPlantCommand(activeSlot('iron_branch'), hero.id);
       }
       return false;
-    },
-    cutPathTree() {
-      const slot = activeSlot('quelling_blade');
-      const step = hero.waypoints[0];
-      if (slot < 0 || !step) return false;
-      const tree = state.trees.find((candidate) => candidate.alive && vision.point(candidate)
-        && distanceBetween(hero, candidate) <= ITEMS.quelling_blade.treeRange
-        && passesInRange(hero, step, candidate, hero.radius + candidate.radius));
-      return Boolean(tree && engine.issueQuellingCommand(slot, tree.id, hero.id));
     },
     activeSlot,
   };

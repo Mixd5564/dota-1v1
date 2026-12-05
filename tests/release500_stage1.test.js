@@ -72,24 +72,38 @@ function player(manager) {
   };
 }
 
-for (const mirrorOnly of [true, false]) {
-  test(`room keeps picks private and synchronizes loading with mirrorOnly=${mirrorOnly}`, (t) => {
+test('only the two local menu flows offer a mirror option', () => {
+  const menu = text('src/ui/mainMenu.js');
+  for (const [page, option] of [['bot', 'botMirror'], ['pick', 'pickMirror']]) {
+    assert.ok(menu.match(new RegExp(`<section data-page="${page}">([\\s\\S]*?)</section>`))?.[1]
+      .includes(`mirrorOption('${option}')`));
+  }
+  for (const page of ['network', 'lobby']) {
+    assert.doesNotMatch(menu.match(new RegExp(`<section data-page="${page}">([\\s\\S]*?)</section>`))[1],
+      /mirrorOption|mirrorOnly|на одинаковых героях/u);
+  }
+  assert.doesNotMatch(menu, /room\.mirrorOnly/);
+});
+
+for (const legacyMirror of [undefined, true]) {
+  test(`room keeps identical picks private and starts with legacy mirror preference ${legacyMirror}`, (t) => {
     const manager = createRoomManager();
     t.after(manager.close);
     const host = player(manager), guest = player(manager);
-    host.send('create', mirrorOnly ? {} : { mirrorOnly });
+    host.send('create', { mirrorOnly: legacyMirror });
     const { code } = host.last('room');
     guest.send('join', { code });
-    guest.send('mirrorOnly', { value: !mirrorOnly });
+    guest.send('mirrorOnly', { value: true });
     host.send('pick', { heroId: 'queen_of_pain' });
     assert.match(host.last('error').message, /недоступен/);
     guest.send('ready', { heroId: 'queen_of_pain' });
     assert.match(guest.last('error').message, /недоступен/);
     host.send('pick', { heroId: DEFAULT_HERO_ID });
     host.send('ready', { heroId: DEFAULT_HERO_ID, ready: true });
+    host.send('mirrorOnly', { value: true });
     for (const seat of [host, guest]) {
       const lobby = seat.last('room');
-      assert.equal(lobby.mirrorOnly, mirrorOnly);
+      assert.equal(lobby.mirrorOnly, false);
       assert.equal(lobby.playing, false);
       assert.equal(lobby.players.find((p) => p.side === 'radiant').ready, true);
       assert.deepEqual(Object.keys(lobby.players[0]).sort(), ['name', 'ready', 'rematch', 'side']);
@@ -101,7 +115,7 @@ for (const mirrorOnly of [true, false]) {
     const { matchId } = host.last('start');
     for (const [seat, side] of [[host, 'radiant'], [guest, 'dire']]) {
       assert.deepEqual(seat.last('start'), {
-        type: 'start', side, matchId, loading: true, mirrorOnly, drawnHeroId: null,
+        type: 'start', side, matchId, loading: true, mirrorOnly: false, drawnHeroId: null,
         radiantHeroId: DEFAULT_HERO_ID, direHeroId: DEFAULT_HERO_ID,
       });
       const snapshot = seat.last('snapshot');

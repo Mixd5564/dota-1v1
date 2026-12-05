@@ -1,6 +1,7 @@
 import { estimateRequiemDamage, prepareCast, soulDamage } from './abilities.js';
-import { magicDamage } from './attributes.js';
+import { getAttackPoint, magicDamage } from './attributes.js';
 import { predictCreepHp } from './botLane.js';
+import { getElevation } from './map.js';
 import { getAttackDamage, physicalDamage } from './modifiers.js';
 import { distanceBetween } from './movement.js';
 import { inRange } from './targeting.js';
@@ -15,7 +16,7 @@ function hits(hero, angle, cast, target) {
 }
 
 function damageFor(state, hero, target, cast, stacks = target.modifiers.razeStack?.stacks ?? 0) {
-  return magicDamage(target, cast.damage + stacks * cast.stackDamage)
+  return magicDamage(target, (cast.damage + stacks * cast.stackDamage) * (1 + (hero.spellAmp ?? 0)))
     + (cast.addsAttack ? physicalDamage(state, target, getAttackDamage(hero) + soulDamage(hero)) : 0);
 }
 
@@ -32,7 +33,37 @@ export function createShadowFiendBot(engine, hero, vision, profile) {
     return true;
   }
 
-  function use(enemies, rival, { retreat = false, push = false, velocity, lastHit } = {}) {
+  function burst(rival, velocity, from = hero) {
+    let remainingMana = hero.mana;
+    let stacks = rival.modifiers.razeStack?.stacks ?? 0;
+    let damage = 0, elapsed = 0;
+    const available = RAZES.map((slot) => prepareCast(hero, slot)).filter(Boolean);
+    for (let count = 0; count < 3; count++) {
+      const cast = available.find((entry) => {
+        const time = elapsed + entry.castPoint + .13;
+        const point = velocity ? { x: rival.x + velocity.x * time, y: rival.y + velocity.y * time } : rival;
+        return remainingMana >= entry.mana
+          && Math.abs(distanceBetween(from, point) - entry.distance) < entry.radius - 19;
+      });
+      if (!cast) break;
+      available.splice(available.indexOf(cast), 1);
+      remainingMana -= cast.mana;
+      elapsed += cast.castPoint + .13;
+      damage += damageFor(state, hero, rival, cast, stacks++);
+    }
+    if (rival.inventory.some((item) => item?.id === 'infused_raindrops' && item.charges > 0 && !item.cooldown)) damage -= 120;
+    damage -= (rival.modifiers.fleshHeap?.block ?? 0) * (elapsed / .5);
+    if (distanceBetween(from, rival) < hero.attackRange - (velocity ? 40 : 10)
+      && getElevation(from.x, from.y) >= getElevation(rival.x, rival.y)) {
+      const swing = Math.max(hero.cooldownRemaining, getAttackPoint(hero));
+      const flight = hero.projectileSpeed ? distanceBetween(from, rival) / hero.projectileSpeed : 0;
+      elapsed += swing + flight;
+      if (elapsed < 2.5) damage += physicalDamage(state, rival, getAttackDamage(hero) + soulDamage(hero));
+    }
+    return { damage, elapsed };
+  }
+
+  function use(enemies, rival, { push = false, velocity, lastHit, commit = false } = {}) {
     const distance = rival ? distanceBetween(hero, rival) : Infinity;
     const requiem = distance <= hero.attackRange && hero.souls >= 5 && prepareCast(hero, 'R');
     const locked = rival?.tpChannel || rival?.modifiers.stun || rival?.modifiers.dismembered;
@@ -41,8 +72,8 @@ export function createShadowFiendBot(engine, hero, vision, profile) {
       || (distance < 215 && requiemDamage >= rival.hp))
       && engine.castAbility(hero.id, 'R')) return true;
 
-    if (!retreat && !hero.modifiers.feast && hero.mana >= 150
-      && (distance <= hero.attackRange + 100 || enemies.filter((creep) => inRange(hero, creep)).length >= 2)) {
+    if (!hero.modifiers.feast && hero.mana >= 180
+      && (commit && distance <= hero.attackRange || push && enemies.filter((creep) => inRange(hero, creep)).length >= 2)) {
       if (prepareCast(hero, 'D')) engine.castAbility(hero.id, 'D');
     }
 
@@ -51,7 +82,6 @@ export function createShadowFiendBot(engine, hero, vision, profile) {
     for (const [slot, cast] of razes) {
       const assess = (angle, killOnly = false) => {
         let score = 0;
-        if (retreat) return score;
         for (const creep of enemies) {
           if (!hits(hero, angle, cast, creep)) continue;
           const hp = profile.advanced ? predictCreepHp(state, hero, creep, cast.castPoint, vision, profile.farmPrediction) : creep.hp;
@@ -61,32 +91,26 @@ export function createShadowFiendBot(engine, hero, vision, profile) {
         }
         return score;
       };
-      if (rival) {
+      if (rival && (commit || state.matchTime >= nextHarass)) {
         const lead = cast.castPoint * profile.lead;
         const point = velocity ? { x: rival.x + velocity.x * lead, y: rival.y + velocity.y * lead } : rival;
         const range = distanceBetween(hero, point);
         const angle = headingTo(hero, point);
         if (range > 18 && hits(hero, angle, cast, point)) {
           const damage = damageFor(state, hero, rival, cast);
-          const stacks = rival.modifiers.razeStack?.stacks ?? 0;
-          let combo = damage, mana = cast.mana, comboStacks = stacks;
-          for (const [otherSlot, other] of razes) {
-            if (otherSlot === slot || mana + other.mana > hero.mana
-              || Math.abs(range - other.distance) > other.radius + (profile.elite ? 115 : 55)) continue;
-            mana += other.mana;
-            combo += damageFor(state, hero, rival, other, ++comboStacks);
-          }
           const lethal = damage >= rival.hp;
-          const followUp = profile.advanced && combo >= rival.hp && hero.hp > hero.maxHp * .34;
-          if (lethal || followUp || state.matchTime >= nextHarass) {
-            const score = (lethal ? 240 : followUp ? 135 : 61) + assess(angle, true)
+          if (lethal || commit || hero.mana >= cast.mana * (profile.advanced ? 1.65 : 1)) {
+            const score = (lethal ? 240 : commit ? 135 : 52) + assess(angle, true)
               - Math.abs(range - cast.distance) * .17;
             if (!best || score > best.score) best = { slot, point, score, onHero: true,
               valid: (facing) => hits(hero, facing, cast, point) };
           }
         }
       }
-      if (!retreat && (push || hero.mana >= hero.maxMana * (profile.advanced ? .30 : .55))) {
+      const affordableFarm = profile.farmPrediction
+        ? hero.abilities.raze >= 3 || hero.mana >= hero.maxMana * (profile.advanced ? .30 : .55)
+        : hero.abilities.raze >= 3 && hero.mana > hero.maxMana * .72;
+      if (push || affordableFarm) {
         for (const creep of enemies) {
           const score = assess(headingTo(hero, creep));
           if (score > (best?.score ?? 0)) best = { slot, point: creep, score,
@@ -100,5 +124,5 @@ export function createShadowFiendBot(engine, hero, vision, profile) {
     return action;
   }
 
-  return { use, shiftClock(delta) { nextHarass += delta; } };
+  return { use, burst, shiftClock(delta) { nextHarass += delta; } };
 }

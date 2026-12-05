@@ -1,5 +1,5 @@
 import { createUnit } from './entities.js';
-import { deliverCargo } from './items.js';
+import { deliverCargo, deliverItem } from './items.js';
 import { getMoveSpeed, toWorldSpeed } from './modifiers.js';
 import { distanceBetween } from './movement.js';
 import { COURIER_DELIVER_SOUND, queueSound } from './soundEvents.js';
@@ -7,7 +7,7 @@ import { queueVisual } from './visualEvents.js';
 
 export const COURIER_RESPAWN_TIME = 60;
 export const COURIER_BOUNTY = 50;
-const DELIVERY_RANGE = 90;
+export const DELIVERY_RANGE = 90;
 const EPSILON = 1e-8;
 export const COURIER_BOOST_DURATION = 3;
 export const COURIER_BOOST_COOLDOWN = 45;
@@ -43,6 +43,8 @@ function depart(state, courier, hero) {
   if (!courier.cargo.length) return false;
   courier.status = 'delivering';
   courier.flightStartedAt = state.matchTime;
+  courier.handoffStartedAt = undefined;
+  courier.deliveredOnFlight = false;
   queueSound(state, COURIER_DELIVER_SOUND, courier);
   return true;
 }
@@ -58,6 +60,26 @@ export function commandCourierDeliver(state, team) {
   courier.status = 'returning';
   courier.fetchAtBase = true;
   return true;
+}
+
+export function collectBotShopOrders(state, hero) {
+  const courier = state.couriers[hero.team];
+  if (!hero.alive || distanceBetween(hero, courier.base) > state.map.fountainRadius) return false;
+  const atBase = courier.alive && distanceBetween(courier, courier.base) <= DELIVERY_RANGE;
+  let collected = false;
+  for (let slot = 0; slot < hero.stash.length; slot++) {
+    const item = hero.stash[slot];
+    if (!item) continue;
+    hero.stash[slot] = null;
+    if (deliverItem(hero, item, state)) collected = true;
+    else hero.stash[slot] = item;
+  }
+  if (atBase && courier.cargo.length) {
+    const count = courier.cargo.length;
+    courier.cargo = deliverCargo(hero, courier.cargo, state);
+    if (courier.cargo.length < count) collected = true;
+  }
+  return collected;
 }
 
 function flyTo(state, courier, target, dt) {
@@ -93,11 +115,20 @@ export function updateCouriers(state, dt) {
       if (!hero.alive) {
         courier.status = 'returning';
       } else {
-        if (distanceBetween(courier, hero) > DELIVERY_RANGE) flyTo(state, courier, hero, dt);
+        if (distanceBetween(courier, hero) > DELIVERY_RANGE) flyTo(state, courier, courier.rendezvous ?? hero, dt);
         if (distanceBetween(courier, hero) <= DELIVERY_RANGE) {
           const count = courier.cargo.length;
           courier.cargo = deliverCargo(hero, courier.cargo, state);
-          if (courier.cargo.length < count) queueVisual(state, 'courier_delivery', hero, { unitId: hero.id });
+          if (courier.cargo.length < count) {
+            if (!courier.deliveredOnFlight) state.matchStats[hero.team].courierDeliveries++;
+            courier.deliveredOnFlight = true;
+            queueVisual(state, 'courier_delivery', hero, { unitId: hero.id });
+          }
+          if (courier.botHandoff && courier.cargo.length) {
+            courier.handoffStartedAt ??= state.matchTime;
+            if (state.matchTime - courier.handoffStartedAt < 1.4) continue;
+          }
+          courier.rendezvous = null;
           courier.status = 'returning';
         }
       }

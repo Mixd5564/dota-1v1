@@ -6,6 +6,7 @@ export function createMatchStats() {
   const side = () => ({
     deaths: 0, goldEarned: 0, heroDamage: 0, towerDamage: 0, razeCasts: 0, razeHits: 0,
     hookCasts: 0, hookHits: 0, runesPicked: 0,
+    creepDamageTaken: 0, towerDamageTaken: 0, courierDeliveries: 0,
   });
   return { radiant: side(), dire: side(), timeline: [] };
 }
@@ -20,6 +21,11 @@ export function recordMatchEvent(state, type, team, target = null) {
 }
 
 export function recordDamage(state, attacker, target, damage) {
+  if (attacker && target.type === 'hero' && attacker.team !== target.team && damage > 0) {
+    const stats = state.matchStats[target.team];
+    if (attacker.type === 'creep') stats.creepDamageTaken += Math.min(damage, target.hp);
+    if (attacker.type === 'tower') stats.towerDamageTaken += Math.min(damage, target.hp);
+  }
   if (attacker?.type !== 'hero' || attacker.team === target.team || damage <= 0) return;
   const stats = state.matchStats[attacker.team];
   if (target.type === 'hero') stats.heroDamage += Math.min(damage, target.hp);

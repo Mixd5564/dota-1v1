@@ -23,10 +23,11 @@ export const mirrorOption = (name) =>
   `<label class="mirror-option"><input name="${name}" type="checkbox" checked> Только на одинаковых героях</label>`;
 
 export function createHeroPick(root, { network = false, onConfirm, onPick = () => {} }) {
+  const slotNames = network ? ['Ваш герой'] : ['Ваш герой', 'Герой бота'];
   root.innerHTML = `<div class="pick-roster">
-    <div class="pick-slots">${['Ваш герой', 'Герой бота'].map((name, slot) =>
+    <div class="pick-slots">${slotNames.map((name, slot) =>
       `<button type="button" data-pick-slot="${slot}"><span>${name}</span><strong></strong></button>`).join('')}
-      <div class="pick-bot-status" hidden><span>Герой бота</span><strong>Случайный выбор</strong></div></div>
+      ${network ? '' : '<div class="pick-bot-status" hidden><span>Герой бота</span><strong>Случайный выбор</strong></div>'}</div>
     <div class="pick-grid">${Object.values(HEROES).map(heroTile).join('')}</div>
   </div>
   <section class="pick-preview" aria-label="Предпросмотр героя"></section>
@@ -45,12 +46,14 @@ export function createHeroPick(root, { network = false, onConfirm, onPick = () =
 
   function draw() {
     const hero = getHeroDef(previewId);
-    slots[1].hidden = network || mirrorOnly || randomBot;
-    botStatus.hidden = network || mirrorOnly || !randomBot;
+    if (!network) {
+      slots[1].hidden = mirrorOnly || randomBot;
+      botStatus.hidden = mirrorOnly || !randomBot;
+      slots[0].querySelector('span').textContent = mirrorOnly ? 'Общий герой' : 'Ваш герой';
+    }
     for (const [index, slot] of slots.entries()) {
       slot.setAttribute('aria-pressed', String(index === active));
       slot.disabled = network;
-      slot.querySelector('span').textContent = index === 0 && mirrorOnly && !network ? 'Общий герой' : index === 0 ? 'Ваш герой' : 'Герой бота';
       slot.querySelector('strong').textContent = getHeroDef(picks[index]).name;
     }
     for (const card of cards) card.setAttribute('aria-pressed', String(card.dataset.hero === hero.id));
@@ -66,7 +69,7 @@ export function createHeroPick(root, { network = false, onConfirm, onPick = () =
     hint.textContent = heroAvailability(hero);
   }
   function reset(options = {}) {
-    mirrorOnly = options.mirrorOnly ?? true;
+    mirrorOnly = !network && (options.mirrorOnly ?? true);
     ready = options.ready ?? false;
     randomBot = options.randomBot ?? false;
     picks = [options.heroId ?? DEFAULT_HERO_ID, DEFAULT_HERO_ID];
@@ -98,6 +101,7 @@ export function createHeroPick(root, { network = false, onConfirm, onPick = () =
   return {
     reset,
     setMirror(value) {
+      if (network) return;
       mirrorOnly = value;
       if (mirrorOnly && active === 1) {
         active = 0;
@@ -106,7 +110,6 @@ export function createHeroPick(root, { network = false, onConfirm, onPick = () =
       draw();
     },
     sync(options) {
-      mirrorOnly = options.mirrorOnly;
       ready = options.ready;
       picks[0] = options.heroId;
       draw();

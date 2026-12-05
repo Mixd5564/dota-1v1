@@ -471,6 +471,13 @@ export function deliverItem(hero, item, state) {
   return true;
 }
 
+export function canReceiveItem(hero, item, state) {
+  if (item.id === AGHANIM.shard.id || item.id === TP_SCROLL) return true;
+  const components = item.components ?? [];
+  return Boolean(findDestination(carriedItems(hero), item.id, components, item.charges)
+    || (!components.length && findAssembly(hero, assemblyStorages(hero), state, item)));
+}
+
 export function deliverCargo(hero, cargo, state) {
   while (assemble(hero, carriedItems(hero), state, undefined, cargo)) {
     // A single delivery may complete several independent recipes.

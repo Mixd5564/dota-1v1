@@ -37,7 +37,7 @@ export function createMainMenu(root, { onStart, onSettings, net, onSound = () =>
     ${mirrorOption('botMirror')}${button('duel', 'Выбрать героя', true)}</section>
     <section data-page="pick">${mirrorOption('pickMirror')}<div class="hero-pick" data-local-pick></div></section>
     <section data-page="network"><label>Никнейм<input name="nick" maxlength="32" autocomplete="nickname" placeholder="Имя игрока"></label>
-    ${winSelect('roomWin')}${mirrorOption('roomMirror')}${button('create', 'Создать комнату', true)}<label>Войти в комнату<input name="code" maxlength="6" placeholder="Код комнаты" autocapitalize="characters"></label>${button('join', 'Войти')}</section>
+    ${winSelect('roomWin')}${button('create', 'Создать комнату', true)}<label>Войти в комнату<input name="code" maxlength="6" placeholder="Код комнаты" autocapitalize="characters"></label>${button('join', 'Войти')}</section>
     <section data-page="lobby">
       <div class="pick-room-bar">
         <div class="room-slots"><div>Свет<strong data-side="radiant"></strong></div><div>Тьма<strong data-side="dire"></strong></div></div>
@@ -47,7 +47,6 @@ export function createMainMenu(root, { onStart, onSettings, net, onSound = () =>
             ${winSelect('lobbyWin')}${button('swap', 'Сменить стороны')}<label><input name="prematch" type="checkbox"> Пропустить прематч</label>
           </div>
         </details>
-        ${mirrorOption('lobbyMirror')}
       </div>
       <div class="hero-pick" data-network-pick></div>
     </section>
@@ -112,7 +111,6 @@ export function createMainMenu(root, { onStart, onSettings, net, onSound = () =>
   inputs.nick.oninput = () => localStorage.setItem('mid-nickname', inputs.nick.value);
   inputs.prematch.onchange = () => net.send({ type: 'prematch', skip: inputs.prematch.checked });
   inputs.lobbyWin.onchange = () => net.send({ type: 'winCondition', value: inputs.lobbyWin.value });
-  inputs.lobbyMirror.onchange = () => net.send({ type: 'mirrorOnly', value: inputs.lobbyMirror.checked });
   inputs.pickMirror.onchange = () => {
     if (localOptions.mode === 'sandbox') sandboxMirror = inputs.pickMirror.checked;
     else inputs.botMirror.checked = inputs.pickMirror.checked;
@@ -164,7 +162,7 @@ export function createMainMenu(root, { onStart, onSettings, net, onSound = () =>
     duel: () =>
       pickLocal({ mode: 'duel', botDifficulty: inputs.difficulty.value, skipPrematch: inputs.skip.checked, winCondition: inputs.botWin.value }, inputs.botMirror.checked),
     create: () => net.connect({
-      type: 'create', name: inputs.nick.value, winCondition: inputs.roomWin.value, mirrorOnly: inputs.roomMirror.checked,
+      type: 'create', name: inputs.nick.value, winCondition: inputs.roomWin.value, mirrorOnly: false,
     }),
     join: () =>
       net.connect({ type: 'join', code: inputs.code.value.trim().toUpperCase(), name: inputs.nick.value }),
@@ -201,8 +199,8 @@ export function createMainMenu(root, { onStart, onSettings, net, onSound = () =>
     if (page !== 'lobby') {
       show('lobby');
       form.querySelector('.pick-room-options').open = false;
-      networkPick.reset({ mirrorOnly: room.mirrorOnly, heroId: room.heroId, ready: own.ready });
-    } else networkPick.sync({ mirrorOnly: room.mirrorOnly, heroId: room.heroId, ready: own.ready });
+      networkPick.reset({ heroId: room.heroId, ready: own.ready });
+    } else networkPick.sync({ heroId: room.heroId, ready: own.ready });
     form.querySelector('[data-code]').textContent = room.code;
     for (const el of form.querySelectorAll('[data-side]')) {
       const player = room.players.find((p) => p.side === el.dataset.side);
@@ -212,8 +210,6 @@ export function createMainMenu(root, { onStart, onSettings, net, onSound = () =>
     inputs.prematch.disabled = !room.host;
     inputs.lobbyWin.value = room.winCondition ?? 'classic';
     inputs.lobbyWin.disabled = !room.host;
-    inputs.lobbyMirror.checked = room.mirrorOnly;
-    inputs.lobbyMirror.disabled = !room.host;
     action('swap').disabled = !room.host;
   }
   const resumeInvite = invite && sessionStorage.getItem('mid-duel-session');

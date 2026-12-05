@@ -282,7 +282,7 @@ export const CHANGELOG = [
 export const RELEASE_DETAILS = {
   '5.0.0': { categories: [
     { title: 'Герои и способности', items: [
-      'В зеркальной дуэли стороны играют одним героем. В свободном выборе Shadow Fiend и Pudge могут играть друг против друга. Queen of Pain отмечена как «Скоро».',
+      'В онлайне игроки выбирают героев независимо. Зеркальный выбор доступен против бота и в песочнице. Queen of Pain отмечена как «Скоро».',
       'Pudge получил Meat Hook с захватом героев, крипов и рун, переключаемый Rot, блок урона Flesh Heap, лечение от Dismember, стаки силы Graft Flesh и улучшение Rot от Aghanim’s Scepter.',
     ] },
     { title: '3D-графика и визуальные эффекты', items: [

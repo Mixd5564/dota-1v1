@@ -24,15 +24,14 @@ export function createMatchLoading(root) {
     progress.value = value;
     status.textContent = text;
   }
-  function show({ radiantHeroId, direHeroId, mirrorOnly, drawnHeroId, side = 'radiant', mode }) {
+  function show({ radiantHeroId, direHeroId, mirrorOnly, side = 'radiant', mode }) {
     const card = (team, heroId) => {
       const { name, portrait } = getHeroDef(heroId);
       return `<article class="vs-card ${team}"><img src="${portrait}" alt="">
         <h2>${name}</h2><p>${team === 'radiant' ? 'Свет' : 'Тьма'} · ${team === side ? 'Вы' : mode === 'multiplayer' ? 'Соперник' : 'Бот'}</p></article>`;
     };
     matchup.innerHTML = `${card('radiant', radiantHeroId)}<div class="vs-emblem">
-      <strong>VS</strong><span>${mirrorOnly ? 'Зеркальная дуэль 1v1' : 'Свободный пик 1v1'}</span>
-      ${drawnHeroId ? `<small>Жребий: ${getHeroDef(drawnHeroId).name}</small>` : ''}
+      <strong>VS</strong><span>${mode === 'multiplayer' ? 'Дуэль 1v1' : mirrorOnly ? 'Зеркальная дуэль 1v1' : 'Свободный пик 1v1'}</span>
     </div>${card('dire', direHeroId)}`;
     screen.hidden = false;
     screen.classList.remove('fade-out');

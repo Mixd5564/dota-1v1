@@ -270,13 +270,9 @@ test('Graft Flesh survives death, scales with rank and talents, and updates stre
   assert.equal(pudge.graftFleshStacks, 11);
 });
 
-test('mirror votes select the drawn hero, and blind mixed picks reveal only at launch', (t) => {
-  for (const [mirrorOnly, pickRandom, ids] of [
-    [true, () => .48, ['shadow_fiend', 'shadow_fiend']],
-    [true, () => .52, ['pudge', 'pudge']],
-    [false, () => assert.fail('Unexpected draw'), ['shadow_fiend', 'pudge']],
-  ]) {
-    const manager = createRoomManager({ pickRandom });
+test('blind mixed picks are independent at launch and belong to the same players after a swapped rematch', (t) => {
+  for (const legacyMirror of [true, false]) {
+    const manager = createRoomManager();
     t.after(manager.close);
     function client() {
       const received = [];
@@ -287,8 +283,9 @@ test('mirror votes select the drawn hero, and blind mixed picks reveal only at l
       };
     }
     const host = client(), guest = client();
-    host.send('create', { mirrorOnly });
-    guest.send('join', { code: host.last('room').code });
+    host.send('create', { mirrorOnly: legacyMirror });
+    const { code } = host.last('room');
+    guest.send('join', { code });
     guest.send('ready', { heroId: 'pudge', ready: true });
     assert.equal(host.last('start'), undefined);
     assert.ok(host.last('room').players.every((player) => !Object.hasOwn(player, 'heroId')));
@@ -296,11 +293,21 @@ test('mirror votes select the drawn hero, and blind mixed picks reveal only at l
     host.send('ready', { heroId: 'shadow_fiend', ready: true });
     for (const seat of [host, guest]) {
       const start = seat.last('start');
-      assert.deepEqual([start.radiantHeroId, start.direHeroId], ids);
-      assert.equal(start.drawnHeroId, mirrorOnly ? ids[0] : null);
+      assert.deepEqual([start.radiantHeroId, start.direHeroId], ['shadow_fiend', 'pudge']);
+      assert.equal(start.mirrorOnly, false);
+      assert.equal(start.drawnHeroId, null);
       seat.send('loaded', { matchId: start.matchId });
     }
-    assert.equal(guest.last('snapshot').state.entities.find(({ id }) => id === 'direHero').heroId, ids[1]);
+    assert.equal(guest.last('snapshot').state.entities.find(({ id }) => id === 'direHero').heroId, 'pudge');
+    const { match } = manager.rooms.get(code);
+    match.forfeit('dire');
+    host.send('rematch', { swap: true });
+    guest.send('rematch', { swap: true });
+    const rematch = host.last('start');
+    assert.notEqual(rematch.matchId, match.id);
+    assert.deepEqual([rematch.side, rematch.radiantHeroId, rematch.direHeroId], ['dire', 'pudge', 'shadow_fiend']);
+    assert.equal(rematch.mirrorOnly, false);
+    assert.equal(rematch.drawnHeroId, null);
   }
 });
 

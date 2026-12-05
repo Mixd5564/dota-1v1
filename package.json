@@ -1,7 +1,7 @@
 {
   "name": "dota-1v1",
   "version": "5.0.0",
-  "androidVersion": "1.0.3",
+  "androidVersion": "1.0.4",
   "description": "",
   "scripts": {
     "dev": "vite",

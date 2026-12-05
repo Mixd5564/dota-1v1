@@ -1,4 +1,7 @@
 import { isItemEnabled } from '../config.js';
+import { magicDamage } from '../attributes.js';
+import { attackDamageAgainst } from '../combat.js';
+import { physicalDamage } from '../modifiers.js';
 import { distanceBetween } from '../movement.js';
 import { canCastPudge, firstHookHit, getPudgeAbilityStats } from './pudgeCombat.js';
 
@@ -7,7 +10,7 @@ export function createPudgeBotSkills(engine, hero, safe, canAdvance, vision, pro
   const { advanced, elite } = profile;
   let nextHook = -Infinity;
 
-  function hook(target, velocity) {
+  function hookPoint(target, velocity) {
     const stats = getPudgeAbilityStats(hero, 'Q');
     const distance = distanceBetween(hero, target);
     if (distance > stats.range || !canCastPudge(state, hero, 'Q', stats)) return false;
@@ -25,7 +28,12 @@ export function createPudgeBotSkills(engine, hero, safe, canAdvance, vision, pro
     const hit = firstHookHit(state, hero, ray, Math.max(0, reach - stats.radius - (target.radius ?? 0)),
       (unit) => unit !== target && vision.unit(unit));
     if (hit.target) return false;
-    return engine.issueHookCommand(hero.id, x, y);
+    return { x, y, elapsed: reach / stats.speed };
+  }
+
+  function hook(target, velocity) {
+    const point = hookPoint(target, velocity);
+    return Boolean(point && engine.issueHookCommand(hero.id, point.x, point.y));
   }
 
   function rot(target, health, force = false) {
@@ -39,9 +47,30 @@ export function createPudgeBotSkills(engine, hero, safe, canAdvance, vision, pro
 
   return {
     rot,
+    secureRangedCreep(creep) {
+      return Boolean(elite && creep && hero.mana >= getPudgeAbilityStats(hero, 'Q').mana + 65 && hook(creep));
+    },
+    guard() {
+      if (!hero.modifiers.fleshHeap) engine.castAbility(hero.id, 'E');
+    },
+    burst(rival, velocity, from = hero) {
+      const separation = distanceBetween(from, rival);
+      const close = separation < hero.attackRange - 12;
+      const point = from === hero ? hookPoint(rival, velocity) : null;
+      const hook = getPudgeAbilityStats(hero, 'Q');
+      const ult = getPudgeAbilityStats(hero, 'R');
+      const rot = getPudgeAbilityStats(hero, 'W');
+      const canChannel = (close || point) && canCastPudge(state, hero, 'R', ult)
+        && hero.mana >= ult.mana + (point && !close ? hook.mana : 0);
+      const controlledTime = canChannel ? ult.duration : 0;
+      const damage = (point && !close ? hook.damage : 0)
+        + (close || point ? physicalDamage(state, rival, attackDamageAgainst(hero, rival)) : 0)
+        + magicDamage(rival, (controlledTime * (ult.dps + (rot.rank ? rot.dps : 0))) * (1 + (hero.spellAmp ?? 0)));
+      return { damage, elapsed: .6 + controlledTime + (point?.elapsed ?? 0) };
+    },
     hookRune(rune) { return advanced && distanceBetween(hero, rune) > 85 && hook(rune); },
     shiftClock(delta) { nextHook += delta; },
-    attack(rival, health, retreating, velocity) {
+    attack(rival, health, retreating, velocity, commit = false) {
       rot(retreating ? null : rival, health);
       if (!rival) return false;
       const separation = distanceBetween(hero, rival);
@@ -58,7 +87,7 @@ export function createPudgeBotSkills(engine, hero, safe, canAdvance, vision, pro
           return true;
         }
       }
-      if (!retreating && advanced && !hero.hookInFlight && separation > ult.range + 40 && separation <= 650
+      if (commit && !retreating && advanced && !hero.hookInFlight && separation > ult.range + 40 && separation <= 650
         && health >= .6 && canCastPudge(state, hero, 'R', ult)) {
         const blink = hero.inventory.findIndex((item) => item?.id === 'blink_dagger' && isItemEnabled(item) && !item.cooldown);
         const f = Math.max(0, 1 - 52 / separation);
@@ -71,7 +100,7 @@ export function createPudgeBotSkills(engine, hero, safe, canAdvance, vision, pro
       }
       const lethal = getPudgeAbilityStats(hero, 'Q').damage >= rival.hp;
       if (state.matchTime >= nextHook && (lethal || separation > (advanced ? 120 : 180)) && !retreating
-        && (health > .39 || lethal || elite && separation > 420)) {
+        && (health > .39 || lethal || elite && separation > 420) && (commit || lethal || hero.mana >= 125)) {
         nextHook = state.matchTime + profile.hookInterval;
         if (hook(rival, velocity)) return true;
       }

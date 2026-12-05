@@ -47,7 +47,6 @@
   text-shadow: 0 0 22px #d8924480;
 }
 .vs-emblem span { padding: 4px 7px; border: 1px solid #9a7a48; font-size: clamp(10px, 1.7vw, 14px); }
-.vs-emblem small { color: #ffdb9d; }
 .vs-progress { width: min(440px, 80%); text-align: center; }
 .vs-progress p { margin: 6px 0 0; }
 .vs-progress progress { display: block; width: 100%; height: 7px; border: 0; accent-color: #e2b569; }

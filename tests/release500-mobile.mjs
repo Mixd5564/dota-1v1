@@ -49,9 +49,10 @@ export async function auditMobile({ send, evaluate, visible, click, pointFor, se
         await until(() => visible(action('modes')), 'Mobile audit menu is missing');
         await click(action('modes'));
         await click(action('network'));
-        await click('[name="roomMirror"]');
+        assert.equal(await evaluate('document.querySelector(\'[data-page="network"] .mirror-option\')'), null);
         await click(action('create'));
         const code = await until(() => evaluate("document.querySelector('[data-code]')?.textContent"), 'Room has no code');
+        assert.equal(await evaluate('document.querySelector(\'[data-page="lobby"] .mirror-option\')'), null);
         const peer = new WebSocket(origin.replace('http:', 'ws:') + '/ws');
         const packets = [];
         peer.on('message', (raw) => packets.push(JSON.parse(raw)));
