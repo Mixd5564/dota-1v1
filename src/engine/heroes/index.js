@@ -16,6 +16,10 @@ export function getPlayableHeroes() {
   return playableHeroes;
 }
 
+export function pickBotHero(rng) {
+  return playableHeroes[Math.floor(rng() * playableHeroes.length)].id;
+}
+
 export function isHeroPlayable(heroId) {
   return getHeroDef(heroId)?.playable === true;
 }

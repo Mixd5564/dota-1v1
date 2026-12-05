@@ -22,6 +22,8 @@
 .pick-roster { display: grid; gap: 9px; }
 .pick-slots, .pick-grid { display: grid; grid-auto-columns: minmax(0, 1fr); grid-auto-flow: column; gap: 6px; }
 .start-menu form .pick-slots button { display: grid; gap: 3px; padding: 6px 8px; }
+.start-menu form .pick-slots [hidden] { display: none; }
+.pick-bot-status { display: grid; align-content: center; gap: 3px; padding: 6px 8px; color: #e4d3b4; }
 .pick-slots span { font-size: .79em; color: #ccbfa9; }
 .start-menu .hero-pick button[aria-pressed='true'] { border-color: #dfb771; background-color: #443629; }
 .start-menu form .pick-hero {

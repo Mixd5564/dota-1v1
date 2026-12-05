@@ -1,149 +1,152 @@
-import { AGHANIM, isItemEnabled } from './config.js';
+import { createBotShop } from './botShop.js';
+import { isItemEnabled } from './config.js';
 import { isPudge } from './heroes/pudge.js';
-import { canBuyItem, getAvailableItems, getEnergyItem, isItemReserved, ITEMS } from './items.js';
+import { getEnergyItem, getTreeItem, isItemReserved, ITEMS } from './items.js';
 import { distanceBetween } from './movement.js';
-import { getNextAffordableQuickbuyItem } from './quickbuy.js';
-import { inRange } from './targeting.js';
+import { TANGO_RANGE } from './trees.js';
 
-const BUILDS = {
-  medium: ['bottle', 'boots', 'wraith_band'],
-  hard: ['bottle', 'power_treads', 'blink_dagger', 'cyclone', 'kaya_and_sange', AGHANIM.scepter.id],
-  unfair: ['bottle', 'phase_boots', 'cyclone', 'blink_dagger', 'yasha_and_kaya', AGHANIM.scepter.id],
-};
-const PUDGE_BUILDS = {
-  medium: ['bottle', 'phase_boots', 'bracer'],
-  hard: ['bottle', 'power_treads', 'blink_dagger', 'cyclone', 'kaya_and_sange', AGHANIM.scepter.id],
-  unfair: ['bottle', 'phase_boots', 'blink_dagger', 'kaya_and_sange', 'cyclone', AGHANIM.scepter.id],
-};
+function passesInRange(from, to, target, range) {
+  const dx = to.x - from.x, dy = to.y - from.y;
+  const dot = (target.x - from.x) * dx + (target.y - from.y) * dy;
+  const fraction = Math.max(0, Math.min(1, dot / (dx * dx + dy * dy || 1)));
+  return Math.hypot(target.x - from.x - dx * fraction, target.y - from.y - dy * fraction) <= range;
+}
 
-export function createBotEconomy(engine, hero, fountain, vision) {
+export function createBotEconomy(engine, hero, fountain, vision, profile) {
   const { state } = engine;
   const courier = state.couriers[hero.team];
-  const difficulty = state.botDifficulty;
-  const advanced = difficulty === 'hard' || difficulty === 'unfair';
-  const build = (isPudge(hero) ? PUDGE_BUILDS : BUILDS)[difficulty] ?? [];
-  let opening = true, nextShopAt = -Infinity, holdCourierUntil = -Infinity;
-  let upgrade = 0, bootUpgrade;
-  const buy = (id) => engine.buyItem(hero.id, id, true);
+  const shop = createBotShop(engine, hero, profile);
   const activeSlot = (id) => hero.inventory.findIndex((item) => item?.id === id && isItemEnabled(item) && !item.cooldown);
+  const useReady = (id) => engine.useItem(hero.id, activeSlot(id));
+  let holdCourierUntil = -Infinity, deliveryRequestedAt;
 
-  function shop(health, inCombat) {
+  function dispatch(rival) {
     const time = state.matchTime;
-    if (time < nextShopAt) return;
-    nextShopAt = time + (advanced ? .65 : 1.1);
-    const owned = getAvailableItems(hero, state);
-    const has = (id) => owned.some((item) => item.id === id);
-    if (opening) {
-      if (!has('tango')) buy('tango');
-      if (!has('faerie_fire')) buy('faerie_fire');
-      if (!has('iron_branch')) {
-        buy('iron_branch');
-        if (!advanced && difficulty !== 'easy') buy('iron_branch');
+    const pending = [...hero.stash, ...courier.cargo];
+    if (!pending.some(Boolean)) {
+      deliveryRequestedAt = undefined;
+      if (profile.advanced && courier.status === 'returning' && rival && distanceBetween(courier, rival) < rival.attackRange + 100) {
+        engine.commandCourierBoost(hero.team);
       }
-      opening = false;
+      return;
     }
-    if (difficulty === 'easy') return;
-
-    const supplies = [];
-    if (health < .82) supplies.push('tango');
-    if (health < .69) supplies.push('salve');
-    if (hero.maxMana - hero.mana >= 95) supplies.push('enchanted_mango');
-    if (advanced && !inCombat && hero.mana < hero.maxMana * .58) supplies.push('clarity');
-    if (advanced && health < .62) supplies.push('faerie_fire');
-    if (advanced && time >= 0) {
-      if (!state.wards.some((ward) => ward.team === hero.team && !ward.sentry)) supplies.push('observer_ward');
-      if (time >= 60 && !state.wards.some((ward) => ward.team === hero.team && ward.sentry)) supplies.push('ward_sentry');
-      if (!hero.tpSlot.charges) supplies.push('tp_scroll');
-    }
-    for (const id of supplies) {
-      if (!has(id)) buy(id);
-    }
-
-    if (upgrade === 0 && has('bottle')) upgrade++;
-    if (advanced && upgrade === 1 && !bootUpgrade) {
-      bootUpgrade = !isPudge(hero) && hero.mana < hero.maxMana * .43 ? 'arcane_boots' : build[1];
-    }
-    const plannedItem = (index) => index === 1 && bootUpgrade ? bootUpgrade : build[index];
-    while (upgrade < build.length && has(plannedItem(upgrade))) upgrade++;
-    const target = plannedItem(upgrade);
-    if (difficulty === 'medium' && upgrade >= 2 && hero.inventory.includes(null)) {
-      if (!has('magic_stick')) buy('magic_stick');
-      if (!has('infused_raindrops')) buy('infused_raindrops');
-    }
-    if (target) {
-      const part = getNextAffordableQuickbuyItem(target, owned, hero.gold, (id) => canBuyItem(hero, id, state, true));
-      if (part) buy(part);
-    }
-    if (advanced && time >= 0 && upgrade >= 3 && !hero.hasAghsShard && !has(AGHANIM.shard.id)) buy(AGHANIM.shard.id);
-  }
-
-  function dispatch(inCombat, rival) {
+    deliveryRequestedAt ??= time;
     if (!courier.alive) return;
-    const time = state.matchTime;
-    const danger = advanced && ((rival && distanceBetween(courier, rival) < rival.attackRange + 100)
-      || state.map.towers.some(({ id, faction }) => faction !== hero.team
-        && inRange(state.entities[id], courier) && vision.unit(state.entities[id]) && state.entities[id].alive));
+    const danger = state.map.towers.some(({ id, faction }) => {
+      const tower = state.entities[id];
+      return faction !== hero.team && tower.alive && passesInRange(courier, hero, tower, tower.attackRange + 35);
+    }) || (rival && passesInRange(courier, hero, rival, rival.attackRange + 12));
     if (danger) {
       if (courier.status === 'delivering') {
         engine.commandCourierReturn(hero.team);
         engine.commandCourierBoost(hero.team);
       }
-      holdCourierUntil = time + 2.5;
+      holdCourierUntil = time + 1.2;
       return;
     }
-    if (time < holdCourierUntil || (advanced && inCombat && rival && distanceBetween(hero, rival) < 160)) return;
-    if (hero.stash.some(Boolean) || (courier.cargo.length && hero.inventory.concat(hero.backpack).includes(null))) {
-      const sent = engine.commandCourierDeliver(hero.team);
-      if (sent && advanced && distanceBetween(courier, hero) > 720) engine.commandCourierBoost(hero.team);
+    if (time < holdCourierUntil || courier.status !== 'idle_base') return;
+    shop.prepareDelivery(pending);
+    if (engine.commandCourierDeliver(hero.team) && profile.advanced && distanceBetween(courier, hero) > 400) {
+      engine.commandCourierBoost(hero.team);
     }
   }
 
-  function equipSupply(health, inCombat) {
-    if (inCombat) return;
-    const priority = health < .68 ? ['tango', 'salve', 'faerie_fire', 'bottle']
-      : hero.mana < hero.maxMana * .58 ? ['enchanted_mango', 'clarity', 'bottle'] : ['observer_ward', 'ward_sentry'];
-    let from = hero.backpack.findIndex((item) => item && priority.includes(item.id) && !isItemReserved(hero, item, state)
-      && !hero.inventory.some((held) => held?.id === item.id));
-    const empty = hero.inventory.indexOf(null);
-    if (from < 0 && empty >= 0) from = hero.backpack.findIndex((item) => item && !isItemReserved(hero, item, state));
-    if (from < 0) return;
-    const to = empty >= 0 ? empty : hero.inventory.findIndex((item) => item && !priority.includes(item.id) && !isItemReserved(hero, item, state)
-      && (ITEMS[item.id].cost <= 1000 || item.id === 'blink_dagger' || item.id === 'cyclone'));
-    if (to >= 0) engine.moveItem(hero.id, { storage: 'backpack', slot: from }, { storage: 'inventory', slot: to });
+  function equip(health, threat) {
+    const priority = (item) => {
+      if (!item) return -1;
+      if (item.id === 'tango' && health < .75 || item.id === 'bottle' && state.matchTime >= 95) return 3000;
+      if (item.id === 'salve' && health < .58 || item.id === 'enchanted_mango' && hero.maxMana - hero.mana >= 100
+        || item.id === 'faerie_fire' && health < .36 || item.id === 'clarity' && hero.mana < hero.maxMana * .42) return 2500;
+      if (!threat && item.id === 'observer_ward' && !state.wards.some((ward) => ward.team === hero.team && !ward.sentry)) return 1800;
+      if (!threat && item.id === 'ward_sentry' && !state.wards.some((ward) => ward.team === hero.team && ward.sentry)) return 1750;
+      if (ITEMS[item.id].recipeFor) return 0;
+      if (item.id === 'bottle') return 1200;
+      return ITEMS[item.id].cost;
+    };
+    const reserve = (item) => item && (item.backpackCooldown > 0 || isItemReserved(hero, item, state));
+    const storageSlots = (storage) => hero[storage].map((item, slot) => ({ storage, slot, score: priority(item), item }))
+      .filter(({ item }) => !reserve(item));
+    const best = storageSlots('backpack').filter(({ item }) => item).sort((a, b) => b.score - a.score)[0];
+    const worst = storageSlots('inventory').sort((a, b) => a.score - b.score)[0];
+    if (best && worst && best.score > worst.score && (!threat || !worst.item || best.score >= 2500)) {
+      engine.moveItem(hero.id, { storage: best.storage, slot: best.slot }, { storage: worst.storage, slot: worst.slot });
+    }
   }
 
-  function use(health, inCombat) {
-    const useReady = (id) => engine.useItem(hero.id, activeSlot(id));
+  function use(health, threat, rival) {
     const missingMana = hero.maxMana - hero.mana;
-    if (health < .25) useReady('faerie_fire');
-    if (missingMana >= 95 && (inCombat || hero.mana < hero.maxMana * .45)) useReady('enchanted_mango');
-    if (missingMana >= 160) useReady('arcane_boots');
-    if (!inCombat && distanceBetween(hero, fountain) > state.map.fountainRadius) {
+    const atBase = distanceBetween(hero, fountain) <= state.map.fountainRadius;
+    if (health < (profile.advanced ? .32 : .25)) useReady('faerie_fire');
+    if (missingMana >= 100 && (threat || hero.mana < hero.maxMana * .46)) useReady('enchanted_mango');
+    if (missingMana >= 155) useReady('arcane_boots');
+    if (!threat && !atBase) {
       if (health < .65 && !hero.modifiers.salve) useReady('salve');
-      if (missingMana >= 100 && !hero.modifiers.clarity) useReady('clarity');
+      if (missingMana >= 110 && !hero.modifiers.clarity) useReady('clarity');
     }
     const energy = getEnergyItem(hero);
-    if (energy?.charges >= 3 && (health < .4 || (inCombat && missingMana >= energy.charges * 15))) {
+    if (energy?.charges > 0 && (health < .24 || energy.charges >= 3 && (health < .49 || threat && missingMana >= energy.charges * 15))) {
       engine.useItem(hero.id, hero.inventory.indexOf(energy));
     }
     const bottle = activeSlot('bottle');
-    if (bottle < 0) return;
-    if (hero.inventory[bottle].storedRune ? inCombat
-      : !inCombat && !hero.modifiers.bottle && (health < .7 || missingMana > 60)) {
-      engine.useItem(hero.id, bottle);
+    if (bottle >= 0) {
+      const item = hero.inventory[bottle];
+      if (item.storedRune ? threat || item.storedRuneTimer < 12
+        : !threat && !atBase && !hero.modifiers.bottle && (hero.maxHp - hero.hp >= 90 || missingMana >= 55)) {
+        engine.useItem(hero.id, bottle);
+      }
+    }
+    if (!profile.advanced) return;
+    const treadSlot = activeSlot('power_treads');
+    const tread = hero.inventory[treadSlot];
+    const desired = health < .43 ? 'str' : missingMana > 100 && hero.mana < 145 ? 'int' : isPudge(hero) ? 'str' : 'agi';
+    for (let i = 0; tread && tread.treadAttr !== desired && i < 2; i++) engine.useItem(hero.id, treadSlot);
+    if (rival && vision.unit(rival) && distanceBetween(hero, rival) <= ITEMS.blood_grenade.range
+      && !rival.modifiers.blood_grenade && (rival.hp / rival.maxHp < .5 || rival.modifiers.hookPull || rival.casting?.slot === 'R')) {
+      engine.issueGrenadeCommand(activeSlot('blood_grenade'), rival.x, rival.y, hero.id);
     }
   }
 
   return {
-    update(health, inCombat, rival) {
-      shop(health, inCombat);
-      dispatch(inCombat, rival);
-      equipSupply(health, inCombat);
-      use(health, inCombat);
+    update(health, threat, rival) {
+      shop.update(health, threat);
+      dispatch(rival);
+      equip(health, threat);
+      use(health, threat, rival);
     },
     shiftClock(delta) {
-      nextShopAt += delta;
+      shop.shiftClock(delta);
       holdCourierUntil += delta;
+      if (deliveryRequestedAt !== undefined) deliveryRequestedAt += delta;
+    },
+    get needsRendezvous() {
+      if (!courier.alive || deliveryRequestedAt === undefined || state.matchTime >= holdCourierUntil) return false;
+      const important = [...hero.stash, ...courier.cargo].some((item) => item && ITEMS[item.id].cost >= 200);
+      return state.matchTime - deliveryRequestedAt > (important ? (profile.elite ? 7 : 12) : (profile.elite ? 26 : 60));
+    },
+    recoverWithTree(health, threat) {
+      if (health >= .76 || hero.modifiers.tango) return false;
+      const slot = activeSlot('tango');
+      if (slot < 0 || !getTreeItem(state, hero, slot)) return false;
+      let nearest, range = threat ? TANGO_RANGE : 225;
+      for (const tree of state.trees) {
+        if (!tree.alive || !vision.point(tree)) continue;
+        const distance = distanceBetween(hero, tree);
+        if (distance <= range) { nearest = tree; range = distance; }
+      }
+      if (nearest) return engine.issueTangoCommand(slot, nearest.id, hero.id) && Boolean(hero.treeOrder);
+      if (profile.elite && !threat && health < .52 && !hero.treeOrder && distanceBetween(hero, fountain) > 400) {
+        return engine.issueQuickPlantCommand(activeSlot('iron_branch'), hero.id);
+      }
+      return false;
+    },
+    cutPathTree() {
+      const slot = activeSlot('quelling_blade');
+      const step = hero.waypoints[0];
+      if (slot < 0 || !step) return false;
+      const tree = state.trees.find((candidate) => candidate.alive && vision.point(candidate)
+        && distanceBetween(hero, candidate) <= ITEMS.quelling_blade.treeRange
+        && passesInRange(hero, step, candidate, hero.radius + candidate.radius));
+      return Boolean(tree && engine.issueQuellingCommand(slot, tree.id, hero.id));
     },
     activeSlot,
   };

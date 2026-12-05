@@ -2,10 +2,10 @@ import { getMoveSpeed, toWorldSpeed } from './modifiers.js';
 import { distanceBetween } from './movement.js';
 import { getNextRuneInfo, RUNE_INTERVAL } from './runes.js';
 
-export function createBotMapPlan(state, hero, vision, moveTo) {
+export function createBotMapPlan(state, hero, vision, moveTo, profile) {
   const camp = state.map.camps.find(({ faction }) => faction === hero.team);
   const spots = state.map.runeSpots;
-  const leadTime = state.botDifficulty === 'easy' ? 5 : 8;
+  const leadTime = profile.runeLead;
   let runeCycle, activeCamp = false, checkCampAt = 60;
 
   function runeWindow() {
@@ -22,13 +22,14 @@ export function createBotMapPlan(state, hero, vision, moveTo) {
     },
     get pushingForRune() {
       const { remaining } = getNextRuneInfo(state.matchTime);
-      return remaining <= leadTime + 7 && remaining > leadTime;
+      return leadTime > 0 && remaining <= leadTime + 5 && remaining > leadTime;
     },
     visibleRune() {
       return vision.runes()
         .sort((a, b) => distanceBetween(hero, a) - distanceBetween(hero, b))[0];
     },
     scoutRune() {
+      if (!leadTime) return false;
       const time = runeWindow();
       if (time == null) return false;
       if (time !== runeCycle?.time) {

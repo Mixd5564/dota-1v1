@@ -1,8 +1,11 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { LEVEL_THRESHOLDS } from '../src/engine/config.js';
+import { updateWaves } from '../src/engine/creeps.js';
 import { createLaneMatch } from './laneMatch.js';
 import { createMatchStats, getMatchStats, getNetWorth } from '../src/engine/matchStats.js';
+import { getItemValue } from '../src/engine/items.js';
+import { laneToWorld } from '../src/engine/map.js';
 import { grantXp } from '../src/engine/progression.js';
 import { pickupRune } from '../src/engine/runes.js';
 
@@ -84,6 +87,62 @@ test('released Razes count once, record actual enemy damage, and store objective
   assert.equal(state.botDifficulty, 'hard');
   assert.equal(state.matchResult, null);
   assert.equal(getMatchStats(state, 'radiant').kills, 0);
+});
+
+test('Net Worth counts split Tango stacks, all storage and dedicated TP slots for both sides', () => {
+  const { state } = createLaneMatch({ botEnabled: false });
+  for (const team of ['radiant', 'dire']) {
+    const hero = state.entities[team + 'Hero'];
+    const courier = state.couriers[team];
+    hero.gold = 315;
+    hero.inventory[0] = { id: 'boots' };
+    hero.inventory[1] = { id: 'bottle', charges: 0 };
+    hero.backpack[0] = { id: 'tango', charges: 2 };
+    hero.stash[0] = { id: 'tango', charges: 1 };
+    hero.tpSlot.charges = 2;
+    courier.cargo.push({ id: 'magic_stick', charges: 0 }, { id: 'enchanted_mango', charges: 2 });
+    const stats = getMatchStats(state, team);
+    assert.equal(stats.netWorth, 315 + 500 + 675 + 90 + 200 + 200 + 130);
+    assert.equal(getItemValue({ id: 'tango', charges: -1 }), 0);
+    hero.inventory[2] = hero.stash[0];
+    hero.stash[0] = null;
+    assert.equal(getNetWorth(hero, courier), stats.netWorth);
+  }
+});
+
+test('Meat Hook accuracy excludes allied heroes and enemy creeps', () => {
+  const game = createLaneMatch({ radiantHeroId: 'pudge', botEnabled: false });
+  const { state } = game;
+  const { hero, entities: { direHero: rival } } = state;
+  updateWaves(state, 0);
+  state.nextWaveAt = Infinity;
+  assert.ok(game.levelUpAbility(hero.id, 'meat_hook'));
+  Object.assign(hero, laneToWorld(0));
+  const point = laneToWorld(200);
+  const creep = state.creeps.find((unit) => unit.team === 'dire');
+  Object.assign(creep, point, { destination: point, moveSpeed: 0 });
+  state.units = state.units.filter((unit) => unit.type !== 'creep' || unit === creep);
+  state.creeps = [creep];
+  const fire = () => {
+    hero.abilityCooldowns.Q = 0;
+    hero.mana = hero.maxMana;
+    assert.ok(game.issueHookCommand(hero.id, point.x, point.y));
+    game.update(1.3);
+  };
+  Object.assign(rival, laneToWorld(650));
+  fire();
+  assert.equal(creep.alive, false);
+  assert.equal(getMatchStats(state, 'radiant').hookHits, 0);
+  Object.assign(rival, point);
+  rival.team = 'radiant';
+  game.issueStopCommand(rival.id);
+  fire();
+  assert.equal(getMatchStats(state, 'radiant').hookHits, 0);
+  Object.assign(rival, point, { team: 'dire' });
+  game.issueStopCommand(rival.id);
+  fire();
+  const { hookCasts, hookHits, hookAccuracy } = getMatchStats(state, 'radiant');
+  assert.deepEqual([hookCasts, hookHits, hookAccuracy], [3, 1, 100 / 3]);
 });
 
 test('a second hero kill is recorded separately and awards the duel to the bot', () => {

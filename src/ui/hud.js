@@ -836,8 +836,9 @@ export function createHUD(root, engine, onRematch = () => {}, {
     shownResult = matchResult;
     setShopOpen(false);
     renderMatchResults(fields, engine.state);
-    attachIconFallbacks(fields.resultStats);
-    rematch.focus();
+    attachIconFallbacks(fields.resultInventories);
+    endScreen.querySelector('.match-results-body').scrollTop = 0;
+    rematch.focus({ preventScroll: true });
   }
   let shownHero = defaultHero;
   const slots = ABILITY_SLOTS.map((slot) => {

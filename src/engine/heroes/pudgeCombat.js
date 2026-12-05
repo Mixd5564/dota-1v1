@@ -107,6 +107,7 @@ export function castPudge(state, hero, slot, target, halt) {
   const dx = target.x - hero.x, dy = target.y - hero.y;
   if (dx || dy) hero.angle = Math.atan2(dy, dx);
   if (slot === 'Q') {
+    state.matchStats[hero.team].hookCasts++;
     const hook = {
       id: ++state.hookSequence, casterId: hero.id, team: hero.team, x: hero.x, y: hero.y,
       originX: hero.x, originY: hero.y, angle: hero.angle, distance: 0, returning: false,
@@ -183,6 +184,7 @@ function advanceHook(state, hook, dt, damage, kill) {
       else {
         interrupt(state, target);
         if (target.type === 'hero') {
+          if (target.team !== hook.team) state.matchStats[hook.team].hookHits++;
           const before = target.hp;
           damage(state, caster, target, hook.damage);
           const lifesteal = getTalentBonus(caster, 'spellLifesteal');

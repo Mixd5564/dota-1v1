@@ -25,7 +25,8 @@ export const mirrorOption = (name) =>
 export function createHeroPick(root, { network = false, onConfirm, onPick = () => {} }) {
   root.innerHTML = `<div class="pick-roster">
     <div class="pick-slots">${['Ваш герой', 'Герой бота'].map((name, slot) =>
-      `<button type="button" data-pick-slot="${slot}"><span>${name}</span><strong></strong></button>`).join('')}</div>
+      `<button type="button" data-pick-slot="${slot}"><span>${name}</span><strong></strong></button>`).join('')}
+      <div class="pick-bot-status" hidden><span>Герой бота</span><strong>Случайный выбор</strong></div></div>
     <div class="pick-grid">${Object.values(HEROES).map(heroTile).join('')}</div>
   </div>
   <section class="pick-preview" aria-label="Предпросмотр героя"></section>
@@ -35,15 +36,17 @@ export function createHeroPick(root, { network = false, onConfirm, onPick = () =
   </div>`;
   const slots = [...root.querySelectorAll('[data-pick-slot]')];
   const cards = root.querySelectorAll('[data-hero]');
+  const botStatus = root.querySelector('.pick-bot-status');
   const preview = root.querySelector('.pick-preview');
   const confirm = root.querySelector('.pick-confirm');
   const hint = root.querySelector('.pick-hint');
   confirm.setAttribute('aria-describedby', hint.id);
-  let picks, active, previewId, mirrorOnly, ready;
+  let picks, active, previewId, mirrorOnly, ready, randomBot;
 
   function draw() {
     const hero = getHeroDef(previewId);
-    slots[1].hidden = network || mirrorOnly;
+    slots[1].hidden = network || mirrorOnly || randomBot;
+    botStatus.hidden = network || mirrorOnly || !randomBot;
     for (const [index, slot] of slots.entries()) {
       slot.setAttribute('aria-pressed', String(index === active));
       slot.disabled = network;
@@ -65,6 +68,7 @@ export function createHeroPick(root, { network = false, onConfirm, onPick = () =
   function reset(options = {}) {
     mirrorOnly = options.mirrorOnly ?? true;
     ready = options.ready ?? false;
+    randomBot = options.randomBot ?? false;
     picks = [options.heroId ?? DEFAULT_HERO_ID, DEFAULT_HERO_ID];
     active = 0;
     previewId = picks[0];
@@ -73,7 +77,7 @@ export function createHeroPick(root, { network = false, onConfirm, onPick = () =
   root.addEventListener('click', (event) => {
     const card = event.target.closest('[data-hero].pick-hero');
     const slot = event.target.closest('[data-pick-slot]');
-    if (slot) {
+    if (slot && !slot.hidden) {
       active = Number(slot.dataset.pickSlot);
       previewId = picks[active];
     } else if (card) {
@@ -87,7 +91,7 @@ export function createHeroPick(root, { network = false, onConfirm, onPick = () =
   });
   confirm.onclick = () => onConfirm(network ? { heroId: picks[0], ready: !ready } : {
     radiantHeroId: picks[0],
-    direHeroId: mirrorOnly ? picks[0] : picks[1],
+    direHeroId: mirrorOnly ? picks[0] : randomBot ? undefined : picks[1],
     mirrorOnly,
   });
   reset();

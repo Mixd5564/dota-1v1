@@ -140,7 +140,7 @@ startMenu = createMainMenu(hudRoot, {
       activeEngine = localEngine;
       engine.startNewMatch(options);
       localMirrorOnly = options.mirrorOnly;
-      void loadMatch(options);
+      void loadMatch({ ...options, direHeroId: engine.state.direHeroId });
     };
     if (isMobile()) start();
     else fullscreen.beforeStart(start);

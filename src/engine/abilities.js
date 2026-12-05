@@ -137,15 +137,11 @@ function releaseRaze(state, hero, cast, dealMagicDamage, dealAttackDamage) {
   state.razeBursts.push({ x, y, radius: cast.radius, age: 0, duration: RAZE_DURATION });
   queueSound(state, 'raze_hit', { team: hero.team, x, y });
   let hitHero = false;
-  let hit = false;
   for (const target of state.units) {
     if (!canHit(hero, target) || Math.hypot(target.x - x, target.y - y) > cast.radius) continue;
-    if (!hit && (target.type === 'hero' || target.type === 'creep' || target.type === 'neutral')) {
-      stats.razeHits++;
-      hit = true;
-    }
     if (!hitHero && target.type === 'hero') {
       hitHero = true;
+      stats.razeHits++;
       if (hero.hasAghsShard) {
         hero.abilityCooldowns[cast.slot] = Math.max(0, hero.abilityCooldowns[cast.slot] - AGHANIM.shard.razeCooldown);
       }

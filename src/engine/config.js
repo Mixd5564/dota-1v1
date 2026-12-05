@@ -1,4 +1,5 @@
 import { AGHANIM, HERO } from './heroes/shadowFiend.js';
+import { BOT_PROFILES } from './botProfiles.js';
 export {
   AGHANIM, FEAST, HERO, HERO_ATTRIBUTES, HERO_ATTRIBUTE_GROWTH, NECROMASTERY, PRESENCE, RAZE, REQUIEM_FEAR, REQUIEM_LEVELS,
 } from './heroes/shadowFiend.js';
@@ -6,7 +7,7 @@ export {
 export const GLYPH = { buildingDuration: 7, creepDuration: 3, maxCharges: 2, initialCharges: 1, rechargeTime: 360 };
 export const GAME_VERSION = '5.0.0';
 export const PREMATCH_DURATION = 90;
-export const BOT_THINK_INTERVALS = { easy: 0.45, medium: 0.18, hard: 0.12, unfair: 0.08 };
+export const BOT_THINK_INTERVALS = Object.fromEntries(Object.entries(BOT_PROFILES).map(([id, profile]) => [id, profile.think]));
 export const SANDBOX_RESPAWN_TIME = 3;
 
 export function isWtfMode(state, hero) {

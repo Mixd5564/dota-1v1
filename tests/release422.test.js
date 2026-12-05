@@ -88,12 +88,12 @@ test('duel stats count realized damage, released Razes, farm and every item loca
   assert.equal(radiant.heroDamage, itemDamage + expectedHit + 5);
   assert.equal(radiant.towerDamage, 47);
   assert.equal(radiant.netWorth, 123 + 100 + 1400 + stored.reduce((sum, id) => sum + ITEMS[id].cost, 0));
-  assert.deepEqual([radiant.razeAccuracy, radiant.razeHits, radiant.razeCasts], [200 / 3, 2, 3]);
+  assert.deepEqual([radiant.razeAccuracy, radiant.razeHits, radiant.razeCasts], [0, 0, 3]);
   assert.deepEqual([dire.razeAccuracy, dire.razeHits, dire.razeCasts], [0, 0, 0]);
   const fields = Object.fromEntries(['resultTitle', 'resultReason', 'resultScore', 'resultStats', 'resultTimeline']
     .map((id) => [id, { classList: { toggle() {} } }]));
   renderMatchResults(fields, { ...state, matchResult: { winner: 'radiant', reason: 'kills' } });
-  assert.match(fields.resultStats.innerHTML, /67% <small>\(2\/3\)<\/small><\/td>\s*<td>—<\/td>/u);
+  assert.match(fields.resultStats.innerHTML, /0% <small>\(0\/3\)<\/small><\/td>\s*<td>—<\/td>/u);
   engine.resetMatch();
   assert.deepEqual(state.matchStats, createMatchStats());
   assert.deepEqual(stats(state), initial);

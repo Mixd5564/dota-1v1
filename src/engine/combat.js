@@ -28,7 +28,7 @@ import { getTalentBonus } from './talents.js';
 
 const EPSILON = 1e-8;
 
-function attackDamageAgainst(unit, target) {
+export function attackDamageAgainst(unit, target) {
   const quelling = unit.type === 'hero' && target.type !== 'hero' && !isStructure(target)
     && unit.inventory.some((item) => item?.id === 'quelling_blade' && isItemEnabled(item));
   const ranged = unit.ranged ?? Boolean(unit.projectileSpeed);

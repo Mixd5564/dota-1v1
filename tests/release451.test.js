@@ -19,8 +19,8 @@ test('every implemented difficulty has its own Russian label and description', (
     assert.equal(description, description.trim());
     assert.doesNotMatch(description, /\bCyclone\b/i);
   }
-  assert.match(BOT_DIFFICULTY_META.hard.description, /сочетает Eul(?:'s Scepter)? с Requiem/);
-  assert.match(BOT_DIFFICULTY_META.unfair.description, /Blink → Eul → Requiem/);
+  assert.match(BOT_DIFFICULTY_META.hard.description, /Блокирует первую волну/);
+  assert.match(BOT_DIFFICULTY_META.unfair.description, /Hook → Rot → Dismember/);
   assert.equal(new Set(entries.map(({ description }) => description)).size, entries.length);
 });
 

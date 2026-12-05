@@ -121,7 +121,7 @@ export function createMainMenu(root, { onStart, onSettings, net, onSound = () =>
   function pickLocal(options, mirrorOnly) {
     localOptions = options;
     inputs.pickMirror.checked = mirrorOnly;
-    localPick.reset({ mirrorOnly });
+    localPick.reset({ mirrorOnly, randomBot: options.mode === 'duel' });
     show('pick');
   }
   async function network() {

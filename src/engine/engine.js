@@ -9,6 +9,7 @@ import { toggleDayNight, updateDayNight } from './dayNight.js';
 import { drawCreepAggro, dropCreepAggro, limitCreepDisplacement, removeDeadCreeps, separateCreeps, updateWaves } from './creeps.js';
 import { aggroNeutralCamp, removeDeadNeutrals, spawnNeutralCamps, updateNeutralSpawns } from './neutrals.js';
 import { activateGlyph, refillGlyph, updateFortification } from './glyph.js';
+import { DEFAULT_HERO_ID, pickBotHero } from './heroes/index.js';
 import { gainGraftFlesh, isPudge } from './heroes/pudge.js';
 import { canCastPudge, canDismemberTarget, castPudge, getPudgeAbilityStats, isRestrained } from './heroes/pudgeCombat.js';
 import { addItemEffect, assembleShopItems, buyItem, canBuyItem, castTreeItem, consumeItemCharge, getAvailableItems, getTreeItem, isInBaseShop, ITEMS, moveItem, sellItem, useItem } from './items.js';
@@ -41,8 +42,15 @@ function clamp(value, min, max) {
   return Math.max(min, Math.min(max, value));
 }
 
-export function createEngine({ random = Math.random, botEnabled = true, mode, botDifficulty, skipPrematch, winCondition, radiantHeroId, direHeroId } = {}) {
-  const state = createGameState({ mode, botDifficulty, skipPrematch, winCondition, radiantHeroId, direHeroId });
+export function createEngine({ random = Math.random, botEnabled = true, mode, botDifficulty, skipPrematch, winCondition,
+  radiantHeroId, direHeroId, mirrorOnly } = {}) {
+  function opponentHero(matchMode, mirror, player, opponent) {
+    if (!botEnabled || matchMode === 'sandbox' || matchMode === 'multiplayer' || mirror === undefined) return opponent;
+    return mirror ? player ?? DEFAULT_HERO_ID : pickBotHero(random);
+  }
+  const state = createGameState({ mode, botDifficulty, skipPrematch, winCondition, radiantHeroId,
+    direHeroId: opponentHero(mode, mirrorOnly, radiantHeroId, direHeroId) });
+  let botMirror = mirrorOnly;
   const shopPurchases = new WeakMap();
   const quickbuySignals = new WeakMap();
   const baseCraftVisitors = new WeakSet();
@@ -483,8 +491,11 @@ export function createEngine({ random = Math.random, botEnabled = true, mode, bo
   }
 
   function resetMatch({ mode = state.mode, botDifficulty = state.botDifficulty, skipPrematch = state.skipPrematch,
-    winCondition = state.winCondition, radiantHeroId = state.radiantHeroId, direHeroId = state.direHeroId } = {}) {
-    Object.assign(state, createGameState({ mode, botDifficulty, skipPrematch, winCondition, radiantHeroId, direHeroId }));
+    winCondition = state.winCondition, radiantHeroId = state.radiantHeroId, direHeroId = state.direHeroId,
+    mirrorOnly = botMirror } = {}) {
+    Object.assign(state, createGameState({ mode, botDifficulty, skipPrematch, winCondition, radiantHeroId,
+      direHeroId: opponentHero(mode, mirrorOnly, radiantHeroId, direHeroId) }));
+    botMirror = mirrorOnly;
     paused = false;
     bot = botEnabled && state.mode !== 'multiplayer' ? createBot(commands) : null;
   }

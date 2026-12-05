@@ -126,7 +126,8 @@ export function getAttributeBonuses(attributes = {}) {
 
 export function getItemValue(item) {
   const spec = ITEMS[item.id];
-  return spec.stackable || item.id === TP_SCROLL ? spec.cost / spec.charges * item.charges : spec.cost;
+  return spec.stackable || item.id === TP_SCROLL
+    ? spec.cost * Math.max(0, item.charges ?? spec.charges) / spec.charges : spec.cost;
 }
 
 export function getSellPrice(item) {
