@@ -1,6 +1,7 @@
 import { Box3, Group, Vector3 } from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { clone } from 'three/examples/jsm/utils/SkeletonUtils.js';
+import { HERO_MODEL_DIRECTORY } from './heroModelPaths.js';
 const cache = new Map();
 export async function loadModel(name, height) {
   const file = name + '.glb';
@@ -8,7 +9,7 @@ export async function loadModel(name, height) {
   if (!cache.has(file))
     cache.set(
       file,
-      new GLTFLoader().loadAsync(import.meta.env.BASE_URL + 'assets/models/' + file).catch(() => null),
+      new GLTFLoader().loadAsync(`${import.meta.env.BASE_URL}${HERO_MODEL_DIRECTORY}/${file}`).catch(() => null),
     );
   const gltf = await cache.get(file);
   if (!gltf) return null;

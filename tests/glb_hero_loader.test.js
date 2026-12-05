@@ -86,18 +86,33 @@ test('GLB preload shares template geometry and textures while isolating visual s
   assert.equal(loader.instantiateHeroModel('shadow_fiend', 'radiant').userData.rig.meshes[0].geometry, geometry);
 });
 
-test('unavailable and disabled assets leave a quiet procedural fallback', async () => {
+test('a failed GLB load warns once and the next preload retries', async (t) => {
   let attempts = 0;
+  const warn = t.mock.method(console, 'warn', () => {});
+  const scene = new Group();
+  scene.add(new Mesh(new BoxGeometry(12, 72, 16), new MeshStandardMaterial()));
   const loader = createGlbHeroLoader({
     ...GLB_HERO_CONFIG, disabled: { path: '/disabled.glb', enabled: false },
-  }, async () => { attempts++; throw new Error('offline'); });
-  assert.equal(await loader.preloadHeroModel('pudge'), null);
-  assert.equal(await loader.preloadHeroModel('pudge'), null);
-  assert.equal(await loader.preloadHeroModel('disabled'), null);
-  assert.equal(await loader.preloadHeroModel('shadow_fiend'), null);
-  assert.equal(await loader.preloadHeroModel('shadow_fiend'), null);
-  assert.equal(attempts, 2);
+  }, async () => {
+    if (++attempts === 1) throw new Error('offline');
+    return { scene };
+  });
+  const first = loader.preloadHeroModel('shadow_fiend');
+  assert.equal(loader.preloadHeroModel('shadow_fiend'), first);
+  assert.equal(await first, null);
   assert.equal(loader.instantiateHeroModel('shadow_fiend', 'radiant'), null);
+  assert.equal(warn.mock.callCount(), 1);
+  assert.match(warn.mock.calls[0].arguments[0], /shadow_fiend\.glb/);
+  assert.match(warn.mock.calls[0].arguments[1].message, /offline/);
+  assert.equal(await loader.preloadHeroModel('disabled'), null);
+  const retry = loader.preloadHeroModel('shadow_fiend');
+  assert.equal(loader.preloadHeroModel('shadow_fiend'), retry);
+  assert.ok(await retry);
+  assert.ok(loader.instantiateHeroModel('shadow_fiend', 'radiant').userData.rig.glb);
+  assert.equal(attempts, 2);
+});
+
+test('GLB preload outside the browser keeps the procedural fallback available', async () => {
   assert.equal(await preloadHeroModel('shadow_fiend'), null);
   assert.equal(await preloadHeroModel('pudge'), null);
   assert.ok(model({ team: 'radiant', heroId: 'shadow_fiend' }, 'hero').userData.rig.core);

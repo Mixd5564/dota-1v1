@@ -2,12 +2,13 @@ import { Box3, Color, Group, Mesh, MeshBasicMaterial, ShaderChunk, SRGBColorSpac
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';
 import { clone } from 'three/addons/utils/SkeletonUtils.js';
+import { HERO_MODEL_PATHS } from './heroModelPaths.js';
 import { createPudgeRig, isPudgeWeapon, preparePudgeSkin } from './pudgeRig.js';
 import { prepareShadowFiendRig } from './shadowFiendRig.js';
 
 export const GLB_HERO_CONFIG = Object.freeze({
   shadow_fiend: Object.freeze({
-    path: '/assets/models/shadow_fiend.glb',
+    path: HERO_MODEL_PATHS.shadow_fiend,
     targetHeight: 74,
     groundOffset: 9,
     yawOffset: Math.PI / 2,
@@ -19,7 +20,7 @@ export const GLB_HERO_CONFIG = Object.freeze({
     omitMaterials: ['mat_particles'],
   }),
   pudge: Object.freeze({
-    path: '/assets/models/pudge.glb',
+    path: HERO_MODEL_PATHS.pudge,
     targetHeight: 79,
     groundOffset: 0,
     yawOffset: Math.PI / 2,
@@ -36,13 +37,15 @@ const rings = {
 
 async function loadAsset(path) {
   if (typeof document === 'undefined') return null;
-  const file = path.split('/').at(-1);
-  if (typeof __MODEL_FILES__ !== 'undefined' && !__MODEL_FILES__.includes(file)) return null;
   const base = import.meta.env?.BASE_URL ?? '/';
   const url = base + path.slice(1);
-  const response = await fetch(url, { signal: AbortSignal.timeout(8000) });
-  if (!response.ok) return null;
+  const response = await fetch(url);
+  if (!response.ok) throw new Error(`HTTP ${response.status} for ${url}`);
   const [buffer] = await Promise.all([response.arrayBuffer(), MeshoptDecoder.ready]);
+  // A static host can return its HTML entry point with HTTP 200 for a missing asset.
+  if (buffer.byteLength < 12 || new DataView(buffer).getUint32(0) !== 0x676c5446) {
+    throw new Error(`Invalid GLB response from ${url}`);
+  }
   return new GLTFLoader().setMeshoptDecoder(MeshoptDecoder)
     .parseAsync(buffer, url.slice(0, url.lastIndexOf('/') + 1));
 }
@@ -199,10 +202,16 @@ export function createGlbHeroLoader(configs = GLB_HERO_CONFIG, load = loadAsset)
       if (!config || config.enabled === false) return Promise.resolve(null);
       if (!pending.has(heroId)) {
         pending.set(heroId, Promise.resolve().then(() => load(config.path)).then((asset) => {
-          const template = asset?.scene && prepareTemplate(asset, config);
-          if (template) templates.set(heroId, template);
-          return template ?? null;
-        }).catch(() => null));
+          if (!asset) return null;
+          const template = asset.scene && prepareTemplate(asset, config);
+          if (!template) throw new Error('Model has no usable geometry or rig');
+          templates.set(heroId, template);
+          return template;
+        }).catch((error) => {
+          pending.delete(heroId);
+          console.warn(`Could not load hero model "${heroId}" (${config.path}):`, error);
+          return null;
+        }));
       }
       return pending.get(heroId);
     },

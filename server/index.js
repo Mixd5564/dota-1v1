@@ -34,7 +34,9 @@ function versionMinimum(minimum, fallback) {
   return compareVersions(minimum, fallback) === null ? fallback : minimum;
 }
 
-export function createGameServer({ minOnlineVersion, minAndroidVersion, fetchRelease = fetch, ...options } = {}) {
+export function createGameServer({
+  minOnlineVersion, minAndroidVersion, fetchRelease = fetch, distDir = dist, ...options
+} = {}) {
   const { version, androidVersion } = packageInfo;
   const versions = {
     version,
@@ -74,8 +76,8 @@ export function createGameServer({ minOnlineVersion, minAndroidVersion, fetchRel
         }));
         return;
       }
-      const file = path.resolve(dist, '.' + decodeURIComponent(url.pathname === '/' ? '/index.html' : url.pathname));
-      const relative = path.relative(dist, file);
+      const file = path.resolve(distDir, '.' + decodeURIComponent(url.pathname === '/' ? '/index.html' : url.pathname));
+      const relative = path.relative(distDir, file);
       if (relative === '..' || relative.startsWith('..' + path.sep) || path.isAbsolute(relative)) {
         res.writeHead(403).end();
         return;
