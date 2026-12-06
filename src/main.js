@@ -47,6 +47,7 @@ const coarsePointer = window.matchMedia('(pointer: coarse)');
 const isMobile = () => interfaceMode === 'mobile';
 
 function applySettings(options) {
+  document.documentElement.dataset.combatScale = options.combatScale;
   camera.setOptions(options);
   sound.setOptions(options);
   updateLayout(options);
@@ -101,7 +102,7 @@ const hud = createHUD(hudRoot, engine, () => {
 });
 const loading = createMatchLoading(hudRoot);
 const performanceCounter = hudRoot.querySelector('.performance-counter');
-const [fpsCounter, frameTimeCounter, drawCallCounter] = performanceCounter.children;
+const [fpsCounter, frameTimeCounter, drawCallCounter] = performanceCounter.querySelectorAll('span:not(.performance-detail)');
 const input = createInputHandler(canvas, engine, camera, hud, { isMobile });
 const mobile = createMobileControls(hudRoot, canvas, engine, camera, hud);
 document.addEventListener('pointerdown', (event) => {

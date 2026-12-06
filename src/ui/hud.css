@@ -163,6 +163,7 @@
 .hud-telemetry [hidden] { display: none; }
 .hud-telemetry span { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .hud-telemetry [data-field="debug-version"] { color: #eed5a6; }
+.performance-detail { display: inline-flex; gap: 5px; }
 .match-score, .resource, .cooldown, .gold-amount { font-variant-numeric: tabular-nums; }
 
 .match-tools {

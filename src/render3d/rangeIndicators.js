@@ -10,9 +10,7 @@ const CIRCLE_SEGMENTS = 384;
 const GUIDE_SEGMENTS = 96;
 const inside = ({ x, y }) => x >= 0 && y >= 0 && x <= WORLD.width && y <= WORLD.height;
 
-function hookGuide(scene) {
-  const shape = new T.PlaneGeometry(2, 2, 48, 48).rotateX(-Math.PI / 2);
-  const vertexShader = `
+const guideVertexShader = `
     varying vec2 point;
     ${terrainDecalHeight}
     void main() {
@@ -22,6 +20,8 @@ function hookGuide(scene) {
       gl_Position = projectionMatrix * viewMatrix * world;
     }
   `;
+function hookGuide(scene) {
+  const shape = new T.PlaneGeometry(2, 2, 48, 48).rotateX(-Math.PI / 2);
   const fragmentShader = `
     varying vec2 point;
     uniform bool corridor;
@@ -48,7 +48,7 @@ function hookGuide(scene) {
   const make = (corridor) => {
     const mesh = new T.Mesh(shape, new T.ShaderMaterial({
       uniforms: { corridor: { value: corridor }, edge: { value: .009 } },
-      vertexShader, fragmentShader, transparent: true, depthWrite: false,
+      vertexShader: guideVertexShader, fragmentShader, transparent: true, depthWrite: false,
     }));
     mesh.visible = false;
     mesh.frustumCulled = false;
@@ -67,6 +67,54 @@ function hookGuide(scene) {
     corridor.position.set(x + Math.cos(angle) * radius / 2, 0, y + Math.sin(angle) * radius / 2);
     corridor.rotation.y = -angle;
     corridor.scale.set(radius / 2, 1, hookWidth / 2);
+  };
+}
+
+export const RAZE_PREVIEW = { color: 0xff532d, outline: 0x351014, fill: .24, edgeWidth: 7 };
+
+function razeGuide(scene) {
+  const geometry = new T.PlaneGeometry(2, 2, 32, 32).rotateX(-Math.PI / 2);
+  const mesh = (line) => {
+    const guide = new T.Mesh(geometry, new T.ShaderMaterial({
+      uniforms: {
+        line: { value: line }, edge: { value: .04 }, fill: { value: RAZE_PREVIEW.fill },
+        color: { value: new T.Color(RAZE_PREVIEW.color) }, outline: { value: new T.Color(RAZE_PREVIEW.outline) },
+      },
+      vertexShader: guideVertexShader, transparent: true, depthWrite: false,
+      fragmentShader: `
+        varying vec2 point;
+        uniform bool line;
+        uniform float edge, fill;
+        uniform vec3 color, outline;
+        void main() {
+          float r = line ? abs(point.y) : length(point);
+          if (r > 1.) discard;
+          float border = smoothstep(1. - edge * 1.65, 1. - edge, r);
+          float rim = smoothstep(1. - edge * 2.4, 1. - edge * 1.7, r);
+          float opacity = line ? .96 : mix(fill, .98, rim);
+          gl_FragColor = vec4(mix(color, outline, border), opacity);
+          #include <colorspace_fragment>
+        }`,
+    }));
+    guide.visible = false;
+    guide.frustumCulled = false;
+    guide.renderOrder = line ? 2 : 3;
+    scene.add(guide);
+    return guide;
+  };
+  const circle = mesh(false), line = mesh(true);
+  return (aim) => {
+    circle.visible = line.visible = Boolean(aim);
+    if (!aim) return;
+    const { x, y, radius, guideFrom } = aim;
+    const dx = x - guideFrom.x, dy = y - guideFrom.y;
+    circle.position.set(x, 0, y);
+    circle.scale.set(radius, 1, radius);
+    circle.material.uniforms.edge.value = RAZE_PREVIEW.edgeWidth / radius;
+    line.position.set(x - dx / 2, 0, y - dy / 2);
+    line.rotation.y = -Math.atan2(dy, dx);
+    line.scale.set(Math.hypot(dx, dy) / 2, 1, 3.5);
+    line.material.uniforms.edge.value = .25;
   };
 }
 
@@ -93,6 +141,7 @@ function campFrame(camp, width, height, color) {
 export function createRangeIndicators(scene) {
   const pool = [];
   const drawHookGuide = hookGuide(scene);
+  const drawRazeGuide = razeGuide(scene);
   const boxes = map.camps.map((camp) => {
     const group = new T.Group();
     group.name = 'Spawn box ' + camp.id;
@@ -112,9 +161,10 @@ export function createRangeIndicators(scene) {
     const aim = itemAim ?? treeAim;
     const abilityRanges = active ? hoverRanges(state.hero, aim ? { itemIndex: aim.slot } : hover) : [];
     drawHookGuide(abilityRanges.find((range) => range.hookWidth));
+    drawRazeGuide(abilityRanges.find((range) => range.razePreview));
     const ranges = active ? [
       ...mapRanges(state, alt, options.showEnemyTowerRange),
-      ...abilityRanges.filter((range) => !range.hookWidth),
+      ...abilityRanges.filter((range) => !range.hookWidth && !range.razePreview),
     ] : [];
     ranges.forEach(({ x, y, radius, color, guideFrom, dashed }, index) => {
       let line = pool[index];

@@ -748,6 +748,30 @@ try {
     const touch = (type, ...touchPoints) => send('Input.dispatchTouchEvent', { type, touchPoints });
     const telemetry = '.hud-telemetry';
     const fps = () => evaluate('parseInt(document.querySelector(".performance-counter > span").textContent, 10)');
+    async function setCombatScale(preset) {
+      await evaluate("document.querySelector('.settings-button').click()");
+      if (!await visible('[data-option=combatScale]')) await click('#settings-tab-game');
+      await pointFor('[data-option=combatScale]');
+      await evaluate(`(() => {
+        const select = document.querySelector('[data-option=combatScale]');
+        select.value = ${JSON.stringify(preset)};
+        select.dispatchEvent(new Event('change', { bubbles: true }));
+      })()`);
+      assert.equal(await evaluate("JSON.parse(localStorage.getItem('dota1v1_settings_v1')).combatScale"), preset);
+      await evaluate("document.querySelector('.settings-close').click()");
+      await until(async () => !await visible('.settings-backdrop'), 'Settings did not close');
+      assert.ok(await evaluate(`(() => {
+        const bounds = selector => [...document.querySelectorAll(selector)].filter(el => el.checkVisibility())
+          .map(el => el.getBoundingClientRect());
+        const group = bounds('.ability-icon, [data-quick-item], .mobile-stop, .mobile-deny, .mobile-last-hit, .mobile-attack');
+        const panels = bounds('.resource, .hero-effects, .inventory-cell, .tp-slot');
+        const overlaps = (a, b) => a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top;
+        const circle = (a, b) => Math.hypot((a.left + a.right - b.left - b.right) / 2,
+          (a.top + a.bottom - b.top - b.bottom) / 2) < (a.width + b.width) / 2;
+        return group.every((a, i) => a.left >= 0 && a.right <= innerWidth && a.top >= 0 && a.bottom <= innerHeight
+          && !group.slice(i + 1).some(b => circle(a, b)) && !panels.some(b => overlaps(a, b)));
+      })()`), `Combat buttons overlap at scale ${preset}`);
+    }
     async function buyQuickItems() {
       await click('.sandbox-panel summary');
       for (let i = 0; i < 5; i++) await click('[data-sandbox="sandboxAddGold"]');
@@ -758,8 +782,27 @@ try {
         await click(`[data-buy="${id}"]`);
         await click('[data-mobile-buy]');
       }
+      await click('[data-buy="blink_dagger"]');
+      await click('[data-mobile-pin]');
       await click('.shop-close');
       await until(() => evaluate('document.querySelectorAll("[data-quick-item]:not([hidden])").length === 3'), 'Three quick items missing');
+      const price = '[data-quickbuy-slot]:not([hidden]) small';
+      await until(() => visible(price), 'Quickbuy price is missing');
+      assert.ok(await evaluate(`(() => {
+        const label = document.querySelector(${JSON.stringify(price)});
+        const original = label.textContent;
+        const values = [original, '50', '450', '1550', '2725', '5150'];
+        const fits = values.every(value => {
+          label.textContent = value;
+          const text = document.createRange();
+          text.selectNodeContents(label);
+          const inside = text.getBoundingClientRect();
+          const slot = label.closest('button').getBoundingClientRect();
+          return inside.left >= slot.left && inside.right <= slot.right && label.scrollWidth <= label.clientWidth;
+        });
+        label.textContent = original;
+        return /^\\d{4}$/.test(original) && fits;
+      })()`), 'Quickbuy price is clipped');
     }
     async function checkTelemetry(mobile) {
       await until(async () => await fps() > 0 && await visible('[data-field=debug-version]'), 'Telemetry is missing');
@@ -769,7 +812,7 @@ try {
         const rows = new Set([...panel.querySelectorAll('span')].filter(el => el.checkVisibility())
           .map(el => el.getBoundingClientRect().top));
         const version = panel.querySelector('[data-field=debug-version]');
-        const [fps, ms, drawCalls] = [...panel.querySelectorAll('.performance-counter > span')].map(el => el.textContent);
+        const [fps, ms, drawCalls] = [...panel.querySelectorAll('.performance-counter span:not(.performance-detail)')].map(el => el.textContent);
         const score = document.querySelector('.match-score').getBoundingClientRect();
         const map = document.querySelector('.minimap').getBoundingClientRect();
         const timers = document.querySelector('.match-countdowns').getBoundingClientRect();
@@ -784,7 +827,7 @@ try {
       })()`);
       assert.equal(reading.version, 'v5.0.0');
       assert.match(reading.fps, /^\d+\sFPS$/);
-      assert.match(reading.ms, /^\d+\.\d\sms$/);
+      assert.match(reading.ms, /^(?:\d+\.\d|—)\sms$/);
       assert.match(reading.drawCalls, /^\d+\sdc$/);
       assert.ok(reading.clickThrough && !reading.coordinates && !reading.clipped, JSON.stringify(reading));
       if (mobile) {
@@ -822,12 +865,12 @@ try {
           quickCount: quick.length, skills: skills.length,
           row: quick.every(item => Math.abs(item.top - quick[0].top) < 1),
           compact: quick.every(item => item.width / skillWidth >= .74 && item.width / skillWidth <= .78),
-          compactArc: center(q).x > innerWidth - 120 && center(ult).x > center(q).x,
+          compactArc: center(q).x > innerWidth - 215 && center(ult).x > center(q).x,
           clear: quick.every(item => item.left > innerWidth / 2 + 60
             && ![...panels, ...commands, ...skills, aimStick, heroPlate].filter(Boolean).some(other => cross(item, other))),
           heroPlateSeen: !!heroPlate,
           spaced: skills.every((skill, i) => skills.slice(i + 1).every(other => gap(skill, other) >= 5)),
-          cancel: cancel.width <= 42 && cancel.bottom < ult.top && cancel.top > box('.mobile-center').bottom
+          cancel: cancel.width <= 42 && cancel.bottom <= ult.top + 10 && cancel.top > box('.mobile-center').bottom
             && center(cancel).x > innerWidth - 125 && !boxes('.hud-telemetry, .ability-icon').some(other => cross(cancel, other)),
           stickClear: !panels.some(panel => cross(aimStick, panel)) && commands.every(button => gap(aimStick, button) >= 2)
             && boxes('.ability:not([data-slot=Q]) .ability-icon').every(skill => gap(aimStick, skill) >= 1),
@@ -854,6 +897,9 @@ try {
       await click(ability('Q', 'upgrade'));
       await buyQuickItems();
       await checkTelemetry(true);
+      if (width === 667) {
+        for (const preset of ['compact', 'large', 'normal']) await setCombatScale(preset);
+      }
       if (width === 844) {
         await click('.mobile-stats-toggle');
         await click('.mobile-stats-skills-tab');
@@ -873,7 +919,7 @@ try {
       await touch('touchMove', { x: hook.x - 26, y: hook.y - 20 });
       await until(() => visible('.mobile-aim-stick.is-engaged'), 'Aim stick did not engage');
       await checkCombatLayout(4);
-      await shot(`${width}x${height}`, 'pudge-hook');
+      if (width === 667) await shot(`${width}x${height}`, 'pudge-hook');
       const cancel = await pointFor('.mobile-cancel');
       await touch('touchMove', cancel);
       await until(() => visible('.mobile-cancel.is-targeted'), 'Cancel zone did not highlight');
@@ -886,7 +932,7 @@ try {
       const beforeEul = await mana();
       await click('.mobile-quick-items button[aria-label^="Eul"]');
       await until(async () => await mana() < beforeEul - 100, 'Quick-slot Eul tap did not cast');
-      console.log('ANDROID 1.0.5 mobile Pudge', width, height, 'OK');
+      console.log('ANDROID 1.0.6 mobile Pudge', width, height, 'OK');
     }
     for (const touchMode of [true, false]) {
       const [width, height] = touchMode ? [844, 390] : [1920, 1080];
@@ -894,14 +940,21 @@ try {
       await reloadAudit();
       await startLocal('shadow_fiend', 'pudge');
       await click(ability('Q', 'upgrade'));
-      if (touchMode) await buyQuickItems();
+      if (touchMode) {
+        await buyQuickItems();
+        await click('.sandbox-panel summary');
+        await evaluate("document.querySelector('.sandbox-location').value = 'radiantT1'");
+        await click('.sandbox-jump');
+        if (await visible('.sandbox-close')) await click('.sandbox-close');
+        await wait(150);
+      }
       await checkTelemetry(touchMode);
       const cast = () => evaluate('releaseAudit().plays.filter(path => path.includes("raze")).length');
       const before = await cast();
       if (touchMode) {
         const start = await pointFor(ability('Q'));
         await touch('touchStart', start);
-        await touch('touchMove', { x: start.x - 35, y: start.y });
+        await touch('touchMove', { x: start.x + 29, y: start.y - 20 });
         await until(() => visible('.mobile-aim-stick.is-engaged'), 'Raze stick missing');
         await checkCombatLayout(6);
         await shot(`${width}x${height}`, 'shadow-fiend');
@@ -929,8 +982,15 @@ try {
         await touch('touchEnd');
         await until(() => evaluate(`JSON.stringify(hudAudit().heroPosition) !== ${JSON.stringify(position)}`),
           'Quick-slot Blink did not move the hero');
+        const attackWidth = () => evaluate("document.querySelector('.mobile-attack').offsetWidth");
+        const normal = await attackWidth();
+        await setCombatScale('large');
+        assert.ok(await attackWidth() > normal * 1.08);
+        await setCombatScale('compact');
+        assert.ok(await attackWidth() < normal * .92);
+        await shot(`${width}x${height}`, 'combat-compact');
       }
-      console.log('ANDROID 1.0.5 Shadow Fiend', width, height, 'OK');
+      console.log('ANDROID 1.0.6 Shadow Fiend', width, height, 'OK');
     }
   }
   const selectedSize = android105Audit ? 'android-105' : visualAudit ? 'visual' : process.env.DOTA_AUDIT_VIEWPORT;

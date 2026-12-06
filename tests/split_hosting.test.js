@@ -94,7 +94,7 @@ test('HTTP CORS reflects allowed origins and reuses the release result across ca
     assert.equal(res.headers.get('vary'), 'Origin');
     assert.deepEqual(await res.json(), {
       ok: true, version: packageInfo.version, minOnlineVersion: packageInfo.version, releasesUrl: RELEASES_URL,
-      androidVersion: '1.0.5', minAndroidVersion: '1.0.4',
+      androidVersion: '1.0.6', minAndroidVersion: '1.0.4',
       downloads: { latestTag: tag, apkUrl, exeUrl, notesUrl },
     });
   }));
@@ -181,7 +181,7 @@ test('MIN_ANDROID_VERSION overrides only the Android minimum', async (t) => {
     else process.env.MIN_ANDROID_VERSION = previous;
   }
   const health = await (await fetch(origin + '/health')).json();
-  assert.equal(health.androidVersion, '1.0.5');
+  assert.equal(health.androidVersion, '1.0.6');
   assert.equal(health.minAndroidVersion, '1.0.1-rc.2');
   assert.equal(health.minOnlineVersion, '5.0.0');
 });

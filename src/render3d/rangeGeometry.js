@@ -21,7 +21,7 @@ export function hoverRanges(hero, hover) {
   }
   if (Object.hasOwn(RAZE.distances, ability)) {
     if (hover.aim && Number.isFinite(hover.aim.angle)) {
-      return [{ ...point(hover.aim), radius: RAZE.radius, color: 0xfaaa78, guideFrom: hero }];
+      return [{ ...point(hover.aim), radius: RAZE.radius, razePreview: true, guideFrom: hero }];
     }
     const distance = RAZE.distances[ability];
     const facing = hero.angle; // The engine stores facing as a heading in radians.

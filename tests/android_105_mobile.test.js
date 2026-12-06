@@ -1,11 +1,24 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { RAZE_PREVIEW } from '../src/render3d/rangeIndicators.js';
+import { hoverRanges } from '../src/render3d/rangeGeometry.js';
 import { createEngine } from '../src/engine/engine.js';
 import { laneToWorld } from '../src/engine/map.js';
 import { ITEM_CAST_RANGE } from '../src/engine/config.js';
 import { aimPoint, aimVector, castMobileAim, quickItemSlots } from '../src/ui/mobileAim.js';
 
 const camera = { width: 844, height: 390, screenToWorld: (x, y) => ({ x: y, y: x }) };
+test('all aimed Shadowrazes use the opaque rim and translucent fill preview', () => {
+  const hero = createEngine().state.hero;
+  for (const ability of ['Q', 'W', 'E']) {
+    const [range] = hoverRanges(hero, { ability, aim: { x: 100, y: 200, angle: 0 } });
+    assert.ok(range.razePreview && range.guideFrom === hero && range.radius > 0);
+    assert.deepEqual([range.x, range.y], [100, 200]);
+    assert.equal(hoverRanges(hero, { ability })[0].razePreview, undefined);
+  }
+  assert.equal(RAZE_PREVIEW.color, 0xff532d);
+  assert.ok(RAZE_PREVIEW.edgeWidth >= 6 && RAZE_PREVIEW.fill >= .2 && RAZE_PREVIEW.fill < .5);
+});
 const aim = (mode, rest) => ({ mode, startX: 730, startY: 215, ...rest });
 
 function fixture() {

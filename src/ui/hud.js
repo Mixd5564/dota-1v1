@@ -265,11 +265,11 @@ export function createHUD(root, engine, onRematch = () => {}, {
         <div class="debug-panel" aria-label="Debug" hidden>
           <span data-field="debug-version">v${GAME_VERSION}</span>
           <span data-field="debug-fps" hidden></span>
-          <span data-field="debug-ping" hidden></span>
         </div>
         <output class="performance-counter" aria-label="FPS, время кадра и вызовы отрисовки" aria-live="off" hidden>
-          <span></span><span></span><span></span>
+          <span></span><span class="performance-detail"><span></span><span></span></span>
         </output>
+        <span data-field="debug-ping" title="Пинг" hidden></span>
       </div>
     </div>
     <div class="quick-pause" hidden>
@@ -968,18 +968,17 @@ export function createHUD(root, engine, onRematch = () => {}, {
     toggleShop: () => setShopOpen(!shopOpen),
     closeShop: () => setShopOpen(false),
     drawDebug(visible, now, fps, showPerformance = false) {
+      const ping = engine.state.mode === 'multiplayer' ? engine.ping : null;
+      fields['debug-ping'].hidden = !(visible || showPerformance) || !Number.isFinite(ping);
+      if (!fields['debug-ping'].hidden) setText(fields['debug-ping'], `${ping} ms`);
       if (!visible) {
         if (!debug.hidden) debug.hidden = true;
         nextDebugAt = -Infinity;
         return;
       }
-      const online = engine.state.mode === 'multiplayer';
-      if (!debug.hidden && now < nextDebugAt
-        && fields['debug-fps'].hidden === showPerformance && fields['debug-ping'].hidden === !online) return;
+      if (!debug.hidden && now < nextDebugAt && fields['debug-fps'].hidden === showPerformance) return;
       nextDebugAt = now + DEBUG_INTERVAL_MS;
       if (debug.hidden !== false) debug.hidden = false;
-      fields['debug-ping'].hidden = !online;
-      if (online) setText(fields['debug-ping'], `Пинг ${engine.ping ?? '…'} ms`);
       fields['debug-fps'].hidden = showPerformance;
       if (!showPerformance) setText(fields['debug-fps'], `${Math.round(fps)} FPS`);
     },

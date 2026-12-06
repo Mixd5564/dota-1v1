@@ -631,6 +631,18 @@ test('telemetry shows the game version and one FPS reading without coordinate fi
   assert.match(field.textContent, /^90\sFPS$/);
   hud.drawDebug(false, 201, 90);
   assert.equal(panel.hidden, true);
+  const ping = root.querySelector('[data-field="debug-ping"]');
+  assert.equal(ping.hidden, true);
+  engine.state.mode = 'multiplayer';
+  hud.drawDebug(true, 202, 90);
+  assert.equal(ping.hidden, true);
+  engine.ping = 42;
+  hud.drawDebug(false, 203, 90, true);
+  assert.equal(ping.hidden, false);
+  assert.match(ping.textContent, /^42\sms$/);
+  engine.state.mode = 'sandbox';
+  hud.drawDebug(true, 204, 90, true);
+  assert.equal(ping.hidden, true);
 });
 
 test('the economy dock exposes empty stash in the shop and highlights courier delivery', () => {

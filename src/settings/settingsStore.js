@@ -37,6 +37,7 @@ export const DEFAULT_SETTINGS = Object.freeze({
   binds: DEFAULT_BINDS,
   graphics: Object.freeze(normalizeGraphics()),
   interfaceMode: 'auto',
+  combatScale: 'normal',
   edgePanEnabled: true,
   cameraSpeed: 900,
   rightClickDeny: false,
@@ -99,6 +100,7 @@ export function formatBindLabel(bind) {
 
 function normalizedOption(name, value) {
   if (name === 'interfaceMode') return normalizeInterfaceMode(value);
+  if (name === 'combatScale') return ['compact', 'large'].includes(value) ? value : 'normal';
   if (name === 'frameLimit') return value === '60' || value === 'unlimited' ? value : 'auto';
   const fallback = DEFAULT_SETTINGS[name];
   if (typeof fallback === 'boolean') return typeof value === 'boolean' ? value : fallback;

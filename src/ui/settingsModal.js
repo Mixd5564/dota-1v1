@@ -65,6 +65,9 @@ export const SETTINGS_MARKUP = `
           <label class="settings-toggle"><span>Режим интерфейса</span>
             <select data-option="interfaceMode"><option value="auto">Авто</option>
               <option value="desktop">ПК</option><option value="mobile">Мобильный</option></select></label>
+          <label class="settings-toggle"><span>Размер боевых кнопок (сенсорное управление)</span>
+            <select data-option="combatScale"><option value="compact">Компактный</option>
+              <option value="normal">Обычный</option><option value="large">Крупный</option></select></label>
           ${CLIENT_PLATFORM === 'android' ? '' : `<label class="settings-toggle"><span>Предлагать полноэкранный режим перед матчем</span>
             <input type="checkbox" class="settings-fullscreen-prompt"></label>
           <button type="button" class="settings-fullscreen-toggle">Переключить полноэкранный режим</button>`}
@@ -139,6 +142,8 @@ export function createSettingsModal(root, store, onOpenChange, onSoundTest, onMe
   }));
   const interfaceMode = root.querySelector('[data-option="interfaceMode"]');
   interfaceMode.addEventListener('change', () => store.setOption('interfaceMode', interfaceMode.value));
+  const combatScale = root.querySelector('[data-option="combatScale"]');
+  combatScale.addEventListener('change', () => store.setOption('combatScale', combatScale.value));
   const frameLimit = root.querySelector('[data-option="frameLimit"]');
   frameLimit.addEventListener('change', () => store.setOption('frameLimit', frameLimit.value));
   const tabs = Object.keys(TABS).map((id) => ({
@@ -171,6 +176,7 @@ export function createSettingsModal(root, store, onOpenChange, onSoundTest, onMe
     if (fullscreenPrompt) fullscreenPrompt.checked = !skipsFullscreenPrompt(root.ownerDocument);
     for (const { id, select } of graphicsFields) select.value = String(settings.graphics[id]);
     interfaceMode.value = settings.interfaceMode;
+    combatScale.value = settings.combatScale;
     frameLimit.value = settings.frameLimit;
     speed.value = settings.cameraSpeed;
     speedLabel.textContent = `${settings.cameraSpeed} px/s`;

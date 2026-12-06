@@ -39,6 +39,17 @@ function setup() {
   };
 }
 
+test('mobile combat scale persists and invalid presets fall back to normal', () => {
+  const storage = memoryStorage();
+  const store = createSettingsStore(storage);
+  for (const preset of ['compact', 'large', 'normal']) {
+    store.setOption('combatScale', preset);
+    assert.equal(createSettingsStore(storage).getSettings().combatScale, preset);
+  }
+  store.setOption('combatScale', 'unsupported');
+  assert.equal(store.getSettings().combatScale, 'normal');
+});
+
 test('settings merge saved fields, notify subscribers, persist edits and restore defaults', () => {
   const storage = memoryStorage(JSON.stringify({
     binds: { abilityQ: 'Alt+KeyZ', abilityE: 'Mouse1', toggleShop: null },

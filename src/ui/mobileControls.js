@@ -423,7 +423,7 @@ export function createMobileControls(root, surface, engine, camera, hud) {
     aim.pointer.x = event.clientX;
     aim.pointer.y = event.clientY;
     const { dx, dy, aimed } = aimVector(aim, event.clientX, event.clientY);
-    aimKnob.style.transform = `translate3d(${dx * AIM_RADIUS}px,${dy * AIM_RADIUS}px,0)`;
+    aimKnob.style.transform = `translate3d(calc(${dx * 16}px * var(--m-combat-scale)),calc(${dy * 16}px * var(--m-combat-scale)),0)`;
     aimStick.classList.toggle('is-engaged', aimed);
     aimStick.style.setProperty('--stick-angle', `${Math.atan2(dx, -dy)}rad`);
     cancel.classList.toggle('is-targeted', overCancel(event.clientX, event.clientY));
