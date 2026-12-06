@@ -18,6 +18,7 @@ import { clearPath, distanceBetween, setPath } from './movement.js';
 import { grantXp } from './progression.js';
 import { awardGold } from './matchStats.js';
 import { getNextAffordableQuickbuyItem, getQuickbuyComponents, isQuickbuyStepReady } from './quickbuy.js';
+import { createSeededRandom } from './random.js';
 import { breakInvisibility, getCooldown, getManaCost } from './modifiers.js';
 import { findRuneAt, pickupRune, spawnPowerRune, spawnWaterRunes, updateRunes } from './runes.js';
 import { queueSound } from './soundEvents.js';
@@ -42,7 +43,7 @@ function clamp(value, min, max) {
   return Math.max(min, Math.min(max, value));
 }
 
-export function createEngine({ random = Math.random, botEnabled = true, mode, botDifficulty, skipPrematch, winCondition,
+export function createEngine({ seed, random = createSeededRandom(seed), botEnabled = true, mode, botDifficulty, skipPrematch, winCondition,
   radiantHeroId, direHeroId, mirrorOnly } = {}) {
   function opponentHero(matchMode, mirror, player, opponent) {
     if (!botEnabled || matchMode === 'sandbox' || matchMode === 'multiplayer' || mirror === undefined) return opponent;

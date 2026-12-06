@@ -1,20 +1,22 @@
-import { isItemEnabled } from './config.js';
+import { prepareCast } from './abilities.js';
 import { createBotEconomy } from './botEconomy.js';
 import { createBotLane } from './botLane.js';
 import { BOT_PROFILES } from './botProfiles.js';
-import { attackOrigin, effectiveHealth, inTowerZone, survivesDive, TOWER_BUFFER, towerCanTank, waveThreat } from './botSafety.js';
+import { attackOrigin, effectiveHealth, inTowerZone, siegeScreen, survivesDive, TOWER_BUFFER, towerCanTank, waveThreat } from './botSafety.js';
 import { createShadowFiendBot } from './botShadowFiend.js';
 import { createBotMapPlan } from './botMapPlan.js';
 import { CREEP_AGGRO_RANGE } from './creeps.js';
 import { isPudge } from './heroes/pudge.js';
 import { createPudgeBotSkills, visibleIncomingHook } from './heroes/pudgeBot.js';
-import { getPudgeAbilityStats, isRestrained } from './heroes/pudgeCombat.js';
+import { canCastPudge, getPudgeAbilityStats, isRestrained } from './heroes/pudgeCombat.js';
 import { buildPath, getElevation, laneToWorld, worldToLane } from './map.js';
 import { getMoveSpeed, toWorldSpeed } from './modifiers.js';
 import { distanceBetween } from './movement.js';
 import { inRange } from './targeting.js';
 import { TALENT_TIERS } from './talents.js';
-import { createBotVision } from './vision.js';
+import { createBotVision, hasLineOfSight } from './vision.js';
+import { getWardPlacementRange } from './wards.js';
+import { ITEMS } from './items.js';
 import { hasBackdoor, isStructureInvulnerable } from './structures.js';
 
 const RAZES = ['Q', 'W', 'E'];
@@ -60,12 +62,14 @@ export function createBot(engine, team = 'dire', botDifficulty = engine.state.bo
   const shadowFiend = pudge ? null : createShadowFiendBot(engine, hero, vision, profile);
   const counterPudge = !easy && !pudge && state[enemyTeam + 'HeroId'] === 'pudge';
   const plan = createBotMapPlan(state, hero, vision, moveTo, profile);
-  const farm = createBotLane(state, hero, vision, profile);
+  const farm = createBotLane(state, hero, vision, pudge && botDifficulty === 'medium'
+    ? { ...profile, farmPrediction: 2, farmReach: 150 } : profile);
   let usedGlyph = false;
   let nextThink = 0;
   let retreatingToFountain = false;
   let nextStrafeAt = -Infinity, stepSide = 1, dodgeUntil = -Infinity;
-  let observed, recentPosition, stalledFor = 0, avoidUntil = -Infinity;
+  let observed, sighting, recentPosition, stalledFor = 0, avoidUntil = -Infinity;
+  let powerSpikeUntil = -Infinity;
 
   function lanePosition(allies, enemies) {
     const allyFront = Math.min(...allies.map(along));
@@ -118,6 +122,7 @@ export function createBot(engine, team = 'dire', botDifficulty = engine.state.bo
     const center = razeCenter(rival, cast.angle, cast);
     if (distanceBetween(hero, center) > cast.radius + 22) return false;
     if (cast.castPoint - cast.remaining + 1e-8 < profile.dodge) return true;
+    if (pudge && hard) pudge.guard();
     const angleAway = headingTo(center, hero);
     let best, bestScore = -Infinity;
     for (const angle of [cast.angle + Math.PI / 2, cast.angle - Math.PI / 2, cast.angle + Math.PI,
@@ -194,12 +199,41 @@ export function createBot(engine, team = 'dire', botDifficulty = engine.state.bo
     return true;
   }
 
+  function placeVisionWard(rival) {
+    if (hero.wardOrder) return true;
+    for (const id of ['observer_ward', 'ward_sentry']) {
+      const slot = economy.activeSlot(id);
+      if (slot < 0) continue;
+      const sentry = id === 'ward_sentry';
+      const range = getWardPlacementRange(id);
+      const highGroundWard = lanePoint(highGround + 65, 125);
+      const sites = [...state.map.runeSpots, lanePoint(-highGround, 240), lanePoint(-highGround, -240)];
+      if (!state.creeps.length) sites.push(highGroundWard);
+      sites.sort((a, b) => Number(distanceBetween(hero, a) > range) - Number(distanceBetween(hero, b) > range)
+        || Number(a === highGroundWard) - Number(b === highGroundWard));
+      for (const site of sites) {
+        const distance = distanceBetween(hero, site);
+        if (distance > range + 220 || !canAdvance(site)
+          || rival && distanceBetween(rival, site) < 400
+          || state.wards.some((ward) => ward.team === team && ward.sentry === sentry
+            && distanceBetween(ward, site) < 405)) continue;
+        const beyond = lanePoint(-highGround - 150, worldToLane(site.x, site.y).across * side);
+        if (!sentry && site !== highGroundWard && vision.point(site) && vision.point(beyond)) continue;
+        if (engine.issueWardCommand(slot, site.x, site.y, hero.id)) return true;
+      }
+    }
+    return false;
+  }
+
   return {
     resetOrders() {
       retreatingToFountain = false;
       nextThink = 0;
       nextStrafeAt = dodgeUntil = -Infinity;
       observed = null;
+      sighting = null;
+      powerSpikeUntil = -Infinity;
+      pudge?.reset();
       recentPosition = null;
       stalledFor = 0;
       avoidUntil = -Infinity;
@@ -213,6 +247,8 @@ export function createBot(engine, team = 'dire', botDifficulty = engine.state.bo
       avoidUntil += delta;
       if (recentPosition) recentPosition.time += delta;
       if (observed) observed.time += delta;
+      if (sighting) sighting.time += delta;
+      powerSpikeUntil += delta;
       economy.shiftClock(delta);
       pudge?.shiftClock(delta);
     },
@@ -228,7 +264,9 @@ export function createBot(engine, team = 'dire', botDifficulty = engine.state.bo
       if (nextThink > 1e-8 || !hero.alive || hero.hp <= 0 || hero.modifiers.cyclone) return;
       nextThink = profile.think;
       if (hero.modifiers.fear || hero.tpChannel || isRestrained(hero)) return;
+      const hadUltimate = hero.abilities[pudge ? 'dismember' : 'requiem'];
       levelAbilities();
+      if (!hadUltimate && hero.abilities[pudge ? 'dismember' : 'requiem']) powerSpikeUntil = state.matchTime + 32;
       if (!safe(hero)) {
         moveTo(lanePoint(enemyLimit + 64));
         return;
@@ -250,39 +288,61 @@ export function createBot(engine, team = 'dire', botDifficulty = engine.state.bo
       const rival = seen && !seen.modifiers.cyclone ? seen : null;
       const rivalNearby = rival && distanceBetween(hero, rival) < 430;
       const sampleTime = state.matchTime - (observed?.time ?? state.matchTime);
-      const velocity = rival && sampleTime > 0 && sampleTime < .8 && distanceBetween(rival, observed) < 300 * sampleTime
+      const velocity = rival && sampleTime > 0 && sampleTime < .8
+        && distanceBetween(rival, observed) < (toWorldSpeed(getMoveSpeed(rival)) * 1.65 + 40) * sampleTime
         ? { x: (rival.x - observed.x) / sampleTime, y: (rival.y - observed.y) / sampleTime } : null;
       observed = rival ? { x: rival.x, y: rival.y, time: state.matchTime } : null;
+      if (opponent?.alive) sighting = { x: opponent.x, y: opponent.y, time: state.matchTime, health: opponent.hp / opponent.maxHp };
       const enemyHitRange = rival ? Math.max(rival.attackRange, isPudge(rival) ? 210 : 435) : 0;
       const exposed = Boolean(tower || rival && distanceBetween(hero, rival) < enemyHitRange + 35);
+      const recoveryRisk = Boolean(tower || rival && distanceBetween(hero, rival)
+        < (isPudge(rival) ? getPudgeAbilityStats(rival, 'Q').range + 60 : 550)
+        && hasLineOfSight(rival, hero, state));
+
+      const dead = !state.entities[rivalId].alive;
+      const offLane = (point) => Math.abs(worldToLane(point.x, point.y).across) > (hard ? 190 : 275);
+      const left = sighting && (offLane(sighting) || along(sighting) < along(enemyT1) - 145
+        || hard && sighting.health < .21 && (!opponent || velocity && along({
+          x: rival.x + velocity.x, y: rival.y + velocity.y,
+        }) < along(rival) - 25));
+      const finish = hard && enemyT1.hp < enemyT1.maxHp * .19;
+      const defenderFar = !rival || distanceBetween(rival, attackOrigin(hero, enemyT1)) > enemyHitRange + 100;
+      const pushWindow = enemyT1.alive && (dead || !easy && (left
+        || hard && !opponent && allies.some((creep) => along(creep) < highGround - 150)
+          && (!sighting || state.matchTime - sighting.time > 2)
+        || finish && defenderFar));
+      const screen = enemyT1.alive && siegeScreen(state, hero, enemyT1, allies, hard);
+      const siege = pushWindow && screen && !wave.kite && health > .45 && defenderFar
+        && !isStructureInvulnerable(state, enemyT1) && !hasBackdoor(state, enemyT1);
 
       function canFarm(target, deny = false) {
         const point = attackOrigin(hero, target);
         return hostileTowers.every((unit) => !inTowerZone(unit, point)
-          || !deny && towerCanTank(state, hero, unit));
+          || !deny && (unit === enemyT1 ? screen && defenderFar : towerCanTank(state, hero, unit)));
       }
 
       const lastHit = farm.lastHit(enemies, (creep) => canFarm(creep));
       const protectedTower = rival && hostileTowers.find((unit) => inTowerZone(unit, rival));
       const punish = rival && !tower && !protectedTower && !wave.kite && wave.aggroedEnemyCreeps.length < 2;
-      const siege = hard && !wave.kite && enemyT1.alive && towerCanTank(state, hero, enemyT1)
-        && allies.filter((creep) => inRange(enemyT1, creep)).length >= 2
-        && distanceBetween(hero, enemyT1) < hero.attackRange + 150
-        && (!rival || distanceBetween(rival, attackOrigin(hero, enemyT1)) > rival.attackRange + 45
-          || health > .81 && !rival.casting && hero.hp > rival.hp * (unfair ? .87 : 1.15));
       const deepSiege = tower && tower !== enemyT1 && !enemyT1.alive && state.winCondition === 'ancient'
         && !rivalNearby && !isStructureInvulnerable(state, tower) && !hasBackdoor(state, tower)
         && towerCanTank(state, hero, tower);
-      economy.update(health, exposed, seen, punish && !lastHit && !hero.casting);
+      economy.update(health, exposed, seen, punish && !lastHit && !hero.casting, recoveryRisk);
       if (pudge && hard && (wave.incomingDamage > 38 || rival?.casting && inRange(rival, hero))) pudge.guard();
-      if (health < .26) retreatingToFountain = true;
+      const lethalStacks = pudge && hard && rival && !isPudge(rival)
+        && hero.modifiers.razeStack?.stacks >= 2 && distanceBetween(hero, rival) < 510;
+      if (health < (lethalStacks ? .39 : .26)) retreatingToFountain = true;
 
       let commit = false;
       let chasePoint;
+      const powerRune = hero.modifiers.dd || hero.modifiers.haste || hero.modifiers.arcane;
+      const keySlots = isPudge(rival) ? ['Q', 'R'] : ['Q', 'W', 'E', 'R'];
+      const openings = keySlots.filter((slot) => rival?.abilityCooldowns[slot] > 2).length;
+      const spike = powerRune || state.matchTime < powerSpikeUntil || openings >= 2;
       if (hard && rival && !retreatingToFountain && !wave.kite && distanceBetween(hero, rival) < hero.attackRange + 160) {
         const destination = attackOrigin(hero, rival);
         const estimate = (pudge ?? shadowFiend).burst(rival, velocity);
-        commit = estimate.damage > effectiveHealth(rival, estimate.elapsed) + 35;
+        commit = estimate.damage > effectiveHealth(rival, estimate.elapsed) + (spike && health > .54 ? -15 : 35);
         const pathTower = tower ?? hostileTowers.find((unit) => inTowerZone(unit, destination));
         if (pathTower || protectedTower) {
           const controlled = rival.modifiers.stun?.remaining ?? rival.modifiers.dismembered?.remaining ?? 0;
@@ -298,14 +358,16 @@ export function createBot(engine, team = 'dire', botDifficulty = engine.state.bo
       }
 
       // Cancel windups and casts first when the tower changes target or a wave has no screen.
-      if (tower && !commit && (tower.attackTargetId === hero.id || !towerCanTank(state, hero, tower)
-        || !lastHit && !deepSiege && !(siege && hero.attackTargetId === enemyT1.id))) {
+      if (tower && (tower.attackTargetId === hero.id || (tower === enemyT1
+        ? !screen || !defenderFar || !lastHit && !siege : !commit && !deepSiege && !towerCanTank(state, hero, tower)))) {
         pudge?.rot(null, health);
         const decoy = allies.find((creep) => inRange(tower, creep));
         if (decoy && tower.attackTargetId === hero.id) engine.issueAttackCommand(decoy.id, true, hero.id, { showMarker: false });
         moveTo(lanePoint(along(tower) + tower.attackRange + TOWER_BUFFER + 24));
         return;
       }
+      if (shadowFiend?.cancelMiss(rival, velocity)) return;
+      if (pudge?.finishHook(rival, velocity, !tower && !wave.kite && !retreatingToFountain)) return;
       if (wave.kite && !retreatingToFountain) {
         const danger = wave.incomingDamage > Math.max(35, hero.hp * .09);
         pudge?.rot(null, health);
@@ -351,7 +413,7 @@ export function createBot(engine, team = 'dire', botDifficulty = engine.state.bo
         retreatingToFountain = false;
       }
 
-      if (economy.shouldRecover && exposed) {
+      if (economy.shouldRecover && recoveryRisk) {
         pudge?.rot(null, health);
         moveTo(lanePoint(Math.max(highGround + 140, along(hero) + 160)));
         return;
@@ -367,14 +429,35 @@ export function createBot(engine, team = 'dire', botDifficulty = engine.state.bo
       }
       if (state.matchTime < avoidUntil) return;
 
+      const lift = opponent?.modifiers.cyclone;
+      const requiem = hard && shadowFiend && hero.souls >= 5 && prepareCast(hero, 'R');
+      if (requiem && opponent?.alive && lift?.attackerId === hero.id && canAdvance(opponent)) {
+        if (lift.remaining > requiem.castPoint - .035) moveTo(opponent, 22);
+        else if (distanceBetween(hero, opponent) < 155) engine.castAbility(hero.id, 'R');
+        return;
+      }
+      if (requiem && punish && (spike || commit) && distanceBetween(hero, rival) < ITEMS.cyclone.range
+        && !rival.modifiers.hookPull && hero.mana >= requiem.mana + ITEMS.cyclone.manaCost
+        && engine.issueCycloneCommand(economy.activeSlot('cyclone'), rival.id, hero.id)) return;
+      if (pudge && punish && rival.modifiers.hookPull?.attackerId === hero.id
+        && canCastPudge(state, hero, 'R') && distanceBetween(hero, rival) <= getPudgeAbilityStats(hero, 'R').range
+        && pudge.attack(rival, health, false, velocity, true)) return;
+
       const previousTarget = state.entities[hero.attackTargetId];
       const windup = hero.windupRemaining != null && previousTarget?.alive;
-      if (windup && previousTarget.type === 'creep' && previousTarget.team !== team && canFarm(previousTarget)) return;
-      if (commit) {
+      if (windup && previousTarget.type === 'creep' && previousTarget.team !== team && canFarm(previousTarget)
+        && (!unfair || !lastHit || lastHit === previousTarget || hero.windupRemaining < .09)) return;
+      if (commit && !tower && !protectedTower) {
         if (pudge?.attack(rival, health, false, velocity, true) || shadowFiend?.use([], rival, { velocity, commit: true })) return;
         if (inRange(hero, rival)) { attack(rival); return; }
       }
-      const pushing = plan.pushingForRune;
+      const pushing = pushWindow || plan.pushingForRune;
+      if (siege && (finish || !enemies.length || tower === enemyT1)) {
+        pudge?.rot(null, health);
+        shadowFiend?.siegeBuff();
+        attack(enemyT1);
+        return;
+      }
       if (shadowFiend && (pushing || profile.advanced && lastHit?.kind === 'ranged')
         && shadowFiend.use(enemies, null, { push: pushing, lastHit })) return;
       if (lastHit) {
@@ -383,6 +466,7 @@ export function createBot(engine, team = 'dire', botDifficulty = engine.state.bo
         return;
       }
       if (shadowFiend?.use(enemies, null, { push: pushing })) return;
+      if (pudge?.farmWithRot(enemies.filter((creep) => canFarm(creep)), health)) return;
       const setup = farm.approaching(enemies, (creep) => canFarm(creep));
       if (pudge && unfair && !tower && !wave.unopposed) {
         const ranged = setup?.kind === 'ranged' ? setup : enemies.find((creep) => creep.kind === 'ranged'
@@ -396,7 +480,6 @@ export function createBot(engine, team = 'dire', botDifficulty = engine.state.bo
         return;
       }
 
-      if (siege && hero.attackTargetId === enemyT1.id && hero.cooldownRemaining < hero.attackPoint + .12) return;
       const deny = !tower && farm.deny(allies, (creep) => canFarm(creep, true));
       if (deny) {
         attack(deny, true);
@@ -404,13 +487,14 @@ export function createBot(engine, team = 'dire', botDifficulty = engine.state.bo
       }
       const lane = lanePosition(allies, enemies);
       const meeting = economy.meetingPoint;
-      if (meeting && distanceBetween(hero, meeting) > 60) {
+      if (meeting && distanceBetween(hero, meeting) > 60
+        && (!pudge || !unfair || !enemies.some((creep) => distanceBetween(hero, creep) < 280))) {
         pudge?.rot(null, health);
         moveTo(meeting, 32);
         return;
       }
       const urgent = ownTower.alive && enemies.some((creep) => distanceBetween(creep, ownTower) < 435);
-      if (!tower && health > .45 && !urgent) {
+      if (!tower && health > .45 && !urgent && !pushWindow) {
         const rune = plan.visibleRune();
         if (rune && (easy ? distanceBetween(hero, rune) < 180 : distanceBetween(hero, rune) < 740 || !rivalNearby)) {
           pudge?.rot(null, health);
@@ -422,12 +506,33 @@ export function createBot(engine, team = 'dire', botDifficulty = engine.state.bo
       if (chasePoint) { moveTo(chasePoint, 10); return; }
       if (siege && !urgent) {
         pudge?.rot(null, health);
+        shadowFiend?.siegeBuff();
         attack(enemyT1);
         return;
       }
       if (deepSiege) { attack(tower); return; }
+      if (pudge && !easy && punish && rival.projectileSpeed && wave.screened
+        && along(hero) < highGround - 10 && state.matchTime >= hero.creepAggroReadyAt
+        && enemies.filter((creep) => creep.kind === 'melee'
+          && distanceBetween(hero, creep) < CREEP_AGGRO_RANGE).length >= 2
+        && (health < .77 || rival.attackTargetId === hero.id)
+        && distanceBetween(hero, rival) < rival.attackRange + 55) {
+        engine.issueAttackCommand(rival.id, false, hero.id, { showMarker: false });
+        moveTo(lanePoint(highGround + 25), 10);
+        return;
+      }
       if (punish && health > .40) {
         if (pudge?.attack(rival, health, false, velocity) || shadowFiend?.use([], rival, { velocity })) return;
+        if (hard && pudge && !pushWindow && !urgent && !setup && !inRange(hero, rival)
+          && canCastPudge(state, hero, 'Q') && hasLineOfSight(rival, hero, state)) {
+          const { along: distance, across } = worldToLane(hero.x, hero.y);
+          const destinations = [-1, 1].map((direction) => lanePoint(
+            Math.max(distance * side, highGround - 70), across * side + direction * 135));
+          const flank = destinations.find((point) => canAdvance(point)
+            && distanceBetween(point, rival) < getPudgeAbilityStats(hero, 'Q').range
+            && !hasLineOfSight(rival, point, state) && hasLineOfSight({ ...hero, ...point }, rival, state));
+          if (flank) { moveTo(flank); return; }
+        }
         if (inRange(hero, rival) && (distanceBetween(hero, rival) < hero.attackRange - 19 || windup)) {
           if (windup && previousTarget === rival) return;
           if (hero.cooldownRemaining > hero.attackPoint + .05 && strafe(rival, hero)) return;
@@ -436,7 +541,7 @@ export function createBot(engine, team = 'dire', botDifficulty = engine.state.bo
         }
       }
       if (previousTarget?.type === 'hero') engine.issueStopCommand(hero.id);
-      if (hard && punish && wave.screened && along(hero) < highGround && state.matchTime >= hero.creepAggroReadyAt
+      if ((hard || pudge && !easy) && punish && wave.screened && along(hero) < highGround && state.matchTime >= hero.creepAggroReadyAt
         && enemies.filter((creep) => creep.kind === 'melee' && distanceBetween(hero, creep) < CREEP_AGGRO_RANGE).length >= 2) {
         engine.issueAttackCommand(rival.id, false, hero.id, { showMarker: false });
         moveTo(lanePoint(highGround + 22));
@@ -467,17 +572,28 @@ export function createBot(engine, team = 'dire', botDifficulty = engine.state.bo
           return;
         }
       }
-      if (advance && (pushing || urgent || !rivalNearby && wave.screened && enemies.length <= allies.length)
+      if (advance && (pushing || urgent || wave.screened && enemies.length <= allies.length
+        && (!rivalNearby || pudge && health > .62 && distanceBetween(rival, advance) > rival.attackRange - 20))
         && (pudge || hero.hp > hero.maxHp * .55)) {
         pudge?.rot(advance, health);
         attack(advance);
         return;
       }
+      if (pushWindow && wave.screened && !tower && !rivalNearby) {
+        const target = enemies.filter((creep) => canFarm(creep) && distanceBetween(hero, creep) < 550)
+          .sort((a, b) => distanceBetween(hero, a) - distanceBetween(hero, b))[0];
+        if (target) { attack(target); return; }
+      }
       const laneThreat = enemies.some((creep) => along(creep) > highGround - 250);
       const waveApproaching = allies.some((creep) => along(creep) > highGround && along(creep) < highGround + 550);
-      if (!tower && !pushing && plan.farmCamp({ urgent: urgent || laneThreat, waveApproaching, lane, health, rivalNearby }, (targets) => {
+      const waveCanSiege = pushWindow && allies.some((creep) => along(creep) < along(enemyT1) + 620);
+      if (!tower && !waveCanSiege && !plan.pushingForRune && (!pudge || !unfair || hero.level >= 5)
+        && plan.farmCamp({ urgent: urgent || laneThreat, waveApproaching, lane, health, rivalNearby }, (targets) => {
         const [target] = targets;
-        if (pudge) pudge.rot(target, health);
+        if (pudge) {
+          if (pudge.secureNeutral(target)) return;
+          pudge.rot(target, health);
+        }
         else if (shadowFiend.use(targets, null, { push: true })) return;
         attack(target);
       })) return;
@@ -485,22 +601,14 @@ export function createBot(engine, team = 'dire', botDifficulty = engine.state.bo
       if (!rivalNearby && !urgent) {
         const objective = state.winCondition === 'ancient' ? front(enemyTeam)
           : vision.unit(enemyT1) && enemyT1.alive ? enemyT1 : null;
-        if (objective && safe(objective) && !isStructureInvulnerable(state, objective)
+        if (objective && (objective !== enemyT1 || pushWindow) && safe(objective) && !isStructureInvulnerable(state, objective)
           && allies.some((creep) => distanceBetween(creep, objective) < 430)) {
-          if (!hasBackdoor(state, objective) && canFarm(objective)) attack(objective);
+          if (objective !== enemyT1 && !hasBackdoor(state, objective) && canFarm(objective)) attack(objective);
           else moveTo(attackOrigin(hero, objective));
           return;
         }
       }
-      if (hard && !tower && !rivalNearby) {
-        if (hero.wardOrder) return;
-        const slot = hero.inventory.findIndex((item) => (item?.id === 'observer_ward' || item?.id === 'ward_sentry')
-          && item.charges > 0 && isItemEnabled(item));
-        if (slot >= 0) {
-          const ward = lanePoint(highGround + 65, 125);
-          if (engine.issueWardCommand(slot, ward.x, ward.y, hero.id)) return;
-        }
-      }
+      if (!tower && !rivalNearby && !urgent && placeVisionWard(rival)) return;
       moveTo(lane);
     },
   };

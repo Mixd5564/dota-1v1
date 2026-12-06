@@ -6,7 +6,7 @@ export function createMatchStats() {
   const side = () => ({
     deaths: 0, goldEarned: 0, heroDamage: 0, towerDamage: 0, razeCasts: 0, razeHits: 0,
     hookCasts: 0, hookHits: 0, runesPicked: 0,
-    creepDamageTaken: 0, towerDamageTaken: 0, courierDeliveries: 0,
+    creepDamageTaken: 0, towerDamageTaken: 0, magicHeroDamageTaken: 0, courierDeliveries: 0,
   });
   return { radiant: side(), dire: side(), timeline: [] };
 }

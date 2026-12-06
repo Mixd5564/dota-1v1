@@ -30,7 +30,7 @@ const android = CLIENT_PLATFORM === 'android';
 const androidLoading = android ? createLoadingScreen(document.body) : null;
 androidLoading?.show('boot');
 const canvas = document.querySelector('#game');
-const localEngine = createEngine();
+const localEngine = createEngine({ seed: crypto.getRandomValues(new Uint32Array(1))[0] });
 let activeEngine = localEngine;
 const engine = new Proxy({}, {get: (_,key) => activeEngine[key]});
 const camera = new Camera();
@@ -101,6 +101,7 @@ const hud = createHUD(hudRoot, engine, () => {
 });
 const loading = createMatchLoading(hudRoot);
 const performanceCounter = hudRoot.querySelector('.performance-counter');
+const [fpsCounter, frameTimeCounter, drawCallCounter] = performanceCounter.children;
 const input = createInputHandler(canvas, engine, camera, hud, { isMobile });
 const mobile = createMobileControls(hudRoot, canvas, engine, camera, hud);
 document.addEventListener('pointerdown', (event) => {
@@ -408,7 +409,7 @@ function frame() {
     return;
   }
   const pointer = isMobile() ? mobile.pointer : input.pointer;
-  const mouse = (isMobile() && mobile.tpMapPoint) || (pointer && camera.screenToWorld(pointer.x, pointer.y));
+  const mouse = isMobile() ? mobile.worldAim : pointer && camera.screenToWorld(pointer.x, pointer.y);
   const itemAim = isMobile() ? mobile.itemAim : input.itemAim;
   const mode = itemAim?.mode;
   const abilityAim = isMobile() ? mobile.abilityAim : input.abilityAim;
@@ -449,12 +450,14 @@ function frame() {
     reportMemory();
   }
   hud.drawCast();
-  hud.drawDebug(options.showDebugPanel, now, fps, mouse, engine.state.hero, options.showFpsCounter);
+  hud.drawDebug(options.showDebugPanel, now, fps, options.showFpsCounter);
   if (!options.showFpsCounter) {
     if (!performanceCounter.hidden) performanceCounter.hidden = true;
   } else if (performanceCounter.hidden || now >= nextCounterAt) {
     performanceCounter.hidden = false;
-    performanceCounter.textContent = `${Math.round(fps)} FPS | ${fps ? (1000 / fps).toFixed(1) : '—'} ms | ${renderer.drawCalls} draw calls`;
+    fpsCounter.textContent = `${Math.round(fps)} FPS`;
+    frameTimeCounter.textContent = `${fps ? (1000 / fps).toFixed(1) : '—'} ms`;
+    drawCallCounter.textContent = `${renderer.drawCalls} dc`;
     nextCounterAt = now + 500;
   }
   startFrames();

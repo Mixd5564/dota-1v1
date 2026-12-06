@@ -84,13 +84,13 @@ export function createBotEconomy(engine, hero, fountain, vision, profile) {
     }
   }
 
-  function use(health, threat, rival) {
+  function use(health, threat, rival, recoveryRisk) {
     const missingMana = hero.maxMana - hero.mana;
     const atBase = isInBaseShop(hero);
     if (health < (profile.advanced ? .32 : .25)) useReady('faerie_fire');
     if (missingMana >= 100 && (threat || hero.mana < hero.maxMana * .46)) useReady('enchanted_mango');
     if (missingMana >= 155) useReady('arcane_boots');
-    if (!threat && !atBase) {
+    if (!recoveryRisk && !atBase) {
       if (health < .65 && !hero.modifiers.salve) useReady('salve');
       if (missingMana >= 110 && !hero.modifiers.clarity) useReady('clarity');
     }
@@ -118,16 +118,16 @@ export function createBotEconomy(engine, hero, fountain, vision, profile) {
   }
 
   return {
-    update(health, threat, rival, canPunish) {
+    update(health, threat, rival, canPunish, recoveryRisk) {
       const atBase = isInBaseShop(hero);
       if (atBase && hero.stash.some(Boolean)) {
         shop.prepareDelivery(hero.stash);
         collectBotShopOrders(state, hero);
       }
-      shop.update(health, threat);
+      shop.update(health, threat, rival);
       dispatch(rival, atBase);
       equip(health, threat);
-      use(health, threat, canPunish ? rival : null);
+      use(health, threat, canPunish ? rival : null, recoveryRisk);
     },
     shiftClock(delta) {
       shop.shiftClock(delta);
@@ -139,7 +139,8 @@ export function createBotEconomy(engine, hero, fountain, vision, profile) {
     },
     get shouldRecover() {
       return (hero.modifiers.salve && hero.hp < hero.maxHp * .84)
-        || (hero.hp < hero.maxHp * .52 && activeSlot('salve') >= 0);
+        || (hero.hp < hero.maxHp * .58 && activeSlot('salve') >= 0)
+        || (hero.mana < hero.maxMana * .33 && (hero.modifiers.clarity || activeSlot('clarity') >= 0));
     },
     recoverWithTree(health, threat) {
       if (health >= .76 || hero.modifiers.tango) return false;

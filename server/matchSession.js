@@ -1,3 +1,4 @@
+import { randomInt } from 'node:crypto';
 import { createEngine } from '../src/engine/engine.js';
 import { fogFilter } from './fogFilter.js';
 import { applyCommand } from './commands.js';
@@ -9,6 +10,7 @@ export class MatchSession {
     this.id = id;
     this.engine = createEngine({
       mode: 'multiplayer', skipPrematch: room.skipPrematch, winCondition: room.winCondition, ...matchup,
+      seed: randomInt(0x100000000),
     });
     this.serverTick = 0;
     this.knownTrees = { radiant: new Map(), dire: new Map() };

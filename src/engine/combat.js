@@ -353,6 +353,9 @@ function dealMagicDamage(state, attacker, target, damage, minHp = 0) {
   const hp = target.hp;
   dealDamage(state, attacker, target, remaining, minHp);
   const dealt = hp - target.hp;
+  if (attacker?.type === 'hero' && target.type === 'hero' && attacker.team !== target.team && dealt > 0) {
+    state.matchStats[target.team].magicHeroDamageTaken += dealt;
+  }
   if (isPudge(attacker) && attacker.alive && attacker.team !== target.team && dealt > 0) {
     const lifesteal = getTalentBonus(attacker, 'spellLifesteal');
     if (lifesteal) restoreHealth(attacker, dealt * lifesteal);

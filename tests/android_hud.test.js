@@ -36,14 +36,17 @@ test('Android hides fullscreen controls while web and desktop keep them', () => 
   assert.match(source('src/ui/settingsModal.js'), /CLIENT_PLATFORM === 'android' \? '' :/);
 });
 
-test('telemetry sits below settings and the performance row suppresses the debug FPS field', () => {
+test('mobile telemetry shares the top grid with rune timers and sits below modal panels', () => {
   const css = source('src/ui/hud.css');
   const mobile = source('src/ui/mobile.css');
   const z = (selector) => Number(css.match(new RegExp(selector + '\\s*\\{[^}]*?z-index:\\s*(\\d+)'))[1]);
   assert.ok(z('\\.hud-telemetry') < z('\\.settings-backdrop'));
-  assert.match(css, /performance-counter:not\(\[hidden\]\)\) :is\([^\n]*debug-fps/);
+  assert.ok(z('\\.hud-telemetry') < z('\\.match-end'));
+  assert.match(css, /\.hud-telemetry \{[^}]*pointer-events: none/);
   assert.match(css, /:has\(\.settings-backdrop:not\(\[hidden\]\)[\s\S]*?\.hud-telemetry[\s\S]*?display: none/);
-  assert.match(mobile, /\.hud-telemetry \{\s*inset: calc\(var\(--m-top\) \+ 67px\)/);
+  assert.match(mobile, /\.match-status \{[^}]*inset: var\(--m-top\)[^}]*var\(--m-score-width\)[^}]*var\(--minimap-size\)/);
+  assert.match(mobile, /\.hud-telemetry \{[^}]*grid-area: 1 \/ 1/);
+  assert.match(mobile, /\.match-countdowns \{[^}]*grid-area: 1 \/ 2/);
 });
 
 test('mobile creep HP bars are compact with desktop dimensions preserved', () => {

@@ -76,9 +76,6 @@ function courierStatus(courier, hero) {
   return courier.status === 'returning' ? 'Возврат' : 'На базе';
 }
 
-function debugCoords({ x, y }) {
-  return `${String(Math.round(x)).padStart(4)}  ${String(Math.round(y)).padStart(4)}`;
-}
 const RUNE_LABELS = { water: 'Water Rune', dd: 'Double Damage', haste: 'Haste', regen: 'Regeneration', arcane: 'Arcane', shield: 'Shield', invis: 'Invisibility' };
 const SHIELD_ICON = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2 21 6v6c0 4-3.5 7.5-9 10-5.5-2.5-9-6-9-10V6z"/><path d="m8 12 3 3 5-6"/></svg>';
 const STAT_ICONS = {
@@ -257,25 +254,27 @@ export function createHUD(root, engine, onRematch = () => {}, {
       <strong class="radiant-score" data-field="radiant-score">0</strong>
       <time data-field="match-clock">00:00</time>
       <strong class="dire-score" data-field="dire-score">0</strong>
+    </section>
+    <div class="match-status">
       <div class="match-countdowns">
         <small class="match-condition" data-field="match-condition" hidden></small>
         <span class="rune-countdown" data-field="rune-countdown" hidden></span>
         <span class="rune-countdown" data-field="day-countdown" hidden></span>
       </div>
-    </section>
+      <div class="hud-telemetry">
+        <div class="debug-panel" aria-label="Debug" hidden>
+          <span data-field="debug-version">v${GAME_VERSION}</span>
+          <span data-field="debug-fps" hidden></span>
+          <span data-field="debug-ping" hidden></span>
+        </div>
+        <output class="performance-counter" aria-label="FPS, время кадра и вызовы отрисовки" aria-live="off" hidden>
+          <span></span><span></span><span></span>
+        </output>
+      </div>
+    </div>
     <div class="quick-pause" hidden>
       <span role="status">ПАУЗА · F9</span>
       <button type="button">Продолжить</button>
-    </div>
-    <div class="hud-telemetry">
-    <dl class="debug-panel" aria-label="Debug" hidden>
-      <dt data-field="ping-label" hidden>PING</dt><dd data-field="debug-ping" hidden></dd>
-      <dt data-field="fps-label">FPS</dt><dd data-field="debug-fps"></dd>
-      <dt>MOUSE</dt><dd data-field="debug-mouse"></dd>
-      <dt>HERO</dt><dd data-field="debug-hero"></dd>
-      <dt>VER</dt><dd data-field="debug-version">v${GAME_VERSION}</dd>
-    </dl>
-    <output class="performance-counter" hidden></output>
     </div>
     <section class="match-tools" aria-label="Настройки и крипстат">
       <button type="button" class="settings-button" title="Настройки" aria-label="Настройки"
@@ -968,21 +967,21 @@ export function createHUD(root, engine, onRematch = () => {}, {
     captureSettingsKey: modal.captureKey,
     toggleShop: () => setShopOpen(!shopOpen),
     closeShop: () => setShopOpen(false),
-    drawDebug(visible, now, fps, mouse, hero, showPerformance = false) {
+    drawDebug(visible, now, fps, showPerformance = false) {
       if (!visible) {
         if (!debug.hidden) debug.hidden = true;
         nextDebugAt = -Infinity;
         return;
       }
-      if (now < nextDebugAt) return;
+      const online = engine.state.mode === 'multiplayer';
+      if (!debug.hidden && now < nextDebugAt
+        && fields['debug-fps'].hidden === showPerformance && fields['debug-ping'].hidden === !online) return;
       nextDebugAt = now + DEBUG_INTERVAL_MS;
       if (debug.hidden !== false) debug.hidden = false;
-      fields['debug-ping'].hidden = fields['ping-label'].hidden = engine.state.mode !== 'multiplayer';
-      setText(fields['debug-ping'], (engine.ping ?? '…') + ' ms');
-      fields['fps-label'].hidden = fields['debug-fps'].hidden = showPerformance;
-      setText(fields['debug-fps'], Math.round(fps));
-      setText(fields['debug-mouse'], mouse ? debugCoords(mouse) : '—');
-      setText(fields['debug-hero'], debugCoords(hero));
+      fields['debug-ping'].hidden = !online;
+      if (online) setText(fields['debug-ping'], `Пинг ${engine.ping ?? '…'} ms`);
+      fields['debug-fps'].hidden = showPerformance;
+      if (!showPerformance) setText(fields['debug-fps'], `${Math.round(fps)} FPS`);
     },
     draw(player) {
       const { state } = engine;

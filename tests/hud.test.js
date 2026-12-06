@@ -608,26 +608,28 @@ test('settings pause the match, record and clear binds, and update HUD labels im
   assert.ok(engine.state.matchTime > -90);
 });
 
-test('version belongs to Debug, matches the package, and respects its visibility and update interval', () => {
+test('telemetry shows the game version and one FPS reading without coordinate fields', () => {
   const engine = createEngine();
   const root = new MockElement();
   const hud = createHUD(root, engine);
   const version = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')).version;
   assert.equal(GAME_VERSION, version);
-  assert.doesNotMatch(root.innerHTML, /class="game-version"/);
-  assert.ok(root.innerHTML.match(/<dl class="debug-panel"[\s\S]*?<\/dl>/)[0].includes(`<dt>VER</dt><dd data-field="debug-version">v${GAME_VERSION}</dd>`));
+  assert.match(root.innerHTML, /class="hud-telemetry"[\s\S]*data-field="debug-version">v5\.0\.0<\/span>/);
+  assert.doesNotMatch(root.innerHTML, /data-field="debug-(mouse|hero)"|>MOUSE<|>HERO</);
   assert.ok(root.innerHTML.includes(escapeLabel(UI_LABELS.heroName)));
   const panel = root.querySelector('.debug-panel');
-  const field = (name) => root.querySelector(`[data-field="debug-${name}"]`).textContent;
-  hud.drawDebug(true, 100, 143.6, { x: 12, y: 35.4 }, engine.state.hero);
+  const field = root.querySelector('[data-field="debug-fps"]');
+  hud.drawDebug(true, 100, 143.6);
   assert.equal(panel.hidden, false);
-  assert.equal(field('fps'), 144);
-  assert.equal(field('mouse'), '  12    35');
-  hud.drawDebug(true, 150, 90, null, engine.state.hero);
-  assert.equal(field('fps'), 144);
-  hud.drawDebug(true, 200, 90, null, engine.state.hero);
-  assert.equal(field('mouse'), '—');
-  hud.drawDebug(false, 201, 90, null, engine.state.hero);
+  assert.match(field.textContent, /^144\sFPS$/);
+  hud.drawDebug(true, 150, 90);
+  assert.match(field.textContent, /^144\sFPS$/);
+  hud.drawDebug(true, 151, 90, true);
+  assert.equal(field.hidden, true);
+  hud.drawDebug(true, 152, 90, false);
+  assert.equal(field.hidden, false);
+  assert.match(field.textContent, /^90\sFPS$/);
+  hud.drawDebug(false, 201, 90);
   assert.equal(panel.hidden, true);
 });
 

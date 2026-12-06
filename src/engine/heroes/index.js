@@ -1,6 +1,7 @@
 import { SHADOW_FIEND } from './shadowFiend.js';
 import { PUDGE } from './pudge.js';
 import { QUEEN_OF_PAIN } from './queenOfPain.js';
+import { createSeededRandom } from '../random.js';
 
 export const DEFAULT_HERO_ID = SHADOW_FIEND.id;
 export const HEROES = Object.freeze(Object.fromEntries(
@@ -29,6 +30,6 @@ export function requirePlayableHero(heroId) {
   return getHeroDef(heroId);
 }
 
-export function resolveMirrorHeroPick(pickA, pickB, rng = Math.random) {
+export function resolveMirrorHeroPick(pickA, pickB, rng = createSeededRandom()) {
   return pickA === pickB || rng() < 0.5 ? pickA : pickB;
 }

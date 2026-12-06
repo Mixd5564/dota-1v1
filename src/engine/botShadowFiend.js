@@ -23,6 +23,7 @@ function damageFor(state, hero, target, cast, stacks = target.modifiers.razeStac
 export function createShadowFiendBot(engine, hero, vision, profile) {
   const { state } = engine;
   let nextHarass = -Infinity;
+  let aimedCast;
 
   function aim(slot, target, canHit) {
     const angle = headingTo(hero, target) - hero.angle;
@@ -92,7 +93,9 @@ export function createShadowFiendBot(engine, hero, vision, profile) {
         return score;
       };
       if (rival && (commit || state.matchTime >= nextHarass)) {
-        const lead = cast.castPoint * profile.lead;
+        const turn = headingTo(hero, rival) - hero.angle;
+        const turnTime = Math.min(.25, Math.abs(Math.atan2(Math.sin(turn), Math.cos(turn))) / hero.turnRate);
+        const lead = (cast.castPoint + turnTime) * profile.lead;
         const point = velocity ? { x: rival.x + velocity.x * lead, y: rival.y + velocity.y * lead } : rival;
         const range = distanceBetween(hero, point);
         const angle = headingTo(hero, point);
@@ -120,9 +123,31 @@ export function createShadowFiendBot(engine, hero, vision, profile) {
     }
     if (!best) return false;
     const action = aim(best.slot, best.point, best.valid);
-    if (action && best.onHero && hero.casting) nextHarass = state.matchTime + profile.harassInterval;
+    if (action && best.onHero && hero.casting) {
+      aimedCast = hero.casting;
+      nextHarass = state.matchTime + profile.harassInterval;
+    }
     return action;
   }
 
-  return { use, burst, shiftClock(delta) { nextHarass += delta; } };
+  return {
+    use, burst,
+    siegeBuff() {
+      if (!hero.modifiers.feast && prepareCast(hero, 'D')) engine.castAbility(hero.id, 'D');
+    },
+    cancelMiss(rival, velocity) {
+      const cast = aimedCast;
+      if (!profile.advanced || !cast || hero.casting !== cast) return false;
+      const point = rival && velocity ? {
+        x: rival.x + velocity.x * cast.remaining, y: rival.y + velocity.y * cast.remaining,
+      } : rival;
+      const margin = 17;
+      if (point && hits(hero, cast.angle, { ...cast, radius: cast.radius + margin }, point)) return false;
+      engine.issueStopCommand(hero.id);
+      nextHarass = state.matchTime + profile.think * 3;
+      aimedCast = null;
+      return true;
+    },
+    shiftClock(delta) { nextHarass += delta; },
+  };
 }

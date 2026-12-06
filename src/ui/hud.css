@@ -95,9 +95,10 @@
 }
 .radiant-score { color: #a9df9a; --side-accent: #399971; }
 .dire-score { color: #f39c89; --side-accent: #9a3648; }
+.match-status { display: contents; }
 .match-countdowns {
-  position: absolute;
-  top: calc(100% + 6px);
+  position: fixed;
+  top: 36px;
   left: 50%;
   transform: translateX(-50%);
   display: grid;
@@ -141,39 +142,27 @@
   top: 12px;
   right: 12px;
   z-index: 1;
-  display: grid;
-  justify-items: end;
-  gap: 3px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 5px;
+  padding: 2px 4px;
+  border-radius: 4px;
+  box-sizing: border-box;
+  background: #10161a85;
+  color: #ebf0ec;
+  font: 11px/1.35 ui-monospace, monospace;
   pointer-events: none;
 }
-#hero-hud.game-ui-hidden > .hud-telemetry,
+.hud-telemetry:not(:has(> :not([hidden]))),
 #hero-hud:has(.settings-backdrop:not([hidden]), .shop-panel:not([hidden]), .quick-pause:not([hidden]),
-  .match-end:not([hidden]), dialog:modal) > .hud-telemetry,
-#hero-hud.mobile-stats-open > .hud-telemetry,
-.hud-telemetry:has(> .performance-counter:not([hidden])) :is([data-field="fps-label"], [data-field="debug-fps"]) {
+  .match-end:not([hidden]), dialog:modal) .hud-telemetry,
+#hero-hud.mobile-stats-open .hud-telemetry {
   display: none;
 }
-.debug-panel {
-  display: grid;
-  grid-template-columns: 6ch 1fr;
-  gap: 3px 9px;
-  box-sizing: border-box;
-  width: 174px;
-  margin: 0;
-  padding: 8px 11px;
-  border: 1px solid var(--hud-trim);
-  border-top-color: var(--hud-edge);
-  border-radius: 4px;
-  background: var(--hud-metal);
-  box-shadow: var(--hud-shadow);
-  font: 12px/15px ui-monospace, monospace;
-  font-variant-numeric: tabular-nums;
-}
-.debug-panel[hidden], .debug-panel [hidden] { display: none; }
-.debug-panel dt { color: var(--hud-muted); }
-.debug-panel dd { margin: 0; color: #f4e8ce; white-space: pre; }
-.debug-panel dd:first-of-type { color: #a9df9a; }
-.debug-panel dd:last-of-type { color: var(--hud-gold); }
+.hud-telemetry > :not([hidden]) { display: contents; }
+.hud-telemetry [hidden] { display: none; }
+.hud-telemetry span { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.hud-telemetry [data-field="debug-version"] { color: #eed5a6; }
 .match-score, .resource, .cooldown, .gold-amount { font-variant-numeric: tabular-nums; }
 
 .match-tools {
@@ -653,7 +642,7 @@
 }
 .rematch { padding: 7px 18px; }
 .shop-panel[hidden], .match-end[hidden] { display: none; }
-#hero-hud.game-ui-hidden > :is(.minimap, .glyph-button, .match-score, .quick-pause, .debug-panel,
+#hero-hud.game-ui-hidden > :is(.minimap, .glyph-button, .match-score, .match-status, .quick-pause,
   .match-tools, .sandbox-panel, .hero-console, .economy-dock, .match-end, .mobile-control-layer) { display: none; }
 body:has(#hero-hud.game-ui-hidden) #world-overlay { visibility: hidden; }
 
@@ -1513,7 +1502,6 @@ body:has(#hero-hud.game-ui-hidden) #world-overlay { visibility: hidden; }
 
 @media (max-width: 530px) {
   .hud-telemetry { top: 50px; }
-  .debug-panel { width: min(174px, 42vw); padding: 7px; font-size: 10px; }
   .economy-dock { top: 132px; }
   .sandbox-panel { top: 94px; width: min(230px, calc(100vw - min(174px, 42vw) - 32px)); }
 }

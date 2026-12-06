@@ -64,6 +64,18 @@ export function towerCanTank(state, hero, tower) {
   return tank.hp > pending + 2 * physicalDamage(state, tank, tower.attackDamage);
 }
 
+export function siegeScreen(state, hero, tower, allies, advanced) {
+  const tank = state.entities[tower.attackTargetId];
+  if (!tank?.alive || tank.type !== 'creep' || tank.team !== hero.team || !inTowerZone(tower, tank, 0)) return false;
+  const hit = physicalDamage(state, tank, tower.attackDamage);
+  const pending = state.projectiles.filter((shot) => shot.targetId === tank.id && !shot.isMiss)
+    .reduce((sum, shot) => sum + physicalDamage(state, tank, shot.damage), 0);
+  const backup = allies.some((creep) => creep !== tank && creep.kind === 'melee'
+    && inTowerZone(tower, creep, 0) && creep.hp > 2 * physicalDamage(state, creep, tower.attackDamage));
+  const reserve = tank.hp - pending;
+  return backup ? reserve > hit : reserve > (advanced ? 2.5 : 2) * hit;
+}
+
 export function survivesDive(state, hero, tower, point, elapsed, creepDamage) {
   const approach = distanceBetween(hero, point);
   const exit = Math.max(0, tower.attackRange + TOWER_BUFFER - distanceBetween(tower, point));

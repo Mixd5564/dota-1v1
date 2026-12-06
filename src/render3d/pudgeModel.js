@@ -354,6 +354,8 @@ export function animatePudge(rig, unit, time, speed, stride, attack) {
   const breath = Math.sin(time * 2.5);
   const hookAge = Math.max(0, time - (unit.hookLaunchedAt ?? -Infinity));
   const launch = hookAge < .12 ? Math.sin(hookAge / .12 * Math.PI / 2) : Math.max(0, 1 - (hookAge - .12) * 3.5);
+  const preparation = time - (unit.hookPreparingAt ?? -Infinity);
+  const drawHook = preparation >= 0 && preparation < .34 ? Math.min(1, preparation / .18) : 0;
   const biting = unit.casting?.kind === 'dismember';
   const bite = biting ? .52 + Math.sin(time * 21) * .32 : 0;
   rig.body.rotation.x = step * speed * .09 + bite * .10;
@@ -368,7 +370,7 @@ export function animatePudge(rig, unit, time, speed, stride, attack) {
   rig.flaps[1].rotation.z = -step * speed * .22;
   rig.arms[0].rotation.z = .08 + step * speed * .33 - 1.68 * attack + bite * 1.07;
   rig.arms[0].rotation.y = .10 - attack * .82 + bite * .32;
-  rig.arms[1].rotation.z = -.08 - step * speed * .32 + 1.47 * launch + bite * 1.16;
+  rig.arms[1].rotation.z = -.08 - step * speed * .32 - .65 * drawHook + 1.47 * launch + bite * 1.16;
   rig.arms[1].rotation.x = -.20 - launch * .49 - bite * .30;
   rig.heldHook.visible = !unit.hookInFlight;
 }

@@ -11,7 +11,7 @@ const TOGGLES = {
   rightClickDeny: 'Денай правым кликом (как в Dota 2)',
   quickcastHook: 'Быстрый каст Meat Hook (Q)',
   showEnemyTowerRange: 'Показывать радиус вражеской башни T1',
-  showDebugPanel: 'Показывать Debug (FPS, координаты, версия)',
+  showDebugPanel: 'Показывать Debug (версия, FPS, пинг)',
   showFpsCounter: 'Счётчик FPS',
 };
 const AUDIO_LEVELS = {

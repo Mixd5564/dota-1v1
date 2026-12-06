@@ -12,7 +12,7 @@ export const BOT_PROFILES = {
     lead: .86, harassInterval: 3.2, hookInterval: .7, runeLead: 8, shopInterval: .5, advanced: true,
   },
   unfair: {
-    think: .035, stride: 108, dodge: .035, farmPrediction: 3, farmMargin: 1, farmReach: 165, denyInterval: 0,
+    think: .035, stride: 108, dodge: .035, farmPrediction: 3, farmMargin: 1.025, farmReach: 185, denyInterval: 0,
     lead: 1, harassInterval: 2.4, hookInterval: .23, runeLead: 9, shopInterval: .25, advanced: true, elite: true,
   },
 };

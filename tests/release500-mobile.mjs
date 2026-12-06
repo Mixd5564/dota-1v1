@@ -3,7 +3,7 @@ import { once } from 'node:events';
 import { setTimeout as wait } from 'node:timers/promises';
 import WebSocket from 'ws';
 import { createGameServer } from '../server/index.js';
-import { WORLD } from '../src/engine/config.js';
+import { ITEM_CAST_RANGE, WORLD } from '../src/engine/config.js';
 import { laneToWorld, isWardPointWalkable } from '../src/engine/map.js';
 import { Camera } from '../src/render3d/camera3d.js';
 
@@ -205,7 +205,17 @@ export async function auditMobile({ send, evaluate, visible, click, pointFor, se
           await until(async () => !hero.joystick && !await visible('.mobile-stick'), 'Touchcancel left the joystick active');
 
           await resetUnits();
-          const target = () => camera.worldToScreen(enemy.x, enemy.y, 23);
+          async function aimAt(selector, world, range) {
+            const start = await pointFor(selector);
+            const from = camera.worldToScreen(hero.x, hero.y);
+            const dx = world.x - hero.x, dy = world.y - hero.y;
+            const distance = Math.hypot(dx, dy);
+            const direction = camera.worldToScreen(hero.x + dx / distance, hero.y + dy / distance);
+            const sx = direction.x - from.x, sy = direction.y - from.y;
+            const length = Math.hypot(sx, sy);
+            const reach = 7 + 29 * Math.min(1, distance / range);
+            return { x: start.x + sx / length * reach, y: start.y + sy / length * reach };
+          }
           if (pudge) {
             const hookSequence = state.hookSequence;
             await pressRight(ability('Q'), { x: width / 2, y: height / 2 }, { cancel: true });
@@ -224,10 +234,13 @@ export async function auditMobile({ send, evaluate, visible, click, pointFor, se
             } });
             await pauseForSnapshot();
             assert.equal(state.hookSequence, hookSequence, 'Releasing on cancel launched Hook');
-            await pressRight(ability('Q'), target(), { beforeRelease: () => shot(size, 'pudge-hook-aim') });
+            await pressRight(ability('Q'));
+            await pauseForSnapshot();
+            assert.equal(state.hookSequence, hookSequence, 'A tap launched Hook');
+            await pressRight(ability('Q'), await aimAt(ability('Q'), enemy, 90), { beforeRelease: () => shot(size, 'pudge-hook-aim') });
             await until(() => state.hookSequence === hookSequence + 1, 'Hook swipe did not launch exactly once');
             await resetUnits();
-            await pressRight(ability('R'), target());
+            await pressRight(ability('R'));
             await until(() => hero.casting?.kind === 'dismember' && hero.channelTargetId === enemy.id, 'Dismember did not target Dire');
             await click('.mobile-stop');
             await until(() => !hero.casting && !enemy.modifiers.dismembered, 'Stop left the Dismember target restrained');
@@ -241,7 +254,7 @@ export async function auditMobile({ send, evaluate, visible, click, pointFor, se
             left = point({ x: stickStart.x + 14, y: stickStart.y }, 1);
             await touch('touchMove', left);
             await until(() => hero.joystick, 'Joystick did not engage before the approach test');
-            await pressRight(ability('R'), target());
+            await pressRight(ability('R'));
             await until(() => hero.dismemberOrder === enemy.id, 'Out-of-range Dismember did not queue an approach');
             await wait(230);
             assert.equal(hero.dismemberOrder, enemy.id, 'Held joystick replaced the approach');
@@ -265,30 +278,26 @@ export async function auditMobile({ send, evaluate, visible, click, pointFor, se
           await touch('touchCancel');
           left = undefined;
           await resetUnits();
-          await pressRight(item(1));
-          await pressRight(item(2));
-          await pressRight(item(1));
-          assert.ok(!hero.modifiers.cyclone, 'Item tap between Eul taps accidentally self-cast it');
-          await pressRight(item(1));
-          await until(() => hero.modifiers.cyclone?.self, 'Double-tap Eul did not self-cast');
+          await pressRight('[data-quick-item="1"]');
+          await until(() => hero.modifiers.cyclone?.self, 'Quick-slot Eul tap did not self-cast');
           hero.inventory[1].cooldown = 0;
           await resetUnits();
-          await pressRight(item(1), target());
+          await pressRight(item(1), await aimAt(item(1), enemy, ITEM_CAST_RANGE.cyclone));
           await until(() => enemy.modifiers.cyclone?.attackerId === hero.id, 'Enemy Eul missed the selected hero');
           await resetUnits();
-          const blink = camera.worldToScreen(hero.x - 138, hero.y);
+          const blink = await aimAt(item(0), { x: hero.x - 138, y: hero.y }, ITEM_CAST_RANGE.blink_dagger);
           const beforeBlink = hero.x;
           await pressRight(item(0), blink);
           await until(() => hero.x < beforeBlink - 50, 'Blink did not move to the aimed point');
           await resetUnits();
           const wardPoint = [45, 70, 90, 110].map((dy) => ({ x: hero.x - 30, y: hero.y + dy })).find(({ x, y }) => isWardPointWalkable(x, y));
           assert.ok(wardPoint);
-          await pressRight(item(4), camera.worldToScreen(wardPoint.x, wardPoint.y));
+          await pressRight(item(4), await aimAt(item(4), wardPoint, ITEM_CAST_RANGE.observer_ward));
           await until(() => state.wards.some(({ team }) => team === hero.team), 'Ward swipe did not place a ward');
           const tree = state.trees.find((tree) => tree.alive && Math.hypot(tree.x - hero.x, tree.y - hero.y) < 280);
           assert.ok(tree, 'No nearby tree to exercise Tango');
           const tangoCharges = hero.inventory[3].charges;
-          await pressRight(item(3), camera.worldToScreen(tree.x, tree.y));
+          await pressRight(item(3), await aimAt(item(3), tree, ITEM_CAST_RANGE.tango));
           await until(() => !tree.alive && hero.inventory[3].charges === tangoCharges - 1, 'Tango did not target the tree');
           await resetUnits();
           const tower = state.entities.radiantT1;
@@ -302,8 +311,7 @@ export async function auditMobile({ send, evaluate, visible, click, pointFor, se
           Object.assign(hero.tpSlot, { charges: 1, cooldown: 0 });
           await pauseForSnapshot();
           await pressRight('.tp-slot');
-          await pressRight('.tp-slot');
-          await until(() => hero.tpChannel?.targetId === 'radiantFountain', 'Double tap TP did not select the fountain');
+          await until(() => hero.tpChannel?.targetId === 'radiantFountain', 'TP tap did not select the fountain');
           await click('.mobile-stop');
 
           await click('.shop-toggle');

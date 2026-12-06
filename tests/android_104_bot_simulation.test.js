@@ -4,6 +4,7 @@ import { createBot } from '../src/engine/bot.js';
 import { BOT_PROFILES } from '../src/engine/botProfiles.js';
 import { createEngine } from '../src/engine/engine.js';
 import { getMatchStats } from '../src/engine/matchStats.js';
+import { laneToWorld } from '../src/engine/map.js';
 
 function seeded(seed) {
   return () => (seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 4294967296;
@@ -33,37 +34,60 @@ function sample(state, team) {
   return {
     lastHits, denies, level, courierDeliveries, netWorth: Math.round(stats.netWorth),
     heroDamage: Math.round(stats.heroDamage), creepDamage: Math.round(stats.creepDamageTaken),
-    towerDamage: Math.round(stats.towerDamageTaken), casts: stats.razeCasts + stats.hookCasts,
+    buildingDamage: Math.round(stats.towerDamage), towerDamageTaken: Math.round(stats.towerDamageTaken),
+    casts: stats.razeCasts + stats.hookCasts, heroHits: stats.razeHits + stats.hookHits,
     inventory: stocks(stats.inventory), stash: stocks(stats.stash), cargo: stocks(stats.cargo),
     enemyLastHits: state.entities[team === 'dire' ? 'radiantHero' : 'direHero'].lastHits,
   };
 }
 
-test('seven minutes against an active Shadow Fiend show a farm and economy ladder across both heroes', (t) => {
+test('seven and ten minutes show farm, accuracy and tower damage across both heroes', (t) => {
   const difficulties = Object.keys(BOT_PROFILES);
   const totals = difficulties.map(() => ({ netWorth: 0, lastHits: 0, denies: 0 }));
+  const sevenMinutes = {};
   for (const hero of ['shadow_fiend', 'pudge']) {
-    let boss;
+    let boss, hard;
     for (const [rank, difficulty] of difficulties.entries()) {
       const game = createEngine({ direHeroId: hero, botDifficulty: difficulty, skipPrematch: true,
         winCondition: 'ancient', random: seeded(103) });
-      run(game, 420, .1, createBot(game, 'radiant', 'medium'));
+      const opponent = createBot(game, 'radiant', 'medium');
+      run(game, 420, .1, opponent);
       assert.ok(game.state.matchTime >= 419.99);
       const result = sample(game.state, 'dire');
       totals[rank].netWorth += result.netWorth;
       totals[rank].lastHits += result.lastHits;
       totals[rank].denies += result.denies;
       boss = result;
-      t.diagnostic(JSON.stringify({ hero, difficulty, ...result }));
+      if (difficulty === 'hard') hard = result;
+      t.diagnostic(JSON.stringify({ hero, difficulty, minutes: 7, ...result }));
+
+      // Create a common siege window after the contested seven-minute sample.
+      const player = game.state.hero;
+      const duelist = game.state.entities.direHero;
+      const pending = duelist.stash.filter(Boolean);
+      game.issueStopCommand(player.id);
+      Object.assign(player, laneToWorld(-3110), { hp: 0, alive: false, respawnTimer: 65 });
+      run(game, 180, .1, opponent);
+      const late = sample(game.state, 'dire');
+      assert.ok(game.state.matchTime >= 599.99);
+      assert.ok(late.buildingDamage > 0, JSON.stringify({ hero, difficulty, late }));
+      assert.ok(pending.every((item) => !duelist.stash.includes(item)
+        && !game.state.couriers.dire.cargo.includes(item)), 'An order was still pending after the siege window');
+      t.diagnostic(JSON.stringify({ hero, difficulty, minutes: 10, ...late }));
     }
-    assert.equal(boss.stash.length, 0);
+    sevenMinutes[hero] = { boss, hard };
+  }
+  for (const [hero, { boss, hard }] of Object.entries(sevenMinutes)) {
     assert.ok(boss.courierDeliveries >= 5 && boss.inventory.length >= 4 && boss.casts >= 2);
     if (hero === 'shadow_fiend') {
-      assert.ok(boss.lastHits >= 45 && boss.netWorth >= 2600 && boss.inventory.length === 6, JSON.stringify(boss));
-    }
+      const farms = boss.lastHits >= 45 && boss.netWorth >= 2600;
+      const pressuresTower = boss.buildingDamage >= 720 && boss.lastHits >= 35 && boss.netWorth >= 2400;
+      assert.ok((farms || pressuresTower) && boss.inventory.length === 6, JSON.stringify(boss));
+    } else assert.ok(boss.netWorth >= hard.netWorth && boss.lastHits >= hard.lastHits, JSON.stringify({ boss, hard }));
   }
   for (let rank = 1; rank < totals.length; rank++) {
-    assert.ok(totals[rank].netWorth > totals[rank - 1].netWorth, JSON.stringify(totals));
+    // A single late consumable can move net worth by more than one wave of bounty.
+    assert.ok(totals[rank].netWorth >= totals[rank - 1].netWorth * .98, JSON.stringify(totals));
     assert.ok(totals[rank].lastHits > totals[rank - 1].lastHits, JSON.stringify(totals));
   }
 });

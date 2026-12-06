@@ -6,6 +6,7 @@ import { getNextAffordableQuickbuyItem, getQuickbuyComponents } from './quickbuy
 const BOOTS = ['power_treads', 'phase_boots', 'arcane_boots'];
 const COMBINED = ['kaya_and_sange', 'sange_and_yasha', 'yasha_and_kaya'];
 const INVENTORY_STORAGE = ['inventory', 'backpack'];
+const STARTER_COMPONENTS = ['iron_branch', 'circlet', 'gauntlets', 'slippers', 'mantle'];
 export const BOT_SHOP_ITEMS = Object.freeze(Object.keys(ITEMS).filter((id) => id !== 'quelling_blade'));
 
 export function createBotShop(engine, hero, profile) {
@@ -16,7 +17,6 @@ export function createBotShop(engine, hero, profile) {
   const easy = profile.farmPrediction === 0;
   const startingBand = pudge ? 'bracer' : 'wraith_band';
   const start = easy ? ['tango', 'faerie_fire', 'iron_branch', 'circlet']
-    : pudge && profile.elite ? ['tango', 'circlet', 'gauntlets', 'faerie_fire']
     : profile.advanced ? ['tango', 'faerie_fire', 'iron_branch',
       'circlet', pudge ? 'gauntlets' : 'slippers']
       : ['tango', 'faerie_fire', 'iron_branch', 'iron_branch'];
@@ -25,7 +25,7 @@ export function createBotShop(engine, hero, profile) {
       : ['phase_boots', 'blink_dagger', 'cyclone', 'kaya_and_sange'])
     : (againstPudge ? ['phase_boots', 'cyclone', 'blink_dagger', 'kaya'] : ['power_treads', 'yasha', 'blink_dagger', 'yasha_and_kaya']);
   const boughtAt = new Map();
-  let opening = true, nextShopAt = -Infinity, goal;
+  let opening = true, nextShopAt = -Infinity, goal, lastMagicDamage = 0, magicPressure = 0, nextSaleAt = 600;
 
   function buy(id, complete = false) {
     if (!BOT_SHOP_ITEMS.includes(id)) return false;
@@ -50,12 +50,12 @@ export function createBotShop(engine, hero, profile) {
     return Boolean(cheapest && engine.sellItem(hero.id, cheapest.slot, cheapest.storage));
   }
 
-  function rank(id, owned, health) {
+  function rank(id, owned, health, ahead) {
     const spec = ITEMS[id];
     const has = (target) => owned.includes(target);
     if (id === 'bottle') return profile.elite ? 110 : 106;
     if (id === 'magic_stick') {
-      if (!profile.advanced || !has('bottle') || has('magic_wand')) return 0;
+      if (has('magic_wand') || (!profile.advanced || !has('bottle')) && magicPressure < 200) return 0;
       return profile.elite && owned.length <= 4 ? 109 : 97;
     }
     if (spec.charges != null || id === 'iron_branch' || spec.recipeFor) return 0;
@@ -68,10 +68,14 @@ export function createBotShop(engine, hero, profile) {
       if (BOOTS.some(has) || !has('boots')) return 0;
       return id === upgrades[0] ? 88 : 0;
     }
-    if (id === 'magic_wand') return has('magic_stick') ? 96 : 0;
+    if (id === 'magic_wand') return has('magic_stick') ? (magicPressure >= 200 ? 109 : 96) : 0;
     if (id === startingBand) return profile.advanced && has('circlet') ? (pudge && profile.elite ? 114 : 111) : 99;
-    if (id === 'blink_dagger') return pudge ? 79 : againstPudge ? 66 : 53;
-    if (id === 'cyclone') return pudge ? 52 : againstPudge ? 80 : 67;
+    if (id === 'blink_dagger') return ahead ? (pudge ? 106 : 84) : pudge ? 79 : againstPudge ? 66 : 53;
+    if (id === 'cyclone') {
+      if (pudge) return 52;
+      if (ahead) return 105;
+      return hero.abilities.requiem ? 87 : againstPudge ? 80 : 67;
+    }
     if (id === AGHANIM.shard.id) return hero.level >= 7 && !hero.hasAghsShard ? (pudge ? 69 : 64) : 0;
     if (id === AGHANIM.scepter.id) return hero.level >= 10 ? (pudge ? 74 : 75) : 0;
     if (COMBINED.includes(id)) {
@@ -104,7 +108,6 @@ export function createBotShop(engine, hero, profile) {
       if (health < .38 && threat && (has('bottle') || has('boots'))) supplies.push(['faerie_fire', 95]);
       if (profile.elite && threat && has('boots') && hero.gold > 425) supplies.push(['blood_grenade', 130]);
       if (threat && missingMana > 100 && hero.mana < 70 && !has('bottle')) supplies.push(['enchanted_mango', 85]);
-      if (threat && !againstPudge && has('bottle') && has('boots') && hero.gold > 420) supplies.push(['infused_raindrops', 150]);
     }
     for (const [id, interval] of supplies) {
       if (has(id) || state.matchTime - (boughtAt.get(id) ?? -Infinity) < interval) continue;
@@ -116,6 +119,7 @@ export function createBotShop(engine, hero, profile) {
   return {
     shiftClock(delta) {
       nextShopAt += delta;
+      nextSaleAt += delta;
       for (const [id, time] of boughtAt) boughtAt.set(id, time + delta);
     },
     prepareDelivery(pending) {
@@ -123,9 +127,12 @@ export function createBotShop(engine, hero, profile) {
         .sort((a, b) => ITEMS[b.id].cost - ITEMS[a.id].cost)[0];
       if (blocked) makeSpace(blocked, getQuickbuyComponents(goal, []), true);
     },
-    update(health, threat) {
+    update(health, threat, rival) {
       if (state.matchTime < nextShopAt) return;
       nextShopAt = state.matchTime + profile.shopInterval;
+      const damage = state.matchStats[hero.team].magicHeroDamageTaken;
+      magicPressure = magicPressure * Math.exp(-profile.shopInterval / 75) + Math.max(0, damage - lastMagicDamage);
+      lastMagicDamage = damage;
       if (opening) {
         for (const id of start) buy(id);
         opening = false;
@@ -136,6 +143,15 @@ export function createBotShop(engine, hero, profile) {
       const owned = getAvailableItems(hero, state);
       const ids = owned.map((item) => item.id);
       const has = (id) => ids.includes(id);
+      if (state.matchTime >= nextSaleAt && owned.length >= 7) {
+        nextSaleAt = state.matchTime + 25;
+        const keep = (goal && getRecipeComponents(goal, ids)) || [];
+        for (const storage of ['backpack', 'inventory']) {
+          const slot = hero[storage].findIndex((item) => item && STARTER_COMPONENTS.includes(item.id)
+            && !keep.includes(item.id) && !isItemReserved(hero, item, state));
+          if (slot >= 0 && engine.sellItem(hero.id, slot, storage)) return;
+        }
+      }
       if (easy) {
         for (const id of ['boots', startingBand]) {
           if (!has(id) && hero.gold >= getItemPrice(hero, id, state, true)) {
@@ -146,14 +162,25 @@ export function createBotShop(engine, hero, profile) {
         buySupplies(has, health, threat);
         return;
       }
+      if (magicPressure >= 230 && (has('boots') || BOOTS.some(has)) && !has('infused_raindrops')
+        && state.matchTime - (boughtAt.get('infused_raindrops') ?? -Infinity) >= 200
+        && hero.gold >= ITEMS.infused_raindrops.cost + (pudge ? 220 : 180) && buy('infused_raindrops')) return;
       if (!profile.advanced && (has('boots') || BOOTS.some(has)) && hero.inventory.includes(null)) {
         if (!has('magic_stick') && !has('magic_wand')) buy('magic_stick');
-        if (!has('infused_raindrops')) buy('infused_raindrops');
+        if (!has('infused_raindrops') && !boughtAt.has('infused_raindrops') && !againstPudge
+          && hero.gold >= ITEMS.infused_raindrops.cost + 800) buy('infused_raindrops');
       }
-      if (!goal || has(goal) || rank(goal, ids, health) === 0) {
-        const choices = profile.advanced ? BOT_SHOP_ITEMS : ['bottle', 'boots', startingBand, 'power_treads', 'phase_boots', 'magic_wand'];
-        goal = choices.filter((id) => !has(id)).map((id) => [id, rank(id, ids, health)])
-          .sort((a, b) => b[1] - a[1]).find(([, score]) => score > 0)?.[0];
+      const ahead = profile.advanced && state.matchTime > 255 && (state.score[hero.team] > state.score[enemy.team]
+        || rival && hero.level >= rival.level + 2);
+      const choices = profile.advanced ? BOT_SHOP_ITEMS
+        : ['bottle', 'boots', startingBand, 'power_treads', 'phase_boots', 'magic_stick', 'magic_wand'];
+      const ranked = choices.filter((id) => !has(id)).map((id) => [id, rank(id, ids, health, ahead)])
+        .sort((a, b) => b[1] - a[1]);
+      const [best, score] = ranked[0] ?? [];
+      const current = goal && !has(goal) ? rank(goal, ids, health, ahead) : 0;
+      const comboReady = best === 'cyclone' && !pudge && hero.abilities.requiem;
+      if (!current || (ahead || magicPressure >= 200 || comboReady) && score >= current + 10) {
+        goal = score > 0 ? best : null;
       }
       if (goal) {
         const recipe = getRecipeComponents(goal, ids) ?? [];

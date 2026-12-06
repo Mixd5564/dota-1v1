@@ -138,7 +138,9 @@ export function animatePudgeRig(rig, actor, unit, time, dt, travel, attack, cycl
   const cleave = left ? cut : 0, windup = left ? draw : 0;
   const sweep = left ? 0 : cut, pullback = left ? 0 : draw;
   const hookAge = time - (unit.hookLaunchedAt ?? -Infinity);
-  const hookWindup = smooth(hookAge, -.023, .034) * (1 - smooth(hookAge, .034, .110));
+  const preparation = time - (unit.hookPreparingAt ?? -Infinity);
+  const drawingHook = smooth(preparation, 0, .17) * (1 - smooth(preparation, .27, .38));
+  const hookWindup = Math.max(drawingHook, smooth(hookAge, -.023, .034) * (1 - smooth(hookAge, .034, .110)));
   const throwPulse = smooth(hookAge, .032, .105) * (1 - smooth(hookAge, .14, .40));
   const heapAge = mods.fleshHeap ? mods.fleshHeap.duration - mods.fleshHeap.remaining : 1;
   const brace = smooth(heapAge, -.035, .075) * (1 - smooth(heapAge, .10, .36));

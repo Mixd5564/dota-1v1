@@ -1,30 +1,20 @@
 import { getSellPrice, isInBaseShop, isItemReserved, ITEMS } from '../engine/items.js';
 import { isPudge } from '../engine/heroes/pudge.js';
 import { canCastPudge } from '../engine/heroes/pudgeCombat.js';
-import { biteTarget, canSelfCastItem, nearestVisibleEnemyHero, selfCastItem } from '../input/abilityAim.js';
+import { nearestVisibleEnemyHero } from '../input/abilityAim.js';
 import { canCastTp } from '../engine/tp.js';
 import { JOYSTICK_DEADZONE } from '../engine/touchControls.js';
-import { findTreeAt, TANGO_RANGE } from '../engine/trees.js';
-import { nearbyTrees } from '../engine/treeSpatial.js';
-import { isEntityVisible, isPointVisible } from '../engine/vision.js';
 import { fullscreenElement, supportsFullscreen, toggleFullscreen } from './fullscreen.js';
 import { itemDescriptionText } from './shop.js';
 import { bindPress, DOUBLE_TAP_INTERVAL, movedBeyondTap, outsideViewport, touchFeedback } from './mobileInput.js';
 import { MOBILE_ICONS } from './mobileIcons.js';
+import { getItemIcon, setIcon } from './icons.js';
+import { AIM_RADIUS, ITEM_MODES, aimPoint, aimVector, castMobileAim, itemUnavailable, mobileTreeTarget, mobileUnitTarget, quickItemSlots } from './mobileAim.js';
 import { minimapToWorld } from './minimap.js';
 
 const STICK_RADIUS = 38;
 const ORDER_INTERVAL = 36;
 const COMMAND_GRACE = 180;
-const ITEM_MODES = {
-  blink_dagger: 'blinkPlacement', blood_grenade: 'grenadePlacement', cyclone: 'cycloneTarget',
-  observer_ward: 'wardPlacement', ward_sentry: 'wardPlacement',
-  iron_branch: 'treePlacement', quelling_blade: 'treeTarget', tango: 'treeTarget',
-};
-const PLACE_COMMAND = {
-  blinkPlacement: 'issueBlinkCommand', grenadePlacement: 'issueGrenadeCommand',
-  wardPlacement: 'issueWardCommand', treePlacement: 'issuePlantCommand',
-};
 const STORAGE = { inventory: 'Инвентарь', backpack: 'Рюкзак', stash: 'Стеш' };
 
 export function createMobileControls(root, surface, engine, camera, hud) {
@@ -39,6 +29,10 @@ export function createMobileControls(root, surface, engine, camera, hud) {
       <button type="button" class="mobile-pause" aria-label="Пауза">${MOBILE_ICONS.pause}</button>
       <button type="button" class="mobile-pack" aria-label="Управление вещами">${MOBILE_ICONS.pack}<span>Вещи</span></button>
       <div class="mobile-stick" aria-hidden="true" hidden><i></i></div>
+      <div class="mobile-stick mobile-aim-stick" aria-hidden="true" hidden><i></i></div>
+      <div class="mobile-quick-items" hidden>
+        ${Array.from({ length: 3 }, () => '<button type="button" data-quick-item hidden><img alt=""><span></span><b></b></button>').join('')}
+      </div>
       <div class="mobile-cancel" aria-hidden="true" hidden><span>×</span><small>Отмена</small></div>
       <section class="mobile-item-menu" aria-label="Управление предметом" hidden>
         <header><strong></strong><button type="button" data-item-close aria-label="Закрыть">×</button></header>
@@ -70,13 +64,18 @@ export function createMobileControls(root, surface, engine, camera, hud) {
   });
   const stick = layer.querySelector('.mobile-stick');
   const knob = stick.querySelector('i');
+  const aimStick = layer.querySelector('.mobile-aim-stick');
+  const aimKnob = aimStick.querySelector('i');
+  const quickItems = layer.querySelector('.mobile-quick-items');
+  const quickButtons = [...quickItems.children];
   const cancel = layer.querySelector('.mobile-cancel');
   const itemMenu = layer.querySelector('.mobile-item-menu');
   const destination = itemMenu.querySelector('select');
   const sell = itemMenu.querySelector('[data-item-sell]');
   const move = itemMenu.querySelector('[data-item-move]');
   let mobile = false, portrait = false, observedHero, wasPlayable = false;
-  let movement, pan, aim, lastTap, lastConsumable, managed, cancelBounds, minimapBounds;
+  let movement, pan, aim, pendingRaze, lastConsumable, managed, cancelBounds, minimapBounds;
+  let quickSignature, quickSlots = [];
   let nextOrder = -Infinity, followAt = 0, exploringMap = false;
   const playable = () => mobile && !portrait && !hud.menuOpen && !hud.settingsOpen
     && !engine.paused && !engine.state.matchResult;
@@ -239,16 +238,17 @@ export function createMobileControls(root, surface, engine, camera, hud) {
     cancelBounds = minimapBounds = undefined;
     const previous = aim;
     aim = null;
-    if (cancelled) lastTap = null;
+    if (cancelled) pendingRaze = null;
     if (previous?.button.hasPointerCapture(previous.id)) previous.button.releasePointerCapture(previous.id);
     if (previous?.mode === 'tp') minimap?.classList.remove('tp-map-aiming');
     cancel.classList.remove('is-targeted');
     cancel.hidden = true;
+    aimStick.hidden = true;
   }
   function reset() {
     stopMovement();
     stopPan();
-    lastTap = null;
+    pendingRaze = null;
     lastConsumable = null;
     exploringMap = false;
     followAt = 0;
@@ -257,7 +257,7 @@ export function createMobileControls(root, surface, engine, camera, hud) {
     root.classList.remove('mobile-items-open');
   }
   function stickOrder(now) {
-    if (!movement || sampleHeroBusy()) return;
+    if (!movement || pendingRaze || sampleHeroBusy()) return;
     const hero = movement.hero;
     if (movement.approachAt) {
       if (now < movement.approachAt || hero.hasAimedOrder || hero.dismemberOrder || hero.itemOrder || hero.wardOrder || hero.treeOrder) return;
@@ -345,34 +345,74 @@ export function createMobileControls(root, surface, engine, camera, hud) {
     });
   }
 
+  function drawQuickItems(hero, active) {
+    if (!active) {
+      if (!quickItems.hidden) quickItems.hidden = true;
+      return;
+    }
+    const signature = hero.inventory.map((item) => item?.id).join('|');
+    if (signature !== quickSignature) {
+      quickSignature = signature;
+      quickSlots = quickItemSlots(hero.inventory);
+      quickButtons.forEach((button, index) => {
+        button.hidden = quickSlots[index] === undefined;
+        button.dataset.quickItem = quickSlots[index] ?? '';
+        if (!button.hidden) button.setAttribute('aria-label', ITEMS[hero.inventory[quickSlots[index]].id].name);
+      });
+    }
+    const empty = quickSlots.length === 0;
+    if (quickItems.hidden !== empty) quickItems.hidden = empty;
+    for (const [index, slot] of quickSlots.entries()) {
+      const button = quickButtons[index];
+      const item = hero.inventory[slot];
+      const [icon, charges, cooldown] = button.children;
+      setIcon(icon, getItemIcon(item));
+      button.classList.toggle('is-cooling', itemUnavailable(item));
+      const count = item.charges ?? '';
+      if (charges.textContent !== String(count)) charges.textContent = count;
+      const seconds = Math.ceil(Math.max(item.cooldown || 0, item.backpackCooldown || 0));
+      const remaining = seconds || '';
+      if (cooldown.textContent !== String(remaining)) cooldown.textContent = remaining;
+    }
+  }
+
   root.addEventListener('pointerdown', (event) => {
     if (!combatReady() || aim || event.button !== 0) return;
-    const button = event.target.closest('.ability-icon,[data-item-slot],.tp-slot');
+    const button = event.target.closest('.ability-icon,[data-item-slot],[data-quick-item],.tp-slot');
     if (!button || button.disabled || hud.inspectedUnit) return;
     const ability = button.closest('[data-slot]')?.dataset.slot;
     const hero = engine.state.hero;
     const pudge = isPudge(hero);
     hud.dismissDescriptions();
     const tp = button.classList.contains('tp-slot');
-    const slot = tp ? null : Number(button.dataset.itemSlot);
+    const slot = tp ? null : Number(button.dataset.quickItem ?? button.dataset.itemSlot);
     const item = hero.inventory[slot];
     if (ability === 'P' || (!ability && !item && !tp)) return;
     if (tp && !canCastTp(engine.state, hero)) return;
     const directional = ability && (pudge ? 'QR' : 'QWE').includes(ability);
-    const mode = ability ? directional && (!pudge || canCastPudge(engine.state, hero, ability))
-      && (pudge ? ability === 'Q' ? 'hook' : 'bite' : 'raze') : tp ? 'tp' : ITEM_MODES[item.id];
-    if (!canSelfCastItem(mode) || mode !== lastTap?.mode || slot !== lastTap.slot || item !== lastTap.item) lastTap = null;
+    if (directional && pudge && !canCastPudge(engine.state, hero, ability)) return;
+    const mode = ability ? directional && (pudge ? ability === 'Q' ? 'hook' : 'bite' : 'raze')
+      : tp ? 'tp' : ITEM_MODES[item.id];
     touchFeedback(button);
-    if (!mode && !ability) {
-      const time = performance.now();
-      const consumable = item.id === 'salve' || item.id === 'clarity';
-      if (consumable && item === lastConsumable?.item && time - lastConsumable.time <= DOUBLE_TAP_INTERVAL) return;
-      if (engine.useItem(hero.id, slot) === true && consumable) lastConsumable = { item, time };
+    if (!mode) {
+      if (ability) engine.castAbility(hero.id, ability);
+      else {
+        const time = performance.now();
+        const consumable = item.id === 'salve' || item.id === 'clarity';
+        if (consumable && item === lastConsumable?.item && time - lastConsumable.time <= DOUBLE_TAP_INTERVAL) return;
+        if (engine.useItem(hero.id, slot) === true && consumable) lastConsumable = { item, time };
+      }
+      event.preventDefault();
       return;
     }
-    aim = { id: event.pointerId, button, ability, item, slot, mode,
-      startX: event.clientX, startY: event.clientY, dragged: false };
-    cancel.hidden = !mode;
+    const { clientX: x, clientY: y } = event;
+    aim = { id: event.pointerId, button, ability, item, slot, mode, startX: x, startY: y,
+      bottomGap: camera.height - y, pointer: { x, y } };
+    cancel.hidden = false;
+    aimStick.hidden = false;
+    aimStick.classList.remove('is-engaged');
+    aimStick.style.transform = `translate3d(${x}px,${Math.min(y, camera.height - AIM_RADIUS - 7)}px,0)`;
+    aimKnob.style.transform = 'translate3d(0,0,0)';
     if (mode === 'tp') minimap?.classList.add('tp-map-aiming');
     button.setPointerCapture(event.pointerId);
     event.preventDefault();
@@ -380,87 +420,25 @@ export function createMobileControls(root, surface, engine, camera, hud) {
   root.addEventListener('pointermove', (event) => {
     if (aim?.id !== event.pointerId) return;
     if (outsideViewport(event.clientX, event.clientY, camera.width, camera.height)) return endAim(true);
-    aim.dragged ||= movedBeyondTap(aim, event.clientX, event.clientY);
-    if (aim.dragged) {
-      aim.pointer ??= {};
-      aim.pointer.x = event.clientX;
-      aim.pointer.y = event.clientY;
-    }
-    if (aim.mode) cancel.classList.toggle('is-targeted', overCancel(event.clientX, event.clientY));
+    aim.pointer.x = event.clientX;
+    aim.pointer.y = event.clientY;
+    const { dx, dy, aimed } = aimVector(aim, event.clientX, event.clientY);
+    aimKnob.style.transform = `translate3d(${dx * AIM_RADIUS}px,${dy * AIM_RADIUS}px,0)`;
+    aimStick.classList.toggle('is-engaged', aimed);
+    aimStick.style.setProperty('--stick-angle', `${Math.atan2(dx, -dy)}rad`);
+    cancel.classList.toggle('is-targeted', overCancel(event.clientX, event.clientY));
   });
-  function targetedTree(point, state) {
-    if (!point) return null;
-    const tree = findTreeAt(state.trees, point.x, point.y, 26);
-    return tree && (!tree.isPlanted || isPointVisible(state, state.hero.team, tree.x, tree.y)) ? tree : null;
-  }
-  function applyAim(current, event) {
-    const { item, slot, mode, ability } = current;
-    const { state } = engine;
-    const hero = state.hero;
-    const { clientX: x, clientY: y } = event;
-    if (outsideViewport(x, y, camera.width, camera.height)) {
-      lastTap = null;
-      return;
-    }
-    const dragged = current.dragged || movedBeyondTap(current, x, y);
-    if (mode && overCancel(x, y)) {
-      lastTap = null;
-      return;
-    }
-    if (mode === 'hook') {
-      const target = dragged ? camera.screenToWorld(x, y) : nearestVisibleEnemyHero(state);
-      return target ? engine.issueHookCommand(hero.id, target.x, target.y) : engine.castAbility(hero.id, 'Q');
-    }
-    if (mode === 'bite') {
-      const target = dragged ? biteTarget(state, camera, { x, y }, true) : nearestVisibleEnemyHero(state);
-      return target && engine.issueDismemberCommand(target.id, hero.id);
-    }
-    if (ability) {
-      if (!dragged || mode === 'raze') return engine.castAbility(hero.id, ability);
-      return;
-    }
-    if (mode === 'tp') {
-      if (!canCastTp(state, hero)) return;
-    } else {
-      if (hero.inventory[slot] !== item) return;
-      if (engine.useItem(hero.id, slot) !== mode || !mode) return;
-    }
-    if (!dragged && canSelfCastItem(mode)) {
-      const time = performance.now();
-      if (lastTap?.mode === mode && lastTap.slot === slot && lastTap.item === item
-        && time - lastTap.time <= DOUBLE_TAP_INTERVAL) {
-        lastTap = null;
-        return selfCastItem(engine, mode, slot);
-      }
-      lastTap = { mode, slot, item, time };
-      return;
-    }
-    lastTap = null;
-    if (!dragged && item?.id === 'tango') {
-      let nearest, range = TANGO_RANGE;
-      for (const tree of nearbyTrees(state.trees, hero.x - range, hero.y - range, hero.x + range, hero.y + range)) {
-        const distance = Math.hypot(tree.x - hero.x, tree.y - hero.y);
-        if (tree.alive && distance <= range && (!tree.isPlanted || isPointVisible(state, hero.team, tree.x, tree.y))) {
-          nearest = tree;
-          range = distance;
-        }
-      }
-      if (nearest) engine.issueTangoCommand(slot, nearest.id, hero.id);
-      return;
-    }
-    if (!dragged) return;
-    const point = (mode === 'tp' && mapPoint(x, y)) || camera.screenToWorld(x, y);
-    if (mode === 'tp') return engine.issueTpCommand(point.x, point.y, hero.id);
-    if (mode === 'treeTarget') {
-      const tree = targetedTree(point, state);
-      if (tree) return engine[item.id === 'tango' ? 'issueTangoCommand' : 'issueQuellingCommand'](slot, tree.id, hero.id);
-    } else if (mode === 'cycloneTarget') {
-      const valid = (unit) => (unit.type === 'hero' || unit.type === 'neutral') && unit.team !== hero.team && unit.alive
-        && !unit.modifiers.cyclone && isEntityVisible(state, hero.team, unit);
-      const target = camera.pick(x, y, valid) ?? state.units.find((unit) =>
-        valid(unit) && Math.hypot(unit.x - point.x, unit.y - point.y) <= unit.radius + 22);
-      if (target) return engine.issueCycloneCommand(slot, target.id, hero.id);
-    } else return engine[PLACE_COMMAND[mode]]?.(slot, point.x, point.y, hero.id);
+
+  function applyAim(current, { clientX: x, clientY: y }) {
+    return castMobileAim(engine, camera, current, x, y, {
+      cancelled: outsideViewport(x, y, camera.width, camera.height) || overCancel(x, y),
+      tpPoint: current.mode === 'tp' ? mapPoint(x, y) : null,
+      aimRaze(point, ability) {
+        pendingRaze = { angle: point.angle, ability, expires: performance.now() + 850 };
+        engine.issueFaceCommand(engine.state.hero.id, point.x, point.y);
+        return true;
+      },
+    });
   }
   for (const type of ['pointerup', 'pointercancel', 'lostpointercapture']) {
     root.addEventListener(type, (event) => {
@@ -513,28 +491,50 @@ export function createMobileControls(root, surface, engine, camera, hud) {
       wasPlayable = active;
       if (layer.hidden === active) layer.hidden = !active;
       if (!active) return;
-      if (!combatReady()) {
+      const ready = combatReady();
+      drawQuickItems(hero, ready && !hud.inspectedUnit);
+      if (!ready) {
+        pendingRaze = null;
         stopMovement();
         stopPan();
         if (aim) endAim(true);
-      } else stickOrder(now);
+      } else {
+        if (pendingRaze) {
+          const delta = pendingRaze.angle - hero.angle;
+          if (now >= pendingRaze.expires) pendingRaze = null;
+          else if (Math.abs(Math.atan2(Math.sin(delta), Math.cos(delta))) < .055) {
+            engine.castAbility(hero.id, pendingRaze.ability);
+            pendingRaze = null;
+          }
+        } else stickOrder(now);
+      }
       if (hero.alive && !pan && !exploringMap && now >= followAt) camera.follow(hero.x, hero.y, dt);
       drawItemMenu();
     },
     get pointer() { return aim?.pointer; },
-    get tpMapPoint() { return aim?.mode === 'tp' && aim.pointer ? mapPoint(aim.pointer.x, aim.pointer.y) : null; },
+    get worldAim() {
+      if (!aim) return null;
+      const { x, y } = aim.pointer;
+      const vector = aimVector(aim, x, y);
+      if (aim.mode === 'tp' && vector.aimed) {
+        const point = mapPoint(x, y);
+        return point ?? aimPoint(camera, engine.state.hero, aim, vector);
+      }
+      return aimPoint(camera, engine.state.hero, aim, vector);
+    },
     get itemAim() { return aim?.mode && !aim.ability ? aim : null; },
-    get abilityAim() { return aim?.mode && !aim.description ? aim.ability : null; },
+    get abilityAim() { return aim?.ability ?? null; },
     get targetId() {
-      if (aim?.mode !== 'cycloneTarget' || !aim.pointer) return null;
+      if (aim?.mode !== 'cycloneTarget' && aim?.mode !== 'bite') return null;
+      const vector = aimVector(aim, aim.pointer.x, aim.pointer.y);
       const { state } = engine;
-      return camera.pick(aim.pointer.x, aim.pointer.y,
-        (unit) => (unit.type === 'hero' || unit.type === 'neutral') && unit.team !== state.hero.team && unit.alive
-          && !unit.modifiers.cyclone && isEntityVisible(state, state.hero.team, unit))?.id ?? null;
+      const target = vector.aimed ? mobileUnitTarget(state, aim.mode, aimPoint(camera, state.hero, aim, vector))
+        : aim.mode === 'bite' ? nearestVisibleEnemyHero(state) : state.hero;
+      return target?.id ?? null;
     },
     get rangeHover() {
       return aim?.item && aim.mode ? { itemIndex: aim.slot } : null;
     },
-    treeTarget(point) { return aim?.mode === 'treeTarget' ? targetedTree(point, engine.state) : null; },
+    treeTarget(point) { return aim?.mode === 'treeTarget' ? mobileTreeTarget(engine.state, aim, point) : null; },
   };
 }

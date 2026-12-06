@@ -48,15 +48,23 @@ export function createBotMapPlan(state, hero, vision, moveTo, profile) {
       return false;
     },
     farmCamp({ urgent, waveApproaching, lane, health, rivalNearby }, fight) {
-      if (!profile.farmPrediction || !camp || urgent || rivalNearby || health < (activeCamp ? .44 : .66)
-        || (!activeCamp && hero.mana < hero.maxMana * .25)) {
+      const razeClear = profile.advanced && hero.projectileSpeed;
+      if (!profile.advanced || !camp || urgent || rivalNearby || health < (activeCamp ? .44 : .66)
+        || (!activeCamp && (razeClear ? hero.level < 5 || hero.mana < Math.min(hero.maxMana * .4, 150)
+          : hero.mana < hero.maxMana * .25))) {
         activeCamp = false;
         return false;
       }
       if (!activeCamp && state.matchTime < checkCampAt) return false;
-      const travel = (distanceBetween(hero, camp) + distanceBetween(camp, lane))
-        / toWorldSpeed(getMoveSpeed(hero));
-      if (!activeCamp && travel > (profile.elite ? 16 : 13)) return false;
+      const speed = toWorldSpeed(getMoveSpeed(hero));
+      const returnTime = distanceBetween(camp, lane) / speed;
+      const travel = distanceBetween(hero, camp) / speed + returnTime;
+      const available = state.nextWaveAt - state.matchTime + 9;
+      if (razeClear && activeCamp && available < returnTime + 1
+        || !activeCamp && (travel > (profile.elite ? 16 : razeClear ? 13 : 15) || razeClear && travel + 4 > available)) {
+        activeCamp = false;
+        return false;
+      }
       const targets = vision.camp(camp.id)
         .sort((a, b) => (a.hp + distanceBetween(hero, a) * .5) - (b.hp + distanceBetween(hero, b) * .5));
       if (waveApproaching && (!activeCamp || !targets.some((unit) => unit.hp < 130))) {
