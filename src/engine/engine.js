@@ -4,7 +4,7 @@ import { getFrostAttackTimeFactor, syncAttackCooldown } from './attributes.js';
 import { createBot } from './bot.js';
 import { checkMatchResult, createGameState } from './gameState.js';
 import { respawnHero, updateCombat } from './combat.js';
-import { boostCourier, commandCourierDeliver, updateCouriers } from './courier.js';
+import { boostCourier, collectStash, commandCourierDeliver, updateCouriers } from './courier.js';
 import { toggleDayNight, updateDayNight } from './dayNight.js';
 import { drawCreepAggro, dropCreepAggro, limitCreepDisplacement, removeDeadCreeps, separateCreeps, updateWaves } from './creeps.js';
 import { aggroNeutralCamp, removeDeadNeutrals, spawnNeutralCamps, updateNeutralSpawns } from './neutrals.js';
@@ -666,7 +666,10 @@ export function createEngine({ seed, random = createSeededRandom(seed), botEnabl
     sandboxSpawnNeutrals: sandboxAction(() => spawnNeutralCamps(state, random)),
     sandboxJumpTo: (id) => {
       if (state.mode !== 'sandbox' || paused) return false;
-      const point = state.map.structures.find((entry) => entry.id === id);
+      const runeIndex = ['riverNorth', 'riverSouth'].indexOf(id);
+      const point = state.map.runeSpots[runeIndex]
+        ?? state.map.structures.find((entry) => entry.id === id)
+        ?? state.map.camps.find((entry) => entry.id === id);
       if (!point) return false;
       finishTp(state, state.hero);
       halt(state.hero);
@@ -745,6 +748,7 @@ export function createEngine({ seed, random = createSeededRandom(seed), botEnabl
       hero.quickbuyTarget = null;
       quickbuySignals.delete(hero);
     },
+    collectStash: (heroId = state.hero.id) => !paused && !state.matchResult && collectStash(state, getHero(heroId)),
     sellItem: sell,
     moveItem: (heroId, from, to) => moveItem(state, getHero(heroId), from, to),
     useItem: (heroId, slotIndex) => useItem(state, getHero(heroId), slotIndex),

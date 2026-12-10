@@ -1,10 +1,11 @@
 import * as T from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { WORLD } from '../engine/config.js';
-import { map, laneToWorld } from '../engine/map.js';
+import { map, laneToWorld, bankSegments, worldToLane } from '../engine/map.js';
 import { elevationToWorldY, STAIR_STEPS } from './coords.js';
 import { makeSurfaceTextures } from './terrainTextures.js';
 import { disposeTintedMaterial } from './models3d.js';
+const riverRunes = map.runeSpots.map(({ x, y }) => Math.round(worldToLane(x, y).across));
 const waterColor = `
   vec2 p = vec2(mapUv.x, 1. - mapUv.y) * ${WORLD.width}.;
   float along = (p.x - p.y) * .70710678;
@@ -18,7 +19,7 @@ const waterColor = `
   diffuseColor.rgb += crest * mix(vec3(.024,.043,.039), vec3(.018,.034,.054), nightMix);
   diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.38,.57,.53), foam * .58);
   for (int i = 0; i < 2; i++) {
-    float reach = length(vec2(along, across - (i == 0 ? -360. : 360.)));
+    float reach = length(vec2(along, across - (i == 0 ? ${riverRunes[0]}. : ${riverRunes[1]}.)));
     float ring = smoothstep(.67, 1., sin(reach * .32 - rippleTime * 2.4));
     diffuseColor.rgb += vec3(.033,.077,.109) * ring * (1. - smoothstep(8., 37., reach));
   }
@@ -32,6 +33,13 @@ const waterColor = `
     float fog = mist * (1. - smoothstep(.05, 1., shallows));
     diffuseColor.rgb += gleam * hair + vec3(.037,.062,.081) * wake;
     diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.11,.18,.20), fog * (.19 + terrainDetail * .045));
+  }
+  if (terrainDetail > 1.) {
+    float ribbons = sin(across * .046 - along * .084 - rippleTime * 1.7 + waves * .37);
+    float shimmer = smoothstep(.71, 1., ribbons) * smoothstep(.28, 1., waves);
+    float reflection = (1. - smoothstep(.42, 1., abs(along) / ${map.riverHalfWidth}.))
+      * (.32 + .68 * cos(across * .008 - rippleTime * .15) * cos(across * .008 - rippleTime * .15));
+    diffuseColor.rgb += mix(vec3(.18,.115,.045), vec3(.064,.12,.19), nightMix) * reflection * shimmer;
   }
   diffuseColor.a += foam * .14;
 `;
@@ -50,7 +58,7 @@ const terrainNoise = `
   }
 `;
 
-const landColor = ({ side, along: campAlong, across: campAcross }) => `
+const landColor = (camps) => `
   vec2 p = vec2(mapUv.x - .5, .5 - mapUv.y) * ${WORLD.width}.;
   float along = (p.x - p.y) * .70710678;
   float across = (p.x + p.y) * .70710678;
@@ -60,7 +68,7 @@ const landColor = ({ side, along: campAlong, across: campAcross }) => `
   float path = 1. - smoothstep(fringe - 24., fringe + 20., abs(across));
   vec3 meadow;
   vec3 track;
-  ${side < 0 ? `
+  ${camps[0].side < 0 ? `
     meadow = mix(vec3(.058,.22,.123), vec3(.15,.43,.207), patches);
     meadow = mix(meadow, vec3(.35,.25,.079), smoothstep(.68,.95,ruts) * .38);
     track = mix(vec3(.26,.16,.07), vec3(.47,.33,.17), patches * .6 + ruts * .4);
@@ -83,7 +91,7 @@ const landColor = ({ side, along: campAlong, across: campAcross }) => `
     float slabEdge = max(center.x*.96, center.y) + min(center.x, center.y) * (.22 + chip*.36);
     float slab = 1. - smoothstep(.39, .51, slabEdge);
     float tileMask = (1. - smoothstep(67., 98., abs(across))) * smoothstep(.03, .44, chip);
-    vec3 stone = ${side < 0 ? 'mix(vec3(.31,.27,.19),vec3(.59,.51,.36),chip)' :
+    vec3 stone = ${camps[0].side < 0 ? 'mix(vec3(.31,.27,.19),vec3(.59,.51,.36),chip)' :
       'mix(vec3(.13,.105,.13),vec3(.32,.259,.26),chip)'};
     float curb = 1. - smoothstep(3., 12., abs(abs(across) - 87. - 6.*ruts));
     float bevel = smoothstep(.33,.46,slabEdge) * slab;
@@ -97,9 +105,11 @@ const landColor = ({ side, along: campAlong, across: campAcross }) => `
     }
   }
   diffuseColor.rgb *= mix(meadow, track, path);
-  vec2 campOffset = vec2((along - ${campAlong}.) / 128., (across - ${campAcross}.) / 99.);
-  float clearing = 1. - smoothstep(.69, 1.27, length(campOffset) + ruts * .22);
-  diffuseColor.rgb = mix(diffuseColor.rgb, track * ${side < 0 ? '.72' : '.68'} * (.81 + patches*.26), clearing * .92);
+  ${camps.map((camp) => `{
+    vec2 campOffset = vec2((along - ${camp.along}.) / ${camp.halfAlong}., (across - ${camp.across}.) / ${camp.halfAcross}.);
+    float clearing = 1. - smoothstep(.69, 1.20, length(campOffset) + ruts * .18);
+    diffuseColor.rgb = mix(diffuseColor.rgb, track * ${camp.side < 0 ? '.73' : '.70'} * (.91 + patches*.26), clearing * .90);
+  }`).join('')}
 `;
 
 const courtyard = `
@@ -161,7 +171,7 @@ export function makeTerrain(scene, mask) {
           '#include <color_fragment>\n' +
           'if(any(lessThan(mapUv,vec2(0.)))||any(greaterThan(mapUv,vec2(1.))))discard;' +
           (water ? waterColor
-            : land ? landColor(map.camps.find((camp) => camp.faction === kind)) : court ? courtyard : '') +
+            : land ? landColor(map.camps.filter((camp) => camp.faction === kind)) : court ? courtyard : '') +
           'diffuseColor.rgb=mix(diffuseColor.rgb, diffuseColor.rgb*vec3(.08,.13,.23)+vec3(.008,.013,.025),texture2D(visibility,mapUv).a);',
         );
       if (water) shader.fragmentShader = shader.fragmentShader.replace('#include <normal_fragment_maps>', `
@@ -206,7 +216,7 @@ export function makeTerrain(scene, mask) {
     return mesh;
   }
 
-  function floor(a, b, l, r, height, mat, name) {
+  function floor(a, b, l, r, height) {
     const points = [], uv = [];
     for (const [along, across] of [[a, l], [a, r], [b, r], [b, l]]) {
       const { x, y } = laneToWorld(along, across);
@@ -218,7 +228,12 @@ export function makeTerrain(scene, mask) {
     geo.setAttribute('uv', new T.Float32BufferAttribute(uv, 2));
     geo.setIndex([0, 1, 2, 0, 2, 3]);
     geo.computeVertexNormals();
-    mount(geo, mat, name);
+    return geo;
+  }
+
+  function mountFloors(floors, mat, name) {
+    mount(mergeGeometries(floors), mat, name);
+    for (const geometry of floors) geometry.dispose();
   }
 
   function block({ along, across, length, width, base, height, tint, tileSize }) {
@@ -260,7 +275,7 @@ export function makeTerrain(scene, mask) {
     for (const geo of blocks) geo.dispose();
   }
 
-  function cliff(side, left, right, mat, boundary = bank, low = -10, high = top, name = 'River cliff') {
+  function cliff(side, left, right, boundary = bank, low = -10, high = top) {
     const positions = [], uv = [], colors = [], indices = [];
     const segments = Math.ceil((right - left) / 35);
     const palette = side < 0 ? [0xbfc6b3, 0xd9d7c6, 0xb9cbb6, 0xe7e4d7]
@@ -316,48 +331,59 @@ export function makeTerrain(scene, mask) {
         height: side < 0 ? 6 : 7 + col % 2, tint: colorAt(col + 1), tileSize: 96,
       }));
     }
-    masonryBatch(blocks, mat, name, false);
+    return blocks;
   }
 
-  floor(-bank, bank, -extent, extent, -10, surface(0x536866, 'riverbed', 'stone'), 'Riverbed');
-  floor(-bank, bank, -extent, extent, 0, surface(0x328c9b, 'water', 'water'), 'River');
+  mount(floor(-bank, bank, -extent, extent, -10), surface(0x536866, 'riverbed', 'stone'), 'Riverbed');
+  mount(floor(-bank, bank, -extent, extent, 0), surface(0x328c9b, 'water', 'water'), 'River');
+  const outerGround = new T.MeshBasicMaterial({ color: 0x26312c, side: T.DoubleSide });
+  mount(floor(-extent - 1200, extent + 1200, -extent - 1200, extent + 1200, -125),
+    outerGround, 'Ground beyond perimeter', { pickable: false });
   const masonry = surface(0xffffff, 'masonry', 'stone', { vertexColors: true });
   const architecture = new T.MeshStandardMaterial({ vertexColors: true, flatShading: true, roughness: .82 });
   surfaces.set(architecture, 'stone');
   for (const s of [-1, 1]) {
     const rockFace = surface(0xffffff, 'cliff', s < 0 ? 'limestone' : 'basalt', { vertexColors: true });
-    const { riverAlong, highAlong, halfWidth: w } = s < 0 ? map.radiantStairs : map.direStairs;
+    const centerRamp = s < 0 ? map.radiantStairs : map.direStairs;
+    const flankRamps = map.sideRamps.filter(({ riverAlong }) => riverAlong * s > 0);
+    const ramps = [flankRamps[0], centerRamp, flankRamps[1]];
     const biome = s < 0 ? 'radiant' : 'dire';
     const land = surface(0xffffff, biome, s < 0 ? 'turf' : 'ash');
-    for (const [l, r] of [[-extent, -w], [w, extent]]) {
-      floor(riverAlong, s * map.baseApproach, l, r, top, land, biome + ' bank');
-      const span = extent - bank;
-      cliff(s, Math.max(l, -span), Math.min(r, span), rockFace);
+    const banks = bankSegments(ramps, extent);
+    const floors = banks.map(([l, r]) => floor(centerRamp.riverAlong, s * map.baseApproach, l, r, top));
+    for (const { highAlong, across, halfWidth } of ramps) {
+      floors.push(floor(highAlong, s * map.baseApproach, across - halfWidth, across + halfWidth, top));
     }
-    floor(highAlong, s * map.baseApproach, -w, w, top, land, biome + ' mid');
+    mountFloors(floors, land, biome + ' bank');
+    const span = extent - bank;
+    masonryBatch(banks.flatMap(([l, r]) => cliff(s, Math.max(l, -span), Math.min(r, span))),
+      rockFace, biome + ' river cliff', false);
     const base = map.baseRamps[s < 0 ? 0 : 1];
-    for (const [l, r] of [[-extent, -base.halfWidth], [base.halfWidth, extent]]) {
-      floor(base.riverAlong, s * extent, l, r, upper, land, biome + ' base flank');
-      const span = extent - map.baseApproach;
-      cliff(s, Math.max(l, -span), Math.min(r, span), rockFace, map.baseApproach, top, upper, biome + ' base cliff');
-    }
+    const baseFlanks = bankSegments([base], extent);
+    mountFloors(baseFlanks.map(([l, r]) => floor(base.riverAlong, s * extent, l, r, upper)), land, biome + ' base flank');
+    const baseSpan = extent - map.baseApproach;
+    masonryBatch(baseFlanks.flatMap(([l, r]) =>
+      cliff(s, Math.max(l, -baseSpan), Math.min(r, baseSpan), map.baseApproach, top, upper)),
+    rockFace, biome + ' base cliff', false);
     const court = surface(s < 0 ? 0xa39c7c : 0x645266, biome + 'court', 'stone');
-    floor(base.highAlong, s * extent, -base.halfWidth, base.halfWidth, upper, court, biome + ' base court');
-    const depth = Math.abs(highAlong - riverAlong) / STAIR_STEPS;
+    mount(floor(base.highAlong, s * extent, -base.halfWidth, base.halfWidth, upper), court, biome + ' base court');
     const treadColors = s < 0 ? [0xb9a68c, 0xa89b80, 0xa4a681, 0xc2ad93]
       : [0x696068, 0x7d6a70, 0x665d65, 0x715b60];
     const treads = [], parapets = [];
-    for (let i = 0; i < STAIR_STEPS; i++) {
-      const along = riverAlong + s * (i + .5) * depth;
-      const height = elevationToWorldY((i + 1) / STAIR_STEPS);
-      treads.push(block({ along, across: 0, length: depth, width: w * 2, base: -1,
-        height: height + 1, tint: treadColors[i % treadColors.length] }));
-    }
-    for (const flank of [-1, 1]) {
-      for (let i = 0; i < 4; i++) {
-        parapets.push(block({ along: riverAlong + s * (i + .5) * depth * 2, across: flank * (w + 8),
-          length: depth * 2 - .35, width: 16, base: -1, height: top + 8 + (i % 3) * 2,
-          tint: treadColors[(i + 1) % treadColors.length] }));
+    for (const { riverAlong, highAlong, across, halfWidth } of ramps) {
+      const depth = Math.abs(highAlong - riverAlong) / STAIR_STEPS;
+      for (let i = 0; i < STAIR_STEPS; i++) {
+        const along = riverAlong + s * (i + .5) * depth;
+        const height = elevationToWorldY((i + 1) / STAIR_STEPS);
+        treads.push(block({ along, across, length: depth, width: halfWidth * 2, base: -1,
+          height: height + 1, tint: treadColors[i % treadColors.length] }));
+      }
+      for (const flank of [-1, 1]) {
+        for (let i = 0; i < 4; i++) {
+          parapets.push(block({ along: riverAlong + s * (i + .5) * depth * 2, across: across + flank * (halfWidth + 8),
+            length: depth * 2 - .35, width: 16, base: -1, height: top + 8 + (i % 3) * 2,
+            tint: treadColors[(i + 1) % treadColors.length] }));
+        }
       }
     }
     masonryBatch(treads, masonry, biome + ' stairs', true);
@@ -453,6 +479,7 @@ export function makeTerrain(scene, mask) {
       }
       for (const geometry of geometries) geometry.dispose();
       perimeterStone.dispose();
+      outerGround.dispose();
       fog.dispose();
     },
     update(time, fogChanged, night = 0) {

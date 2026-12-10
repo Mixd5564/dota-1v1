@@ -3,6 +3,7 @@ import { getAttackPoint, getFrostAttackTimeFactor } from '../engine/attributes.j
 import { animateActorModel, HERO_MODEL_SCALE } from './actorModels.js';
 import { isCourierFlying } from '../engine/courier.js';
 import { animatePudge } from './pudgeModel.js';
+import { animateNeutral } from './neutralModels.js';
 import { animatePudgeRig } from './pudgeRig.js';
 import { setGlbWingProgress } from './glbHeroLoader.js';
 import { shadowFiendArms, shadowFiendCast } from './shadowFiendRig.js';
@@ -124,6 +125,9 @@ export function animateActor(actor, unit, time, cycloneLift = 0, state) {
   mesh.rotation.x += ((moving ? Math.max(-.25, Math.min(.25, Math.sin(turn) * 3)) : 0) - mesh.rotation.x) * blend;
   if (unit.modifiers?.cyclone) mesh.rotation.y += time * 8;
   if (unit.type === 'creep') mesh.position.y += Math.abs(Math.sin(actor.stride)) * speed * 4;
+  if (unit.type === 'neutral') {
+    mesh.position.y += animateNeutral(mesh, time, actor.phase, { unit, speed, stride: actor.stride, attack });
+  }
   actor.lift = (actor.lift || 0) + ((ultimate ? progress * (24 + Math.sin(time * 48) * 3) : 0) - (actor.lift || 0)) * blend;
   mesh.position.y += actor.lift;
   if (unit.type === 'courier') {

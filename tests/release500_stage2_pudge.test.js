@@ -352,7 +352,7 @@ test('version, author metadata, engine isolation and 75 protected SHA-256 digest
   const text = (file) => read(file).toString('utf8');
   const pkg = JSON.parse(text('package.json')), lock = JSON.parse(text('package-lock.json'));
   assert.deepEqual([GAME_VERSION, pkg.version, lock.version, lock.packages[''].version, CHANGELOG[0].version],
-    Array(5).fill('5.0.0'));
+    Array(5).fill('5.1.0'));
   assert.equal(pkg.author, 'Mixd');
   assert.match(text('index.html'), /<meta name="author" content="Mixd">/);
   assert.doesNotMatch(text('index.html').split('<body>')[1], /Mixd/i);

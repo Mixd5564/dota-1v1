@@ -11,7 +11,7 @@ import { terrainHeight } from './coords.js';
 import { makeTerrain } from './terrain3d.js';
 import { model, heights, tintModel, warmHeroTints, animateTower, disposeModel,
   TOWER_CRYSTAL_Y, INVISIBILITY_STEPS } from './models3d.js';
-import { animateNeutral, createNeutralModel, neutralHeights } from './neutralModels.js';
+import { createNeutralModel, neutralHeights } from './neutralModels.js';
 import { animateActor } from './animations3d.js';
 import { HERO_MODEL_SCALE, LANE_CREEP_MODEL_SCALE, setActorLow } from './actorModels.js';
 import { loadModel } from './modelLoader.js';
@@ -66,10 +66,10 @@ export function createRenderer(canvas, fog, camera) {
     if (lastNight === night) return;
     lastNight = night;
     for (const [color, day, dark] of lighting) color.lerpColors(day, dark, night);
-    sun.intensity = 2.4 - night * (mapDetail === 2 ? 1.46 : 1.19);
-    hemi.intensity = 1.68 - night * .31;
-    scene.fog.near = 920 - night * 120;
-    scene.fog.far = 1570 - night * 185;
+    sun.intensity = (mapDetail === 2 ? 2.78 : 2.4) - night * (mapDetail === 2 ? 1.88 : 1.22);
+    hemi.intensity = (mapDetail ? 1.56 : 1.78) - night * (mapDetail === 2 ? .39 : .24);
+    scene.fog.near = (mapDetail ? 845 : 970) - night * 90;
+    scene.fog.far = (mapDetail ? 1480 : 1660) - night * 144;
   }
   function centerShadows() {
     const texel = shadowSpan / sun.shadow.mapSize.x;
@@ -209,7 +209,7 @@ export function createRenderer(canvas, fog, camera) {
     environment.setStoneMaps(terrain.architecture);
     environment.setDetail(next > 0, next === 2);
     gl.toneMapping = next === 2 ? T.ACESFilmicToneMapping : T.NoToneMapping;
-    gl.toneMappingExposure = 1.13;
+    gl.toneMappingExposure = 1.04;
     lastNight = undefined;
   }
   async function precompile(state, beforeCompile) {
@@ -218,9 +218,11 @@ export function createRenderer(canvas, fog, camera) {
     const heroIds = new Set([state.radiantHeroId, state.direHeroId]);
     const [wardAsset] = await Promise.all([loadModel('ward', heights.ward), ...[...heroIds].map(preloadHeroModel)]);
     if (generation !== warmupGeneration) return;
+    applyMapGraphics(graphics);
+    environment.update(state);
+    const neutralPreviews = Object.keys(neutralHeights).map(createNeutralModel);
     await beforeCompile();
     if (generation !== warmupGeneration) return;
-    applyMapGraphics(graphics);
     for (const actor of actors.values()) removeActor(actor);
     actors.clear();
     renderedHero = null;
@@ -245,11 +247,7 @@ export function createRenderer(canvas, fog, camera) {
     const ward = model({ team: 'radiant' }, 'ward', false);
     if (wardAsset) ward.add(wardAsset);
     preview.add(ward, model({ sentry: true }, 'ward', false));
-    for (const variant of Object.keys(neutralHeights)) {
-      const mesh = createNeutralModel(variant);
-      mesh.position.set(point.x, terrainHeight(point.x, point.y), point.y - 60);
-      preview.add(mesh);
-    }
+    preview.add(...neutralPreviews);
     for (const mesh of preview.children) {
       mesh.position.set(point.x, terrainHeight(point.x, point.y) + 10, point.y - 42);
     }
@@ -289,7 +287,7 @@ export function createRenderer(canvas, fog, camera) {
       updateAccentLights(state);
       creepBatches.begin(camera.view, Boolean(graphics.shadows));
       for (const mesh of preview.children) {
-        if (mesh.userData.rig?.laneCreep) creepBatches.add(mesh);
+        if (mesh.userData.rig?.laneCreep || mesh.userData.instancedNeutral) creepBatches.add(mesh);
       }
       creepBatches.finish();
       gl.compile(scene, camera.view);
@@ -407,7 +405,7 @@ export function createRenderer(canvas, fog, camera) {
       updateLighting(night);
       const { x, y } = camera.focus;
       if (sun.castShadow && (gl.shadowMap.needsUpdate || renderedHero !== state.hero
-        || state.matchTime - shadowTime >= 1 / (graphics?.preset === 'medium' ? 20 : 24)
+        || state.matchTime - shadowTime >= 1 / (graphics?.preset === 'medium' ? 16 : 24)
         || Math.abs(x - shadowX) + Math.abs(y - shadowY) >= 24)) {
         centerShadows();
         gl.shadowMap.needsUpdate = true;
@@ -457,7 +455,7 @@ export function createRenderer(canvas, fog, camera) {
               const fall = rig?.pudgeSkin ? T.MathUtils.smoothstep(fade, 0, .74) : fade;
               a.mesh.rotation.z = fall * 1.4;
               a.mesh.position.y = terrainHeight(u.x, u.y) + (rig?.pudgeSkin ? fall * 15 - fade * 5 : -fade * 12);
-              if (rig?.laneCreep) creepBatches.add(a.mesh);
+              if (rig?.laneCreep || a.mesh.userData.instancedNeutral) creepBatches.add(a.mesh);
               continue;
             }
           }
@@ -490,11 +488,10 @@ export function createRenderer(canvas, fog, camera) {
           a.hit.matrixAutoUpdate = false;
           actors.set(u, a);
           // Picking manages its own matrices. The render and shadow passes only need the model.
-          if (!rig?.laneCreep) scene.add(a.mesh);
+          if (!rig?.laneCreep && !mesh.userData.instancedNeutral) scene.add(a.mesh);
         }
         const rig = a.mesh.userData.rig, t = state.matchTime,
           offset = u.type === 'hero' ? 2 + 2 * Math.sin(t * 3)
-            : u.type === 'neutral' ? animateNeutral(a.mesh, t, a.phase)
             : a.key === 'rune' ? 3 + Math.sin(t * 2.8) * 3 : 0;
         const cyclone = u.modifiers?.cyclone;
         const lift = cyclone ? Math.min(1, (cyclone.duration - cyclone.remaining) / 0.18, cyclone.remaining / 0.22)
@@ -522,7 +519,7 @@ export function createRenderer(canvas, fog, camera) {
           tintModel(a.mesh, tint, opacityStep);
         }
         if ((!u.structure && a.key !== 'ward' && a.key !== 'rune') || cyclone) animateActor(a, u, t, lift, state);
-        if (rig?.laneCreep) creepBatches.add(a.mesh);
+        if (rig?.laneCreep || a.mesh.userData.instancedNeutral) creepBatches.add(a.mesh);
         if (rig?.glb) a.top = a.height + rig.flight.position.y * a.mesh.scale.y;
         if (u.type === 'courier') a.top = a.mesh.position.y - ground + a.height;
         if (u.structure) animateTower(a.mesh, t, night);

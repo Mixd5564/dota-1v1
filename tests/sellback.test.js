@@ -178,6 +178,8 @@ for (const side of ['radiant', 'dire']) {
     physicalHit(game, state.entities[enemy + 'Hero'], hero);
     assert.ok(current().every((item) => item.fullSellTimer === 0));
     const gold = hero.gold;
+    assert.equal(applyCommand(game, side, 'sellItem', [0, 'stash']), false);
+    place(game, hero, courier.base);
     assert.ok(applyCommand(game, side, 'sellItem', [0, 'stash']));
     assert.equal(hero.gold - gold, ITEMS.circlet.cost / 2);
   });

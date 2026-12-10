@@ -330,6 +330,17 @@ export function effects(scene) {
         sparks.spray(p, t, 0x8ddaff, 23, 80, 68);
         continue;
       }
+      if (p.id === 'warStomp' || p.id === 'intimidate' || p.id === 'purge') {
+        const color = { warStomp: 0xf6a951, intimidate: 0xf0ad63, purge: 0xc18aff }[p.id];
+        const radius = p.radius ?? 54;
+        fade(mark(p, radius * (.15 + .85 * t), color, ring, 4), remaining);
+        if (p.id === 'intimidate' || p.id === 'purge') {
+          const echo = fade(mark(p, radius * (.16 + .57 * t), color, arc, 12 + t * 26), remaining * .72);
+          echo.rotation.y = t * 2;
+        }
+        sparks.spray(p, t, color, 12, radius * .55, 60);
+        continue;
+      }
       if (p.id === 'neutral_heal' || p.id === 'neutral_frost') {
         const heal = p.id === 'neutral_heal', age = Math.max(0, t);
         const color = heal ? 0x7aff96 : 0xa3ddff;
@@ -488,6 +499,10 @@ export function effects(scene) {
         fade(mark(u, u.radius + 3, 0x9ddaec, ring, 5), .7);
         sparks.spray(u, (state.matchTime + 100) % 1, 0xb9edff, 8, 24, 34);
       }
+      const aura = u.variant === 'centaurCourser' && u.modifiers.cloakAura ? 0x9cdca8
+        : u.variant === 'alphaWolf' && u.modifiers.packleadersAura ? 0xffb644
+          : u.variant === 'satyrMindstealer' && u.modifiers.manaAura ? 0x89bfff : null;
+      if (aura) fade(mark(u, 25 + beat * 3, aura, ring, 3), .42);
       if (u.variant === 'koboldForeman' && u.modifiers.neutralSpeedAura) {
         fade(mark(u, 24 + Math.sin(state.matchTime * 4) * 2, 0xffcf5a), .81);
       }

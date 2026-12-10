@@ -2,7 +2,7 @@ import * as T from 'three';
 import { WORLD } from '../engine/config.js';
 import { laneToWorld, map } from '../engine/map.js';
 import { campBlocker } from '../engine/neutrals.js';
-import { isEntityVisible } from '../engine/vision.js';
+import { isEntityVisible, isPointVisible } from '../engine/vision.js';
 import { terrainDecalHeight, terrainHeight } from './coords.js';
 import { hoverRanges, mapRanges } from './rangeGeometry.js';
 
@@ -154,9 +154,14 @@ export function createRangeIndicators(scene) {
   });
   return function draw(state, options, { active, hover, alt, treeAim, itemAim }) {
     for (const { camp, group, edge } of boxes) {
-      group.visible = Boolean(active && (alt || itemAim?.mode === 'wardPlacement'));
-      if (group.visible) edge.material.color.setHex(campBlocker(state, camp,
-        (unit) => isEntityVisible(state, state.hero.team, unit)) ? 0xff5448 : 0xd4ee61);
+      const showBlocker = alt || itemAim?.mode === 'wardPlacement';
+      const nearby = camp.tier === 'medium' && (state.hero.x - camp.x) ** 2 + (state.hero.y - camp.y) ** 2 < 420 ** 2;
+      group.visible = Boolean(active && (showBlocker || nearby && isPointVisible(state, state.hero.team, camp.x, camp.y)));
+      if (group.visible) {
+        const color = showBlocker ? (campBlocker(state, camp,
+          (unit) => isEntityVisible(state, state.hero.team, unit)) ? 0xff5448 : 0xd4ee61) : 0x9b7e4f;
+        edge.material.color.setHex(color);
+      }
     }
     const aim = itemAim ?? treeAim;
     const abilityRanges = active ? hoverRanges(state.hero, aim ? { itemIndex: aim.slot } : hover) : [];

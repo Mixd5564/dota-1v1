@@ -67,7 +67,10 @@ test('buy and sell validate gold and slots and preserve passive stats', () => {
   assert.equal(hero.inventory.length, 6);
   for (let i = 0; i < 3; i++) assert.equal(buyItem(id, 'iron_branch'), true);
   assert.ok(hero.backpack.every((item) => item?.id === 'iron_branch'));
-  assert.equal(buyItem(id, 'tango'), false);
+  assert.equal(buyItem(id, 'tango'), true);
+  assert.equal(hero.stash[0].id, 'tango');
+  for (let i = 1; i < hero.stash.length; i++) assert.equal(buyItem(id, 'iron_branch'), true);
+  assert.equal(buyItem(id, 'faerie_fire'), false);
   assert.equal(sellItem(id, 6), false);
 });
 

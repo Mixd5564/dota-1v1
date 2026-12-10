@@ -313,6 +313,69 @@ test('a live Rot voice ramps in and out over 45 ms before stopping', async () =>
   assert.deepEqual(stops, [1.045, undefined]);
 });
 
+test('Meat Hook stops its own flight or impact voice on return, death, reset and match end', async () => {
+  const { context, starts } = mockContext();
+  const createGain = context.createGain.bind(context);
+  context.createGain = () => {
+    const node = createGain();
+    node.disconnect = () => { node.disconnected = true; };
+    Object.assign(node.gain, {
+      setValueAtTime(value) { this.value = value; }, cancelAndHoldAtTime() {},
+      linearRampToValueAtTime(value, when) { this.ramp = { value, when }; },
+    });
+    return node;
+  };
+  const createSource = context.createBufferSource.bind(context);
+  context.createBufferSource = () => Object.assign(createSource(), {
+    stop(when) { this.stops ??= []; this.stops.push(when); },
+    disconnect() { this.disconnected = true; },
+  });
+  const manager = createSoundManager({
+    createContext: () => context,
+    fetchSound: async () => ({ ok: true, arrayBuffer: async () => new ArrayBuffer(4) }),
+  });
+  await manager.unlock();
+  await manager.preload(['pudge']);
+  const caster = { alive: true };
+  const entities = { radiantHero: caster };
+  const hook = { id: 'hook-1', casterId: 'radiantHero', team: 'radiant' };
+  const events = (id) => [{ id, team: 'radiant', audibleForRadiant: true }];
+  const visible = () => true;
+  const playEvents = (id, hooks, active = true) => manager.playEvents(id ? events(id) : [], entities, visible, active, hooks);
+  function finishVoice(source) {
+    assert.equal(source.loop, false);
+    assert.deepEqual(source.stops, [context.currentTime + .045]);
+    assert.deepEqual(source.destination.gain.ramp, { value: 0, when: context.currentTime + .045 });
+    source.onended();
+    assert.ok(source.disconnected && source.destination.disconnected);
+  }
+  playEvents('hook_launch', [hook]);
+  playEvents('hook_hit', [hook]);
+  assert.equal(starts.length, 2);
+  finishVoice(starts[0]);
+  context.currentTime = 1;
+  playEvents('hook_return', []);
+  finishVoice(starts[1]);
+  assert.equal(starts.length, 2);
+  playEvents('hook_launch', []);
+  assert.equal(starts.length, 2);
+
+  for (const [id, stop] of [
+    ['death', (projectile) => { caster.alive = false; playEvents(null, [projectile]); caster.alive = true; }],
+    ['interruption', () => playEvents(null, [])],
+    ['match end', (projectile) => playEvents(null, [projectile], false)],
+    ['sandbox reset', () => manager.reset()],
+    ['menu', () => manager.reset()],
+  ]) {
+    const projectile = { ...hook, id };
+    playEvents('hook_launch', [projectile]);
+    const source = starts.at(-1);
+    stop(projectile);
+    finishVoice(source);
+  }
+  assert.equal(starts.length, 7);
+});
+
 test('a late WAV is cached once without replaying the cue after mute', async () => {
   const { context, starts, stopped } = mockContext();
   let reply;

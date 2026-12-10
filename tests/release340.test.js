@@ -28,7 +28,7 @@ function strike(engine, target, damage, attacker = engine.state.hero) {
 }
 
 test('v3.4.0 adds two ascending bases and a fountain spawn for each hero and courier', () => {
-  assert.equal(CHANGELOG.find(({ version }) => version === '3.4.0')?.type, 'minor');
+  assert.equal(CHANGELOG.some(({ version }) => version === '3.4.0'), false);
   const engine = setup({ skipPrematch: true });
   const { state } = engine;
   const expected = [

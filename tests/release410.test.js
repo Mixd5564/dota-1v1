@@ -29,6 +29,7 @@ const close = (actual, expected, tolerance = 1e-6) => assert.ok(Math.abs(actual 
 function setup({ mode = 'sandbox', random = () => .1, trees = false } = {}) {
   const game = createEngine({ mode, botEnabled: false, random, skipPrematch: true });
   const { state } = game;
+  state.map = { ...map, camps: map.camps.filter(({ tier }) => tier === 'small') };
   state.matchTime = 0;
   state.nextWaveAt = Infinity;
   state.nextRuneAt = Infinity;
@@ -451,7 +452,8 @@ test('the forest is mirrored with cuttable separators and render groups follow q
   assert.equal(box.children[1].material.color.getHex(), 0xff5448);
   for (const variant of Object.keys(NEUTRAL_VARIANTS)) {
     const model = createNeutralModel(variant);
-    const vertices = model.children.reduce((sum, mesh) => sum + mesh.geometry.attributes.position.count, 0);
+    let vertices = 0;
+    model.traverse((node) => { if (node.isMesh) vertices += node.geometry.attributes.position.count; });
     assert.ok(neutralHeights[variant] > 30 && vertices > 350);
     assert.ok(Number.isFinite(animateNeutral(model, 1, 0)));
   }

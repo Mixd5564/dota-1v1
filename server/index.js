@@ -42,7 +42,7 @@ export function createGameServer({
     version,
     minOnlineVersion: versionMinimum(minOnlineVersion ?? process.env.MIN_ONLINE_VERSION, version),
     androidVersion,
-    minAndroidVersion: versionMinimum(minAndroidVersion ?? process.env.MIN_ANDROID_VERSION, '1.0.4'),
+    minAndroidVersion: versionMinimum(minAndroidVersion ?? process.env.MIN_ANDROID_VERSION, packageInfo.minAndroidVersion),
   };
   const downloads = cacheReleaseDownloads(fetchRelease);
   const manager = createRoomManager(options);

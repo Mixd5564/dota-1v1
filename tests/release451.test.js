@@ -28,7 +28,7 @@ test('4.5.1 metadata, 63 protected hashes and engine isolation', () => {
   const pkg = JSON.parse(read('package.json')), lock = JSON.parse(read('package-lock.json'));
   assert.deepEqual([GAME_VERSION, pkg.version, lock.version, lock.packages[''].version, CHANGELOG[0].version],
     Array(5).fill(GAME_VERSION));
-  assert.equal(CHANGELOG.find(({ version }) => version === '4.5.1')?.type, 'patch');
+  assert.equal(CHANGELOG.some(({ version }) => version === '4.5.1'), false);
   assert.equal(pkg.author, 'Mixd');
   assert.match(read('index.html'), /<meta name="author" content="Mixd">/);
   assert.doesNotMatch(read('index.html').split('<body>')[1], /Mixd/i);

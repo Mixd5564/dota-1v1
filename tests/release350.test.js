@@ -49,7 +49,7 @@ test('3.5.0 adds two genuine PNG files and preserves the 47 protected asset hash
     const bytes = readFileSync(new URL(`../${path}`, import.meta.url));
     assert.equal(createHash('sha256').update(bytes).digest('hex'), sha, path);
   }
-  assert.equal(CHANGELOG.find(({ version }) => version === '3.5.0')?.type, 'minor');
+  assert.equal(CHANGELOG.some(({ version }) => version === '3.5.0'), false);
   assert.equal(CHANGELOG[0].version, GAME_VERSION);
 });
 

@@ -5,7 +5,7 @@ export {
 } from './heroes/shadowFiend.js';
 
 export const GLYPH = { buildingDuration: 7, creepDuration: 3, maxCharges: 2, initialCharges: 1, rechargeTime: 360 };
-export const GAME_VERSION = '5.0.0';
+export const GAME_VERSION = '5.1.0';
 export const PREMATCH_DURATION = 90;
 export const BOT_THINK_INTERVALS = Object.fromEntries(Object.entries(BOT_PROFILES).map(([id, profile]) => [id, profile.think]));
 export const SANDBOX_RESPAWN_TIME = 3;
@@ -13,7 +13,7 @@ export const SANDBOX_RESPAWN_TIME = 3;
 export function isWtfMode(state, hero) {
   return state.mode === 'sandbox' && state.sandbox.wtfMode && hero.team === 'radiant';
 }
-export const WORLD = { width: 4700, height: 4700 };
+export const WORLD = { width: 5800, height: 5800 };
 export const MS_TO_PX = 0.55;
 export const MIN_MOVE_SPEED = 100;
 export const MAX_MOVE_SPEED = 550;

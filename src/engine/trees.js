@@ -13,6 +13,7 @@ const landmarks = [
   ...map.structures.map((point) => [point, 165]),
   ...map.bases.map((point) => [point, map.fountainRadius + 45]),
   ...map.runeSpots.map((point) => [point, 90]),
+  ...map.wardSpots.map((point) => [point, 40]),
 ];
 const biomeAt = (along) => along < 0 ? 'radiant' : 'dire';
 
@@ -47,7 +48,7 @@ export function createTrees(seed = 2400) {
     }
 
     for (const flank of [side, -side]) {
-      for (let row = 0; row < 7; row++) {
+      for (let row = 0; row < 14; row++) {
         const groveEnd = row < 3 ? map.baseApproach - 110 : map.baseApproach - 250;
         for (let depth = 218 + (row % 2) * 38; depth < groveEnd; depth += 82) {
           if ((row < 3 && Math.abs(depth - (flank === side ? 426 : 500)) < 45)
@@ -60,7 +61,12 @@ export function createTrees(seed = 2400) {
             || (Math.abs(along - side * 921) < 67 && Math.abs(across) < 515)
             || (Math.abs(along - camp.along) < camp.halfAlong + crown
               && Math.abs(across - camp.across) < camp.halfAcross + crown));
-          if (campApproach || Math.abs(across) - crown <= map.laneHalfWidth
+          const flankTrail = row >= 7 && (Math.abs(across - flank * 730) < 70 && Math.abs(along) < 1040
+            || Math.abs(Math.abs(along) - 330) < 67 || Math.abs(Math.abs(along) - 1060) < 67);
+          const mediumCamp = map.camps.find((entry) => entry.tier === 'medium' && entry.side === side);
+          const mediumBox = Math.abs(along - mediumCamp.along) < mediumCamp.halfAlong + crown
+            && Math.abs(across - mediumCamp.across) < mediumCamp.halfAcross + crown;
+          if (flankTrail || mediumBox || campApproach || Math.abs(across) - crown <= map.laneHalfWidth
             || Math.abs(along) - crown <= map.riverHalfWidth + 18
             || (Math.abs(along) < 280 && Math.abs(across) > 246)
             || (Math.abs(along) < Math.abs(map.radiantStairs.highAlong) + 52 && Math.abs(across) < 205)) continue;
@@ -95,13 +101,14 @@ export function createTrees(seed = 2400) {
       }
     }
     const capWidth = corner - FOREST_END;
-    for (const [i, across] of [-capWidth, 0, capWidth].entries()) {
-      plantBoundary(side * FOREST_END, side * across, i);
+    const capSteps = Math.ceil(capWidth / 60);
+    for (let i = -capSteps; i <= capSteps; i++) {
+      plantBoundary(side * FOREST_END, side * i * capWidth / capSteps, i);
     }
   }
   for (const camp of map.camps) {
     for (const offset of [-24, 24]) {
-      const point = laneToWorld(camp.along + offset * camp.side, camp.side * 231);
+      const point = laneToWorld(camp.along + offset * camp.side, camp.across - camp.side * (camp.halfAcross + 39));
       trees.push(createTree(`${camp.id}-tree-${offset}`, point, 18, camp.faction,
         camp.side < 0 ? 'grove' : 'ashTree'));
     }

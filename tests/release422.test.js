@@ -197,8 +197,8 @@ test('both clients get final stats on victory and fresh match state on rematch',
   assert.equal(host.messages.at(-1).state.resultStats, null);
 });
 
-test('patch 4.2.2 remains in the changelog and all 49 protected files retain their SHA-256', () => {
-  assert.equal(CHANGELOG.find(({ version }) => version === '4.2.2').type, 'patch');
+test('the 4.2.2 hotfix stays out of the global changelog and all 49 protected hashes match', () => {
+  assert.equal(CHANGELOG.some(({ version }) => version === '4.2.2'), false);
   assert.equal(CHANGELOG[0].version, GAME_VERSION);
   assert.equal(JSON.parse(read('package.json')).version, GAME_VERSION);
   const lock = JSON.parse(read('package-lock.json'));

@@ -28,7 +28,7 @@ export const terrainDecalHeight = `
     float upper = across <= ${baseRamp.halfWidth}.
       ? clamp(ceil(base * ${STAIR_STEPS}. / ${baseRampDepth}. - .00001) / ${STAIR_STEPS}., 0., 1.) : step(0., base);
     return ${elevationToWorldY(1)}. * (upper
-      + (across <= ${map.radiantStairs.halfWidth}. ? clamp(tread, 0., 1.) : step(0., bank)));
+      + ((across <= ${map.radiantStairs.halfWidth}. || abs(across - ${map.sideRamps[1].across}.) <= ${map.sideRamps[1].halfWidth}.) ? clamp(tread, 0., 1.) : step(0., bank)));
   }
 `;
 
@@ -38,7 +38,8 @@ export const engineToWorld = (x, y, elevation) => ({
   z: y,
 });
 export const worldToEngine = ({ x, z }) => ({ x, y: z });
+const CAMERA_EDGE_MARGIN = 540;
 export const clampCamera = (x, y) => ({
-  x: Math.max(0, Math.min(WORLD.width, x)),
-  y: Math.max(0, Math.min(WORLD.height, y)),
+  x: Math.max(CAMERA_EDGE_MARGIN, Math.min(WORLD.width - CAMERA_EDGE_MARGIN, x)),
+  y: Math.max(CAMERA_EDGE_MARGIN, Math.min(WORLD.height - CAMERA_EDGE_MARGIN, y)),
 });

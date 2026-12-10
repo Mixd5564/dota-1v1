@@ -125,6 +125,7 @@ function replica(send) {
     'issueStopCommand',
     'issueHoldCommand',
     'issueTpToFountain',
+    'collectStash',
     'commandCourierDeliver',
     'commandCourierReturn',
     'commandCourierBoost',

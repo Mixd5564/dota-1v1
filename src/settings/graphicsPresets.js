@@ -1,13 +1,13 @@
 export const GRAPHICS_OPTIONS = {
   shadows: [0, 512, 1024, 2048],
-  renderScale: ['75', '100', 'native1', 'cap125', 'max'],
+  renderScale: ['75', '100', 'native1', 'cap125', 'cap150', 'max'],
   particleDensity: [40, 70, 100, 150],
   environmentDetail: ['minimal', 'full'],
 };
 
 export const GRAPHICS_PRESETS = Object.freeze({
   low: Object.freeze({ shadows: 0, renderScale: 'native1', particleDensity: 40, environmentDetail: 'minimal' }),
-  medium: Object.freeze({ shadows: 512, renderScale: 'cap125', particleDensity: 70, environmentDetail: 'full' }),
+  medium: Object.freeze({ shadows: 512, renderScale: 'cap150', particleDensity: 70, environmentDetail: 'full' }),
   high: Object.freeze({ shadows: 2048, renderScale: 'max', particleDensity: 150, environmentDetail: 'full' }),
 });
 
@@ -44,6 +44,7 @@ export function changeGraphics(settings, name, value) {
 export function renderPixelRatio(mode, dpr) {
   if (mode === 'native1') return 1;
   if (mode === 'cap125') return Math.min(dpr || 1, 1.25);
+  if (mode === 'cap150') return Math.min(dpr || 1, 1.5);
   if (mode === 'max') return Math.min(dpr, 2);
   return Math.min(dpr, 1) * (mode === '75' ? .75 : 1);
 }

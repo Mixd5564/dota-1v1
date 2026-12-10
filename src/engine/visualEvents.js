@@ -10,6 +10,9 @@ export const VISUAL_DURATION = Object.freeze({
   requiem_heal: .52,
   hook_hit: .32,
   hook_rune: .40,
+  warStomp: .5,
+  intimidate: .5,
+  purge: .5,
   dismember_hit: .44,
 });
 

@@ -4,17 +4,17 @@ import { GAME_VERSION } from '../src/engine/config.js';
 import { CHANGELOG, RELEASE_DETAILS, hasReleaseDetails } from '../src/ui/changelogData.js';
 import { createChangelog } from '../src/ui/changelog.js';
 
-test('the changelog is complete, unique and sorted from the current version to launch', () => {
-  assert.ok(CHANGELOG.length > 0);
+test('the changelog is complete, unique and limited to global releases since 4.0.0', () => {
   assert.equal(CHANGELOG[0].version, GAME_VERSION);
-  assert.equal(CHANGELOG.at(-1).version, '1.0.0');
+  assert.deepEqual(CHANGELOG.map(({ version }) => version),
+    ['5.1.0', '5.0.0', '4.5.0', '4.4.0', '4.3.0', '4.2.0', '4.1.0', '4.0.0']);
   const versions = new Set();
   for (const { version, title, type, items } of CHANGELOG) {
-    assert.match(version, /^\d+\.\d+\.\d+$/);
+    assert.match(version, /^[4-9]\.\d+\.0$/);
     assert.ok(!versions.has(version));
     versions.add(version);
     assert.ok(title.trim());
-    assert.ok(['major', 'minor', 'patch'].includes(type));
+    assert.ok(['major', 'minor'].includes(type));
     assert.ok(Array.isArray(items) && items.length >= 2 && items.length <= 4);
     assert.ok(items.every((item) => typeof item === 'string' && item.trim()));
   }
@@ -33,6 +33,7 @@ test('release details define unique nonempty categories for exactly the supporte
     assert.equal(new Set(categories.map(({ title }) => title)).size, categories.length);
     for (const { title, items } of categories) {
       assert.ok(title.trim() && items.length > 0 && items.every((item) => item.trim()));
+      assert.doesNotMatch(items.join(' '), /SHA-256|CSS|рефакторинг|тестами/i);
     }
   }
   for (const version of ['4.5.1', '4.5.2', '3.6.0', '6.0.0']) assert.equal(hasReleaseDetails(version), false);
@@ -63,7 +64,7 @@ test('details render categories in their own dialog and restore focus and list s
   list.dispatchEvent(click);
   assert.ok(history.open && details.open);
   assert.equal(version.textContent, 'v4.5.0');
-  assert.match(categories.innerHTML, /Герои и способности/);
+  assert.match(categories.innerHTML, /Герои/);
   assert.equal(categories.scrollTop, 0);
   list.scrollTop = 0;
   details.nodes['.changelog-close'].dispatchEvent(new Event('click'));

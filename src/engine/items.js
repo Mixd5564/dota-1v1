@@ -239,7 +239,10 @@ function purchasePlan(hero, itemId, state, delivery, completeRecipe) {
   const credit = components.reduce((sum, item) => sum + ITEMS[item.id].cost, 0);
   const storages = remote ? [hero.stash] : carriedItems(hero);
   if (!remote && isInBaseShop(hero) && components.some((part) => hero.stash.includes(part))) storages.push(hero.stash);
-  const destination = findDestination(storages, itemId, components);
+  let destination = findDestination(storages, itemId, components);
+  if (!destination && !remote && !delivery && itemId !== TP_SCROLL && itemId !== AGHANIM.shard.id) {
+    destination = findDestination([hero.stash], itemId, components);
+  }
   return { remote, components, price: ITEMS[itemId].cost - credit, destination, pending };
 }
 
@@ -489,7 +492,7 @@ const ITEM_STORAGES = ['inventory', 'backpack', 'stash'];
 
 export function sellItem(hero, slotIndex, state, location = 'inventory') {
   if (typeof location === 'boolean') location = location ? 'stash' : 'inventory';
-  if (!ITEM_STORAGES.includes(location)) return false;
+  if (!ITEM_STORAGES.includes(location) || (location === 'stash' && (!hero?.alive || !isInBaseShop(hero)))) return false;
   const storage = hero?.[location];
   const item = Number.isInteger(slotIndex) && storage?.[slotIndex];
   if (!item || item.id === AGHANIM.shard.id || isItemReserved(hero, item, state)) return false;

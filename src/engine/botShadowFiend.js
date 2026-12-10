@@ -132,6 +132,30 @@ export function createShadowFiendBot(engine, hero, vision, profile) {
 
   return {
     use, burst,
+    followUp(rival, velocity, safe) {
+      const stack = rival.modifiers.razeStack;
+      if (!stack || stack.stacks >= 2 && !profile.elite || stack.remaining < 1.4 || state.matchTime + .85 < nextHarass
+        || velocity && Math.hypot(velocity.x, velocity.y) > 85) return null;
+      const distance = distanceBetween(rival, hero);
+      if (distance < 1) return null;
+      let best, nearest = 150;
+      for (const slot of RAZES) {
+        const cast = prepareCast(hero, slot);
+        if (!cast || hero.mana < cast.mana * 1.65) continue;
+        const reach = cast.radius - 19;
+        const desired = Math.max(cast.distance - reach, Math.min(cast.distance + reach, distance));
+        const step = Math.abs(desired - distance);
+        if (step < 14 || step >= nearest) continue;
+        const point = {
+          x: rival.x + (hero.x - rival.x) * desired / distance,
+          y: rival.y + (hero.y - rival.y) * desired / distance,
+        };
+        if (!safe(point) || !vision.point(point)) continue;
+        best = point;
+        nearest = step;
+      }
+      return best;
+    },
     siegeBuff() {
       if (!hero.modifiers.feast && prepareCast(hero, 'D')) engine.castAbility(hero.id, 'D');
     },

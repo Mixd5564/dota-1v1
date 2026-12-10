@@ -35,7 +35,7 @@ test('water spawns at 2 and 4 minutes on both river spots, then each power spawn
   assert.ok(upper.x < mid.x && upper.y < mid.y && lower.x > mid.x && lower.y > mid.y);
   for (const spot of [upper, lower]) {
     assert.equal(getZone(spot.x, spot.y), 'river');
-    near(Math.hypot(spot.x - mid.x, spot.y - mid.y), 360);
+    near(Math.hypot(spot.x - mid.x, spot.y - mid.y), 960);
   }
   game.update(119.99);
   assert.deepEqual(state.runes, [null, null]);
@@ -59,7 +59,7 @@ test('a rune order paths to pickup at 70 px while ordinary movement picks up at 
   const game = setup();
   const { hero } = game;
   const rune = placeRune(game, 'water');
-  Object.assign(hero, laneToWorld(0, -200), { hp: 100, mana: 20 });
+  Object.assign(hero, laneToWorld(0, -800), { hp: 100, mana: 20 });
   game.issueStopCommand();
   assert.equal(game.getRuneAt(rune.x, rune.y), rune);
   game.issueRuneCommand(rune.id);
@@ -136,7 +136,7 @@ test('Dire paths to the nearest available rune when the lane is safe', () => {
   const bot = game.state.entities.direHero;
   Object.assign(game.hero, laneToWorld(-1100));
   game.issueStopCommand();
-  Object.assign(bot, laneToWorld(0, -160));
+  Object.assign(bot, laneToWorld(0, -760));
   const nearRune = placeRune(game, 'water');
   placeRune(game, 'water', 1);
   game.update(0.01);

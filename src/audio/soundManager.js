@@ -6,6 +6,7 @@ const THROTTLED = new Set(['attack_launch', 'attack_hit', 'gold', 'error', 'menu
 const SOUND_ROOT = `${import.meta.env?.BASE_URL ?? '/'}assets/sounds/`;
 const MAX_VOICES = 24;
 const CHANNEL_FADE = .045;
+const HOOK_CUES = new Set(['hook_launch', 'hook_hit', 'hook_return']);
 const MUSIC_CUES = new Set(['victory', 'defeat']);
 const LOOPS = ['rot', 'tp_channel'];
 const CHANNELS = {
@@ -102,7 +103,7 @@ export function createSoundManager({
     if (!samples.has(path)) {
       const entry = { buffer: null };
       samples.set(path, entry);
-      void (async () => {
+      entry.ready = (async () => {
         try {
           const response = await fetchSound(SOUND_ROOT + path);
           if (response.ok && !response.headers?.get?.('content-type')?.includes('text/html')) {
@@ -118,11 +119,14 @@ export function createSoundManager({
 
   function preload(heroIds) {
     preloadHeroes = heroIds;
-    if (!context) return;
-    for (const path of SAMPLE_PATHS) {
+    if (!context) return Promise.resolve();
+    return Promise.all(SAMPLE_PATHS.filter((path) => {
       const group = path.split('/')[0];
-      if (group === 'items' || group === 'ui' || heroIds.includes(group)) load(path);
-    }
+      return group === 'items' || group === 'ui' || heroIds.includes(group);
+    }).map((path) => {
+      load(path);
+      return samples.get(path).ready;
+    }));
   }
 
   function release(voice, stop = false, fade = false) {
@@ -155,7 +159,7 @@ export function createSoundManager({
     lastPlayed.clear();
     variants.clear();
     channels.clear();
-    for (const voice of voices) release(voice, true);
+    for (const voice of voices) release(voice, true, voice.channel?.hookId !== undefined && !background);
   }
 
   function setBackground(hidden) {
@@ -206,7 +210,7 @@ export function createSoundManager({
     let voice;
     try {
       const output = context.createGain();
-      voice = { output, channel, music: MUSIC_CUES.has(id), fade: loop || id === 'requiem_cast' || channel?.id === 'clarity' };
+      voice = { output, channel, music: MUSIC_CUES.has(id), fade: loop || HOOK_CUES.has(id) || id === 'requiem_cast' || channel?.id === 'clarity' };
       output.connect(voice.music ? music : sfx);
       voices.add(voice);
       const synthId = Object.hasOwn(SYNTH_ALIASES, id) ? SYNTH_ALIASES[id] : id;
@@ -263,11 +267,14 @@ export function createSoundManager({
       if (!enabled || volume <= 0) reset();
       updateGain();
     },
-    playEvents(events, entities = {}, isVisible = () => true, active = true) {
+    playEvents(events, entities = {}, isVisible = () => true, active = true, hooks = []) {
+      const liveHooks = new Map(hooks.filter(({ casterId }) => entities[casterId]?.alive !== false).map((hook) => [hook.id, hook]));
       const visibleEntity = (unitId) => entities[unitId]?.alive && isVisible(entities[unitId]);
       for (const [key, channel] of channels) {
-        if (active && visibleEntity(channel.unitId) && CHANNELS[channel.id](entities[channel.unitId], visibleEntity, channel.targetId)
-          && (channel.id !== 'dismember_finish' || [...voices].some((voice) => voice.channel === channel))) continue;
+        const live = channel.hookId !== undefined ? liveHooks.has(channel.hookId)
+          : visibleEntity(channel.unitId) && CHANNELS[channel.id](entities[channel.unitId], visibleEntity, channel.targetId)
+            && (channel.id !== 'dismember_finish' || [...voices].some((voice) => voice.channel === channel));
+        if (active && live) continue;
         channels.delete(key);
         for (const voice of voices) if (voice.channel === channel) release(voice, true, true);
       }
@@ -281,8 +288,20 @@ export function createSoundManager({
           }
         }
       }
-      for (const { id, unitId, variant, audibleForRadiant, finished, targetId } of events) {
+      for (const { id, team, unitId, variant, audibleForRadiant, finished, targetId } of events) {
         if (!audibleForRadiant || id === 'tp_channel') continue;
+        if (HOOK_CUES.has(id)) {
+          // The retract sample has a chain tail after impact. Returning ends the flight channel.
+          if (!active || id === 'hook_return') continue;
+          const hook = hooks.findLast((entry) => entry.team === team && liveHooks.has(entry.id));
+          if (!hook) continue;
+          const key = `hook:${hook.id}`;
+          const channel = channels.get(key) ?? { key, hookId: hook.id };
+          channels.set(key, channel);
+          if (id === 'hook_hit') for (const voice of voices) if (voice.channel === channel) release(voice, true, true);
+          void play(id, { channel, unitId: hook.casterId });
+          continue;
+        }
         const tick = id === 'dismember_tick';
         if (id === 'dismember') continue;
         const clarity = id === 'consume' && variant === 'clarity';

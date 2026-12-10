@@ -1,6 +1,7 @@
 import { STRUCTURE_LABELS } from '../engine/structures.js';
 import { isPudge } from '../engine/heroes/pudge.js';
 import { MOBILE_ICONS } from './mobileIcons.js';
+import { map } from '../engine/map.js';
 
 const ACTIONS = {
   sandboxAddLevel: '+1 LVL',
@@ -30,6 +31,10 @@ export const SANDBOX_MARKUP = `
       <button type="button" class="sandbox-reset">Сбросить сцену</button>
       <label class="sandbox-travel">Переход по карте
         <select class="sandbox-location">
+          <optgroup label="Река и лес">
+            <option value="riverNorth">Северная руна</option><option value="riverSouth">Южная руна</option>
+            ${map.camps.map(({ id, faction, tier }) => `<option value="${id}">${faction === 'radiant' ? 'Свет' : 'Тьма'} · ${tier === 'medium' ? 'средний' : 'лёгкий'} лагерь</option>`).join('')}
+          </optgroup>
           ${['radiant', 'dire'].map((side) => `<optgroup label="${side === 'radiant' ? 'Свет' : 'Тьма'}">
             ${Object.entries(STRUCTURE_LABELS).map(([id, label]) => `<option value="${side + id}">${label}</option>`).join('')}
           </optgroup>`).join('')}
@@ -39,7 +44,7 @@ export const SANDBOX_MARKUP = `
     </div>
   </details>`;
 
-export function createSandboxPanel(root, engine, onReset, isMobile = () => false, onExpand = () => {}) {
+export function createSandboxPanel(root, engine, onReset, isMobile = () => false, onExpand = () => {}, onTravel = onReset) {
   const panel = root.querySelector('.sandbox-panel');
   const summary = panel.querySelector('summary');
   const location = root.querySelector('.sandbox-location');
@@ -50,7 +55,7 @@ export function createSandboxPanel(root, engine, onReset, isMobile = () => false
     summary.focus();
   });
   root.querySelector('.sandbox-jump').addEventListener('click', () => {
-    if (engine.sandboxJumpTo(location.value)) onReset(engine.state.hero);
+    if (engine.sandboxJumpTo(location.value)) onTravel(engine.state.hero);
   });
   const buttons = Object.fromEntries(Object.keys(ACTIONS).map((action) => {
     const button = root.querySelector(`[data-sandbox="${action}"]`);

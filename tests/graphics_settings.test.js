@@ -8,7 +8,7 @@ test('graphics presets and invalid saved fields normalize to supported values', 
     preset: 'low', shadows: 0, renderScale: 'native1', particleDensity: 40, environmentDetail: 'minimal',
   });
   assert.deepEqual(normalizeGraphics({ preset: 'medium' }), {
-    preset: 'medium', shadows: 512, renderScale: 'cap125', particleDensity: 70, environmentDetail: 'full',
+    preset: 'medium', shadows: 512, renderScale: 'cap150', particleDensity: 70, environmentDetail: 'full',
   });
   assert.deepEqual(normalizeGraphics({ preset: 'high', shadows: 0 }), {
     preset: 'high', shadows: 2048, renderScale: 'max', particleDensity: 150, environmentDetail: 'full',

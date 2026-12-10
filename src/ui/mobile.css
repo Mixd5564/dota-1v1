@@ -838,3 +838,57 @@
 [data-interface="mobile"] .settings-modal > :is(header,footer) { padding: 6px 10px; }
 [data-interface="mobile"] .settings-content { padding: 8px 10px 12px; }
 [data-interface="mobile"] #hero-hud:has(.settings-backdrop:not([hidden])) :is(.hero-actions, .inventory-layout, .hero-effects) { display: none; }
+
+[data-interface="mobile"][data-combat-scale="compact"] .ability-icon .cooldown { padding-bottom: 20px; }
+[data-interface="mobile"] .stash-badge {
+  position: absolute;
+  top: -5px;
+  right: -5px;
+  min-width: 16px;
+  height: 16px;
+  padding: 0 2px;
+  border-radius: 9px;
+  color: #221509;
+  background: #ffce63;
+  font: 700 11px/16px sans-serif;
+  text-align: center;
+}
+[data-interface="mobile"] .mobile-storage:not([hidden]) {
+  position: fixed;
+  inset: max(var(--m-top), 8px) auto auto 50%;
+  z-index: 9;
+  width: min(394px, calc(100vw - 32px));
+  max-height: calc(100dvh - 16px);
+  overflow: auto;
+  transform: translateX(-50%);
+  display: grid;
+  gap: 5px;
+  padding: 8px 10px;
+  border: 1px solid #8e744e;
+  border-radius: 8px;
+  background: #181e28f7;
+  color: #f2dfb6;
+  pointer-events: auto;
+}
+.mobile-storage :is(header, .mobile-storage-actions, .mobile-storage-row) { display: flex; align-items: center; gap: 5px; }
+.mobile-storage header span { margin-left: auto; font-size: 11px; }
+.mobile-storage button {
+  position: relative;
+  min-height: 34px;
+  border: 1px solid #8e744e;
+  border-radius: 4px;
+  background: #302a22;
+  color: inherit;
+  font-size: 11px;
+}
+.mobile-storage button:disabled { opacity: .48; }
+.mobile-storage header button { width: 34px; font-size: 17px; }
+.mobile-storage-row > span { flex: 0 0 76px; font-size: 11px; }
+.mobile-storage-row > div { flex: 1; display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 4px; }
+.mobile-storage-row button { height: 34px; padding: 0; background: #111721; }
+.mobile-storage-row .occupied { background: #343328; }
+.mobile-storage-row .selected { border-color: #ffce63; box-shadow: inset 0 0 0 1px #ffce63; }
+.mobile-storage-row img { max-width: 100%; max-height: 100%; object-fit: contain; }
+.mobile-storage-row b { position: absolute; bottom: 1px; right: 2px; text-shadow: 1px 1px 2px #000; }
+.mobile-storage-actions button { flex: 1; }
+[data-interface="mobile"] #hero-hud.mobile-items-open .stash-panel { display: none; }

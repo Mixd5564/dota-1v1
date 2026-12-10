@@ -84,10 +84,14 @@ test('mixed Wand recipe keeps charges from a live Stick and stash supports full 
   assert.equal(hero.inventory[0].charges, 8);
   engine.buyItem(hero.id, 'boots');
   let gold = hero.gold;
+  assert.equal(engine.sellItem(hero.id, 0, true), false);
+  place(engine, hero, courier.base);
   assert.ok(engine.sellItem(hero.id, 0, true));
   assert.equal(hero.gold, gold + 500);
+  place(engine, hero, laneToWorld(-295));
   engine.buyItem(hero.id, 'boots');
   engine.update(11);
+  place(engine, hero, courier.base);
   gold = hero.gold;
   assert.ok(engine.sellItem(hero.id, 0, true));
   assert.ok(Math.abs(hero.gold - gold - 250) < 1e-8);
@@ -349,7 +353,7 @@ test('hard anticipates an incoming last hit and easy stays in lane when runes sp
     engine.resetMatch();
     state.nextWaveAt = Infinity;
     state.matchTime = 119.99;
-    place(engine, state.entities.direHero, laneToWorld(210));
+    place(engine, state.entities.direHero, laneToWorld(0, -740));
     engine.update(0.5);
     assert.equal(Boolean(state.entities.direHero.runeTargetId), botDifficulty !== 'easy');
   }

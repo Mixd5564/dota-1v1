@@ -28,8 +28,8 @@ function dot(context, x, y, radius, fill, outline) {
 }
 
 function drawTerrain(context, map) {
-  const band = (from, to, halfWidth, color) => {
-    const start = laneToWorld(Math.min(from, to), -halfWidth);
+  const band = (from, to, halfWidth, color, across = 0) => {
+    const start = laneToWorld(Math.min(from, to), across - halfWidth);
     context.save();
     context.translate(start.x, start.y);
     context.rotate(-Math.PI / 4);
@@ -42,10 +42,10 @@ function drawTerrain(context, map) {
   band(-EXTENT, 0, map.laneHalfWidth, '#9b8565');
   band(0, EXTENT, map.laneHalfWidth, '#737785');
   band(-map.riverHalfWidth, map.riverHalfWidth, EXTENT, '#3a7384');
-  for (const { riverAlong, highAlong, halfWidth } of [map.radiantStairs, map.direStairs]) {
-    band(riverAlong, highAlong, halfWidth, '#c1ac7e');
+  for (const { riverAlong, highAlong, halfWidth, across } of [map.radiantStairs, map.direStairs, ...map.sideRamps]) {
+    band(riverAlong, highAlong, halfWidth, '#c1ac7e', across);
     const edge = (highAlong + riverAlong) / 2;
-    band(edge - 8, edge + 8, halfWidth, '#4c504a');
+    band(edge - 8, edge + 8, halfWidth, '#4c504a', across);
   }
   for (const { riverAlong, highAlong, halfWidth } of map.baseRamps) {
     const side = Math.sign(highAlong);
@@ -180,7 +180,7 @@ export function createMinimap(surface, camera, input, fog, blocked, onExplore = 
         context.strokeStyle = '#211806';
         context.lineWidth = 19;
         context.stroke();
-        context.fillStyle = '#f6d46e';
+        context.fillStyle = camp.tier === 'medium' ? '#f49c56' : '#f6d46e';
         context.fill();
       }
       for (const unit of state.units) {

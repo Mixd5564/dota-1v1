@@ -96,7 +96,7 @@ test('a shop recipe frees its occupied slot, charges only for missing parts and 
   const { state: { hero } } = game;
   hero.gold = 10000;
   buy(game, 'magic_stick');
-  for (let i = 0; i < 8; i++) buy(game, 'boots');
+  for (let i = 0; i < 8 + hero.stash.length; i++) buy(game, 'boots');
   const stick = hero.inventory[0];
   stick.charges = 7;
   stick.cooldown = 2;

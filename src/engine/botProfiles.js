@@ -9,10 +9,10 @@ export const BOT_PROFILES = {
   },
   hard: {
     think: .09, stride: 91, dodge: .09, farmPrediction: 2, farmMargin: 1, farmReach: 135, denyInterval: 0,
-    lead: .86, harassInterval: 3.2, hookInterval: .7, runeLead: 8, shopInterval: .5, advanced: true,
+    lead: .86, harassInterval: 2.35, hookInterval: .55, runeLead: 10, shopInterval: .5, advanced: true,
   },
   unfair: {
-    think: .035, stride: 108, dodge: .035, farmPrediction: 3, farmMargin: 1.025, farmReach: 185, denyInterval: 0,
-    lead: 1, harassInterval: 2.4, hookInterval: .23, runeLead: 9, shopInterval: .25, advanced: true, elite: true,
+    think: .065, stride: 108, dodge: .065, farmPrediction: 3, farmMargin: 1.025, farmReach: 185, denyInterval: 0,
+    lead: 1, harassInterval: 1.8, hookInterval: .23, runeLead: 11, shopInterval: .25, advanced: true, elite: true,
   },
 };

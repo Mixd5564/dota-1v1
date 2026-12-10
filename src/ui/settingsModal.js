@@ -27,7 +27,7 @@ const DESKTOP_OPTIONS = new Set(['edgePanEnabled', 'cameraSpeed', 'rightClickDen
 const GRAPHICS_FIELDS = {
   preset: ['Качество графики', { auto: 'Авто', low: 'Низкое', medium: 'Среднее', high: 'Высокое', custom: 'Пользовательское' }],
   shadows: ['Тени', { 0: 'Выкл', 512: '512', 1024: '1024', 2048: '2048' }],
-  renderScale: ['Масштаб рендера', { 75: '75%', 100: '100%', native1: '1x', cap125: 'До 1,25x', max: 'До 2x' }],
+  renderScale: ['Масштаб рендера', { 75: '75%', 100: '100%', native1: '1x', cap125: 'До 1,25x', cap150: 'До 1,5x', max: 'До 2x' }],
   particleDensity: ['Плотность частиц и VFX', { 40: '40%', 70: '70%', 100: '100%', 150: '150%' }],
   environmentDetail: ['Детализация окружения', { minimal: 'Минимум', full: 'Полная' }],
 };

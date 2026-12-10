@@ -6,7 +6,7 @@ import { createGameState } from '../src/engine/gameState.js';
 import { map, worldToLane } from '../src/engine/map.js';
 import { cutTree, updateTrees } from '../src/engine/trees.js';
 import { createEnvironment } from '../src/render3d/environment3d.js';
-import { createEnvironmentLayout } from '../src/render3d/environmentLayout.js';
+import { createEnvironmentLayout, forestCanopy } from '../src/render3d/environmentLayout.js';
 
 test('environment layout is seeded and both biomes have primary and secondary scenery', () => {
   const layout = createEnvironmentLayout();
@@ -29,8 +29,9 @@ test('cutting and regrowing a tree only toggles the existing crown and stump ins
   const environment = createEnvironment(scene, new Texture());
   const tree = state.trees[0];
   environment.update(state);
-  const crown = scene.getObjectByName(tree.variant);
-  const stumps = scene.getObjectByName(tree.variant + ' stumps');
+  const kind = forestCanopy(tree);
+  const crown = scene.getObjectByName(kind);
+  const stumps = scene.getObjectByName(kind + ' stumps');
   const geometry = crown.geometry;
   assert.ok(crown.isInstancedMesh && stumps.isInstancedMesh);
   const matrix = new Matrix4();
@@ -48,7 +49,7 @@ test('cutting and regrowing a tree only toggles the existing crown and stump ins
   environment.update(state);
   assert.ok(scale(crown) > 0);
   assert.equal(scale(stumps), 0);
-  assert.equal(scene.getObjectByName(tree.variant), crown);
+  assert.equal(scene.getObjectByName(kind), crown);
   assert.equal(crown.geometry, geometry);
 });
 

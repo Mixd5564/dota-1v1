@@ -234,7 +234,7 @@ export function createHUD(root, engine, onRematch = () => {}, {
   onUseAbility = (slot) => engine.castAbility(engine.state.hero.id, slot),
   onSoundTest = () => {},
   onPauseChange = () => {}, onTp = () => {}, isTpAiming = () => false, onMenu = () => {}, isMenuOpen = () => false,
-  isMobile = () => false, onShopChange = () => {},
+  isMobile = () => false, onShopChange = () => {}, onSandboxTravel = onRematch,
 } = {}) {
   root.innerHTML = `
     <canvas id="minimap" class="minimap" aria-label="Мини-карта"></canvas>
@@ -472,8 +472,9 @@ export function createHUD(root, engine, onRematch = () => {}, {
       <section id="item-shop" class="shop-panel" aria-label="Магазин" hidden>
         ${shopMarkup(attributeMarkup, itemType)}
       </section>
-      <section class="stash-panel" aria-label="Стеш" hidden>
-        <strong>Стеш</strong>
+      <section class="stash-panel" aria-label="Тайник" hidden>
+        <strong>Тайник</strong>
+        <button type="button" class="stash-collect">Забрать всё</button>
         <div class="stash-slots">
           ${Array.from({ length: INVENTORY_SIZE }, (_, i) => `
             <button type="button" class="item-slot" data-stash-slot="${i}">
@@ -548,7 +549,7 @@ export function createHUD(root, engine, onRematch = () => {}, {
   const sandboxPanel = createSandboxPanel(root, engine, onRematch, isMobile, () => {
     closeAbilityDescription();
     setMobileStats(false);
-  });
+  }, onSandboxTravel);
   let inspectedId = null, inspectedForHero = null;
   const talentPanel = createTalentPanel(root, engine, () => Boolean(inspectedUnit()), settings);
   function inspect(id) {
@@ -779,6 +780,8 @@ export function createHUD(root, engine, onRematch = () => {}, {
     return bindItemSlot(button, 'inventory', index);
   });
   const stashPanel = root.querySelector('.stash-panel');
+  const stashCollect = stashPanel.querySelector('.stash-collect');
+  stashCollect.addEventListener('click', () => engine.collectStash(engine.state.hero.id));
   const backpack = Array.from({ length: BACKPACK_SIZE }, (_, index) =>
     bindItemSlot(root.querySelector(`[data-backpack-slot="${index}"]`), 'backpack', index));
   const stash = Array.from({ length: INVENTORY_SIZE }, (_, index) =>
@@ -1213,6 +1216,7 @@ export function createHUD(root, engine, onRematch = () => {}, {
       drawQuickbuy(player);
       const hasStash = player.stash.some(Boolean);
       stashPanel.hidden = !hasStash && !shopOpen;
+      stashCollect.disabled = !hasStash || !player.alive || !isInBaseShop(player);
       drawStoredSlots(backpack, hero, 'backpack', readOnly);
       if (!stashPanel.hidden) drawStoredSlots(stash, player, 'stash');
       setText(fields['tp-count'], hero.tpSlot.charges);
@@ -1251,7 +1255,7 @@ export function createHUD(root, engine, onRematch = () => {}, {
       courierButton.classList.toggle('active', courier.alive && (hasStash || courier.status !== 'idle_base'));
       if (shopOpen) {
         fields['shop-destination'].textContent = engine.state.mode === 'sandbox' || isInBaseShop(player)
-          ? 'Покупка в инвентарь или рюкзак' : 'Покупка в стеш · доставьте курьером';
+          ? 'Инвентарь, рюкзак или тайник при заполнении слотов' : 'Покупка в тайник · доставьте курьером';
         drawShop(player);
         const { stock, nextAt } = engine.state.wardShop[player.team];
         fields['ward-stock'].textContent = stock ? `В наличии: ${stock}`

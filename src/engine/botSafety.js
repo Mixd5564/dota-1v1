@@ -3,6 +3,7 @@ import { attackDamageAgainst } from './combat.js';
 import { isItemEnabled } from './config.js';
 import { getMoveSpeed, physicalDamage, toWorldSpeed } from './modifiers.js';
 import { distanceBetween } from './movement.js';
+import { inRange } from './targeting.js';
 
 export const TOWER_BUFFER = 44;
 const CREEP_HORIZON = 1.25;
@@ -74,6 +75,17 @@ export function siegeScreen(state, hero, tower, allies, advanced) {
     && inTowerZone(tower, creep, 0) && creep.hp > 2 * physicalDamage(state, creep, tower.attackDamage));
   const reserve = tank.hp - pending;
   return backup ? reserve > hit : reserve > (advanced ? 2.5 : 2) * hit;
+}
+
+export function canFinishSiegeSwing(state, hero, tower) {
+  if (hero.attackTargetId !== tower.id || hero.windupRemaining == null || !inRange(hero, tower)) return false;
+  const tank = state.entities[tower.attackTargetId];
+  if (!tank?.alive || tank.type !== 'creep' || tank.team !== hero.team || !inRange(tower, tank)) return false;
+  const incoming = state.projectiles.filter((shot) => shot.targetId === tank.id && !shot.isMiss)
+    .reduce((total, shot) => total + physicalDamage(state, tank, shot.damage), 0);
+  const hit = physicalDamage(state, tank, tower.attackDamage);
+  return tank.hp - incoming > hit * 1.5
+    && hero.windupRemaining + .2 < tower.cooldownRemaining + tower.attackCooldown;
 }
 
 export function survivesDive(state, hero, tower, point, elapsed, creepDamage) {

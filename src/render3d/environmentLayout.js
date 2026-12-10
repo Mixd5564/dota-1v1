@@ -1,6 +1,17 @@
 import { WORLD } from '../engine/config.js';
 import { laneToWorld, map, worldToLane } from '../engine/map.js';
 
+const FOREST_CANOPIES = {
+  radiant: ['pine', 'emeraldFir', 'oldOak'], dire: ['ashTree', 'cinderFir', 'twistedAsh'],
+};
+
+export function forestCanopy({ x, y, biome, isBoundary }) {
+  // A separate visual hash keeps all tree IDs, trunks and collision radii tied to the simulation.
+  const hash = Math.imul(Math.round(x * 13), 73856093) ^ Math.imul(Math.round(y * 13), 19349663);
+  const fraction = (hash >>> 0) / 4294967296;
+  return FOREST_CANOPIES[biome][fraction < (isBoundary ? .60 : .48) ? 0 : fraction < .78 ? 1 : 2];
+}
+
 const PRIMARY = {
   radiant: [['mossRock', 30, 38], ['mossRock', 34, 64], ['brush', 33, 37]],
   dire: [['basalt', 36, 57], ['basalt', 31, 70], ['basalt', 24, 42]],
@@ -62,7 +73,7 @@ export function createEnvironmentLayout(seed = 2200) {
       }
       for (const depth of [184, 242, 515, 686, 1080, 1195]) {
         const across = depth < 300 ? 164 : 184;
-        place('secondary', team, side * depth, flank * across,
+        place(depth < 300 ? 'primary' : 'secondary', team, side * depth, flank * across,
           team === 'radiant' ? ['lantern', 11, 29] : ['brazier', 12, 27]);
       }
       for (const depth of [1345, 1475, 1715, map.baseApproach - 90, map.baseApproach + 115,
@@ -93,6 +104,10 @@ export function createSceneryLayout() {
     for (const [offset, scale] of [[-117, 18], [-72, 11], [-28, 14], [21, 12], [71, 13]]) {
       set(team, dark ? 'bone' : 'mossRock', along + side * offset, across + side * 96, scale, scale * .73, 'high');
     }
+    set(team, dark ? 'crypt' : 'forestFloor', along + side * (camp.halfAlong + 24),
+      across + side * 48, 34, dark ? 22 : 14, 'medium');
+    set(team, dark ? 'crypt' : 'forestFloor', along + side * 19, across + side * (camp.halfAcross + 22), 25, 16, 'high');
+    if (camp.tier === 'medium') continue;
     for (const flank of [-1, 1]) {
       for (const depth of [536, 915, 1340, 1870, 2310, 2550, 2770, 3005]) {
         const bannerAcross = depth >= 2770 ? 190 : 231;
@@ -109,12 +124,26 @@ export function createSceneryLayout() {
         set(team, 'motes', side * (depth + 12), flank * border, 35, 40, 'high');
       }
       for (let span = 116; span < 1480; span += 64) {
-        if (Math.abs(span - 360) < 75) continue;
+        if (Math.abs(span - 960) < 75 || Math.abs(span - 730) < 95) continue;
         const height = 7 + span % 9;
         set(team, 'shore', side * (map.riverHalfWidth - 5 - span % 7), flank * span, 12 + span % 8, height, 'medium', -2);
+        if (span % 3) set(team, dark ? 'slagPool' : 'shoreLife', side * (map.riverHalfWidth - 16), flank * (span + 16), 17, 15, 'high', -1);
         set(team, dark ? 'roots' : 'shore', side * (map.riverHalfWidth + 12), flank * (span + 16), 13, height, 'high');
       }
     }
+  }
+  for (const { riverAlong, highAlong, across, halfWidth } of map.sideRamps) {
+    const side = Math.sign(riverAlong), team = side < 0 ? 'radiant' : 'dire';
+    for (const flank of [-1, 1]) {
+      set(team, side < 0 ? 'lantern' : 'brazier', highAlong + side * 23,
+        across + flank * (halfWidth + 26), 12, 31, 'low');
+      set(team, 'watchstone', highAlong + side * 43, across + flank * (halfWidth + 66), 15, 38, 'medium');
+    }
+  }
+  for (const spot of map.wardSpots) {
+    const team = spot.side < 0 ? 'radiant' : 'dire';
+    const { along, across } = worldToLane(spot.x, spot.y);
+    set(team, 'watchstone', along + spot.side * 27, across + Math.sign(across) * 25, 14, 33, 'medium');
   }
   for (const [index, rune] of map.runeSpots.entries()) {
     scenery.push({ ...rune, team: index ? 'dire' : 'radiant', kind: 'runePlinth',

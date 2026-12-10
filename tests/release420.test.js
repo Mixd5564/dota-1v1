@@ -5,7 +5,7 @@ import { fogFilter } from '../server/fogFilter.js';
 import { BLINK_OVERSHOOT_RANGE, HERO, ITEM_CAST_RANGE, ITEM_RANGE_SCALE, RAZE, TOWER } from '../src/engine/config.js';
 import { createEngine } from '../src/engine/engine.js';
 import { ITEMS } from '../src/engine/items.js';
-import { getElevation, laneToWorld } from '../src/engine/map.js';
+import { getElevation, laneToWorld, worldToLane } from '../src/engine/map.js';
 import { joystickIntent } from '../src/engine/touchControls.js';
 import { createTrees, cutTree, plantTree } from '../src/engine/trees.js';
 import { createVisionGrid, hasLineOfSight, updateVisionGrid } from '../src/engine/vision.js';
@@ -193,7 +193,7 @@ function exhaustive(observer, target, trees) {
 test('grid LOS matches an exhaustive tree reference including planted, cut and cell-boundary trees', () => {
   const { state } = fixture();
   state.trees = createTrees();
-  assert.equal(state.trees.filter((tree) => !tree.isBoundary).length, 588);
+  assert.ok(state.trees.some((tree) => !tree.isBoundary && Math.abs(worldToLane(tree.x, tree.y).across) > 800));
   let seed = 420;
   const random = () => ((seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 4294967296);
   const check = (observer, target) => assert.equal(hasLineOfSight(observer, target, state),

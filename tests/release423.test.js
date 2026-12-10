@@ -138,8 +138,8 @@ test('network snapshots and cached world plates track both visible heroes as the
   assert.deepEqual(drawnLevels, ['2', '4', '5']);
 });
 
-test('4.2.3 remains a patch and all 49 protected files retain their reference digests', () => {
-  assert.equal(CHANGELOG.find(({ version }) => version === '4.2.3').type, 'patch');
+test('the 4.2.3 hotfix stays out of the global changelog and all 49 protected hashes match', () => {
+  assert.equal(CHANGELOG.some(({ version }) => version === '4.2.3'), false);
   assert.equal(CHANGELOG[0].version, GAME_VERSION);
   assert.equal(JSON.parse(read('package.json')).version, GAME_VERSION);
   const lock = JSON.parse(read('package-lock.json'));

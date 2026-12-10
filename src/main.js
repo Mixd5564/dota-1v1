@@ -10,7 +10,7 @@ import { prepareTreadIcons } from './ui/icons.js';
 import { createMinimap } from './ui/minimap.js';
 import { createMainMenu } from './ui/mainMenu.js';
 import { createMatchLoading } from './ui/matchLoading.js';
-import { createLoadingScreen, LOADING_FADE_MS } from './ui/loadingScreen.js';
+import { createLoadingScreen, LOADING_FADE_MS, revealLoadedMatch } from './ui/loadingScreen.js';
 import { bindFullscreenButton, bindFullscreenKeyboard, createFullscreenPrompt } from './ui/fullscreen.js';
 import { createMatchLeaveGuard } from './ui/matchLeaveGuard.js';
 import { createNetClient } from './net/netClient.js';
@@ -27,8 +27,8 @@ import './ui/mobile.css';
 import './ui/loadingScreen.css';
 
 const android = CLIENT_PLATFORM === 'android';
-const androidLoading = android ? createLoadingScreen(document.body) : null;
-androidLoading?.show('boot');
+const mobileLoading = createLoadingScreen(document.body);
+if (android) mobileLoading.show('boot');
 const canvas = document.querySelector('#game');
 const localEngine = createEngine({ seed: crypto.getRandomValues(new Uint32Array(1))[0] });
 let activeEngine = localEngine;
@@ -86,6 +86,7 @@ const hud = createHUD(hudRoot, engine, () => {
   onShopChange: (open) => mobile.shopChanged(open),
   isMenuOpen: () => fullscreen.open || Boolean(startMenu?.open),
   onMenu: () => enterMenu('home'),
+  onSandboxTravel: resetView,
   onSoundTest: () => { void sound.play('gold'); },
   onPauseChange(paused) {
     previousTime = undefined;
@@ -158,7 +159,7 @@ function enterMenu(page) {
   renderer?.releaseMatch();
   reportMemory();
   loading.hide();
-  androidLoading?.hide();
+  mobileLoading.hide();
   startMenu.setLoading(false);
   mobile.hide();
   fullscreen.dismiss();
@@ -210,11 +211,12 @@ async function loadMatch(matchup, game) {
   startMenu.setOpen(true);
   startMenu.setLoading(true);
   hud.syncOverlay();
-  if (android) androidLoading.show('match');
+  const compact = android || isMobile();
+  const screen = compact ? mobileLoading : loading;
+  const shownAt = performance.now();
+  if (compact) mobileLoading.show('match', { ...matchup, botDifficulty: engine.state.botDifficulty });
   else loading.show(matchup);
-  const stage = android ? androidLoading.stage : loading.stage;
-  sound.preload([matchup.radiantHeroId, matchup.direHeroId]);
-  const visibleUntil = performance.now() + 1000;
+  const audioReady = sound.preload([matchup.radiantHeroId, matchup.direHeroId]);
   try {
     await paint();
     if (signal.aborted) return;
@@ -224,39 +226,31 @@ async function loadMatch(matchup, game) {
       updateLayout();
     }
     resetView(engine.state.hero);
-    stage(1);
+    screen.stage(1);
+    await Promise.all([loading.loadAssets(matchup), prepareTreadIcons()]);
+    if (signal.aborted) return;
+    screen.stage(2);
     await paint();
     if (signal.aborted) return;
-    const state = engine.state;
-    await Promise.all([
-      loading.loadAssets(matchup), prepareTreadIcons(),
-      renderer.warmup(state, async () => {
-        if (signal.aborted) return;
-        stage(2);
-        await paint();
-      }),
-    ]);
+    await renderer.warmup(engine.state, async () => {
+      if (!compact || signal.aborted) return;
+      screen.stage(3);
+      await paint();
+    });
     if (signal.aborted) return;
-    if (!android) await delay(Math.max(0, visibleUntil - performance.now()));
+    if (compact) screen.stage(4);
+    await audioReady;
     if (signal.aborted) return;
-    if (!android) stage(3);
-    if (game) {
-      game.markLoaded();
-      if (!await game.whenLive || signal.aborted) return;
-      enteredMatchId = game.matchup.matchId;
-    }
-    if (android) stage(3);
-    const firstFrames = android ? waitForLoad(signal, (done) => {
-      firstBattleFrames = { remaining: 2, done };
-    }, () => { firstBattleFrames = undefined; }) : null;
-    startMenu.setLoading(false);
-    enterMatch(engine.state.hero);
-    if (firstFrames) await firstFrames;
-    if (signal.aborted) return;
-    const screen = androidLoading ?? loading;
-    screen.fade();
-    await delay(android ? LOADING_FADE_MS : 180);
-    if (!signal.aborted) screen.hide();
+    screen.stage(compact ? 5 : 3);
+    await revealLoadedMatch({
+      game, mobile: compact && !game, shownAt, now: () => performance.now(), delay, signal,
+      fade: screen.fade, hide: screen.hide,
+      enter() {
+        if (game) enteredMatchId = game.matchup.matchId;
+        startMenu.setLoading(false);
+        enterMatch(engine.state.hero);
+      },
+    });
   } catch (error) {
     if (signal.aborted) return;
     console.error('Ошибка загрузки матча', error);
@@ -316,9 +310,9 @@ if (android) {
     // Let the menu be painted below the overlay before fading it out.
     requestAnimationFrame(() => requestAnimationFrame(() => {
       if (matchLoad) return;
-      androidLoading.stage(3);
-      androidLoading.fade();
-      setTimeout(() => { if (!matchLoad) androidLoading.hide(); }, LOADING_FADE_MS);
+      mobileLoading.stage(5);
+      mobileLoading.fade();
+      setTimeout(() => { if (!matchLoad) mobileLoading.hide(); }, LOADING_FADE_MS);
     }));
   });
 }
@@ -326,7 +320,7 @@ if (android) {
 let fps = 0, sampledFrames = 0, sampledSeconds = 0;
 let lastPanelDraw = -Infinity;
 let lastMinimapDraw = -Infinity;
-let frameRequest, frameTimer, firstBattleFrames;
+let frameRequest, frameTimer;
 let nextCounterAt = -Infinity;
 const pacer = createFramePacer();
 const aimedRange = {}, battleRanges = {};
@@ -403,7 +397,7 @@ function frame() {
   const state = engine.state;
   if (state.matchResult) guardMatchLeave(false);
   sound.playEvents(engine.consumeSoundEvents(), state.entities, (unit) => isEntityVisible(state, state.hero.team, unit),
-    !engine.paused && !state.matchResult);
+    !engine.paused && !state.matchResult, state.hooks);
   if (portrait) {
     if (!performanceCounter.hidden) performanceCounter.hidden = true;
     startFrames();
@@ -428,11 +422,6 @@ function frame() {
   battleRanges.mobileHud = isMobile();
   renderer.draw(state, camera, mouse, isMobile() ? mobile.targetId : input.hoveredTargetId,
     options, input.selectionPulse, mode === 'wardPlacement', mode === 'blinkPlacement', mode === 'tp', battleRanges);
-  if (firstBattleFrames && --firstBattleFrames.remaining === 0) {
-    const { done } = firstBattleFrames;
-    firstBattleFrames = undefined;
-    done();
-  }
   // Keep the 3D view on every frame and refresh the HUD at the local or network UI rate.
   const panelInterval = 1000 / (isMobile() || activeEngine !== localEngine ? 30 : 60);
   const mobileMinimap = isMobile() || android;

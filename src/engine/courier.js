@@ -62,10 +62,8 @@ export function commandCourierDeliver(state, team) {
   return true;
 }
 
-export function collectBotShopOrders(state, hero) {
-  const courier = state.couriers[hero.team];
-  if (!hero.alive || distanceBetween(hero, courier.base) > state.map.fountainRadius) return false;
-  const atBase = courier.alive && distanceBetween(courier, courier.base) <= DELIVERY_RANGE;
+export function collectStash(state, hero) {
+  if (!hero?.alive || distanceBetween(hero, state.couriers[hero.team].base) > state.map.fountainRadius) return false;
   let collected = false;
   for (let slot = 0; slot < hero.stash.length; slot++) {
     const item = hero.stash[slot];
@@ -74,7 +72,14 @@ export function collectBotShopOrders(state, hero) {
     if (deliverItem(hero, item, state)) collected = true;
     else hero.stash[slot] = item;
   }
-  if (atBase && courier.cargo.length) {
+  return collected;
+}
+
+export function collectBotShopOrders(state, hero) {
+  let collected = collectStash(state, hero);
+  const courier = state.couriers[hero.team];
+  if (hero.alive && distanceBetween(hero, courier.base) <= state.map.fountainRadius
+    && courier.alive && distanceBetween(courier, courier.base) <= DELIVERY_RANGE && courier.cargo.length) {
     const count = courier.cargo.length;
     courier.cargo = deliverCargo(hero, courier.cargo, state);
     if (courier.cargo.length < count) collected = true;

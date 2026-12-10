@@ -3,6 +3,7 @@ import test from 'node:test';
 import { createBot } from '../src/engine/bot.js';
 import { createShadowFiendBot } from '../src/engine/botShadowFiend.js';
 import { BOT_PROFILES } from '../src/engine/botProfiles.js';
+import { canFinishSiegeSwing } from '../src/engine/botSafety.js';
 import { setAttackTarget } from '../src/engine/targeting.js';
 import { getMatchStats } from '../src/engine/matchStats.js';
 import { laneToWorld } from '../src/engine/map.js';
@@ -52,6 +53,17 @@ for (const difficulty of Object.keys(BOT_PROFILES)) {
   });
 }
 
+test('Pudge completes a started siege swing while the allied tank can take another shot', () => {
+  const { state, hero, tower, tank } = fixture('hard');
+  Object.assign(hero, laneToWorld(-595));
+  hero.attackTargetId = tower.id;
+  hero.windupRemaining = .4;
+  tank.hp = 170;
+  assert.ok(canFinishSiegeSwing(state, hero, tower));
+  state.projectiles.push({ targetId: tank.id, damage: tower.attackDamage });
+  assert.equal(canFinishSiegeSwing(state, hero, tower), false);
+});
+
 test('unsupported tower entry is blocked and a safe last blow ends the Classic match', () => {
   const empty = fixture('unfair', false);
   empty.advance(3);
@@ -100,10 +112,11 @@ test('a purchased Observer Ward is placed near a rune', () => {
   const { game, state, hero, advance } = fixture('hard', false);
   Object.assign(hero, state.couriers.dire.base);
   assert.ok(game.buyItem(hero.id, 'observer_ward'));
-  Object.assign(hero, laneToWorld(110, -225));
+  Object.assign(hero, laneToWorld(230, -735));
   advance(6);
   assert.ok(state.wards.some((ward) => ward.team === 'dire' && !ward.sentry
-    && state.map.runeSpots.some((spot) => distanceBetween(ward, spot) < 70)));
+    && state.map.wardSpots.some((spot) => distanceBetween(ward, spot) < 1)
+    && state.map.runeSpots.some((spot) => distanceBetween(ward, spot) < 300)));
 });
 
 test('Pudge abandons a wound-up Hook if a creep enters the line before release', () => {

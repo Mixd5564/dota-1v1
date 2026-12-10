@@ -69,7 +69,7 @@ test('menu owns one RAF while visible, and stops in battle, when hidden and with
 test('terrain swaps albedo and relief by preset and releases match resources', () => {
   const scene = new Scene();
   const terrain = makeTerrain(scene, { ownerDocument: { createElement: canvas } });
-  const { material } = scene.getObjectByName('radiant mid');
+  const { material } = scene.getObjectByName('radiant bank');
   const { material: water } = scene.getObjectByName('River');
   const { geometry } = scene.getObjectByName('radiant stairs');
   const picks = [...terrain.ground];

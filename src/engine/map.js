@@ -21,17 +21,19 @@ export function worldToLane(x, y) {
   return { along: (x - centerX - (y - centerY)) * diagonal, across: (x - centerX + y - centerY) * diagonal };
 }
 
-function createStairs(side) {
+function createStairs(side, across = 0, halfWidth = 96) {
   return {
     riverAlong: side * riverHalfWidth,
     highAlong: side * (riverHalfWidth + rampDepth),
-    halfWidth: 96,
+    across, halfWidth,
   };
 }
 
 export const radiantStairs = createStairs(-1);
 export const direStairs = createStairs(1);
-export const FOREST_FLANK = 545;
+const sideRamps = [-1, 1].flatMap((side) =>
+  [-730, 730].map((across) => createStairs(side, across, 72)));
+export const FOREST_FLANK = 1180;
 export const FOREST_END = 3285;
 const baseApproach = 2180;
 const baseHighGround = 2280;
@@ -39,15 +41,27 @@ const ancientDistance = 2790;
 const baseRamps = [-1, 1].map((side) => ({
   riverAlong: side * baseApproach, highAlong: side * baseHighGround, halfWidth: 134, lower: 1,
 }));
-const stairs = [radiantStairs, direStairs, ...baseRamps];
+const stairs = [radiantStairs, direStairs, ...sideRamps, ...baseRamps];
+
+export function bankSegments(ramps, extent) {
+  const edges = [-extent, ...ramps.flatMap(({ across = 0, halfWidth }) =>
+    [across - halfWidth, across + halfWidth]), extent];
+  return Array.from({ length: ramps.length + 1 }, (_, index) => edges.slice(index * 2, index * 2 + 2));
+}
 
 // The same wall segments define collision and the visual cliff edges.
-export const cliffWalls = stairs.flatMap(({ riverAlong, highAlong, halfWidth }) => [
-  { from: riverAlong, to: riverAlong, left: -cliffSpan, right: -halfWidth },
-  { from: riverAlong, to: riverAlong, left: halfWidth, right: cliffSpan },
-  { from: riverAlong, to: highAlong, left: -halfWidth, right: -halfWidth },
-  { from: riverAlong, to: highAlong, left: halfWidth, right: halfWidth },
-]);
+export const cliffWalls = [-1, 1].flatMap((side) => {
+  const bank = [sideRamps.find((ramp) => ramp.riverAlong * side > 0 && ramp.across < 0),
+    side < 0 ? radiantStairs : direStairs,
+    sideRamps.find((ramp) => ramp.riverAlong * side > 0 && ramp.across > 0)];
+  return [bank, [baseRamps[side < 0 ? 0 : 1]]].flatMap((ramps) => [
+    ...bankSegments(ramps, cliffSpan).map(([left, right]) =>
+      ({ from: ramps[0].riverAlong, to: ramps[0].riverAlong, left, right })),
+    ...ramps.flatMap(({ riverAlong, highAlong, across = 0, halfWidth }) =>
+      [-halfWidth, halfWidth].map((edge) =>
+        ({ from: riverAlong, to: highAlong, left: across + edge, right: across + edge }))),
+  ]);
+});
 
 const positions = [
   ['T1', 660, 0, 'tower'], ['T2', 1510, 0, 'tower'], ['T3', baseHighGround + 80, 0, 'tower'],
@@ -61,15 +75,16 @@ const structures = positions.flatMap(([kind, along, across, type]) =>
     return { id: faction + kind, kind, type, faction, ...laneToWorld(side * along, side * across) };
   }));
 
-const camps = [-1, 1].map((side) => {
-  const along = side * 770;
-  const across = side * 375;
+const camps = [
+  ['Small', 770, 375, 130, 105], ['Medium', 515, 875, 145, 118],
+].flatMap(([tier, depth, offset, halfAlong, halfAcross]) => [-1, 1].map((side) => {
+  const faction = side < 0 ? 'radiant' : 'dire';
+  const along = side * depth, across = side * offset;
   return {
-    id: side < 0 ? 'radiantSmall' : 'direSmall', side,
-    faction: side < 0 ? 'radiant' : 'dire', along, across,
-    halfAlong: 130, halfAcross: 105, ...laneToWorld(along, across),
+    id: faction + tier, tier: tier.toLowerCase(), side, faction, along, across,
+    halfAlong, halfAcross, ...laneToWorld(along, across),
   };
-});
+}));
 
 export const map = {
   laneHalfWidth: 100,
@@ -78,10 +93,13 @@ export const map = {
   radiantStairs,
   direStairs,
   baseRamps,
+  sideRamps,
+  wardSpots: [-1, 1].flatMap((side) => [-1, 1].map((flank) =>
+    ({ side, ...laneToWorld(side * 235, flank * 885) }))),
   baseApproach,
   cliffWalls,
   fountainRadius: 105,
-  runeSpots: [laneToWorld(0, -360), laneToWorld(0, 360)],
+  runeSpots: [laneToWorld(0, -960), laneToWorld(0, 960)],
   structures,
   camps,
   bases: structures.filter(({ type }) => type === 'fountain').map(({ faction, x, y }) => ({ faction, x, y })),
@@ -108,7 +126,7 @@ export function getElevation(x, y) {
 
 export function getStairAt(x, y) {
   const { along, across } = worldToLane(x, y);
-  return stairs.find(({ riverAlong, highAlong, halfWidth }) => Math.abs(across) <= halfWidth + EPSILON
+  return stairs.find(({ riverAlong, highAlong, across: center = 0, halfWidth }) => Math.abs(across - center) <= halfWidth + EPSILON
     && along >= Math.min(riverAlong, highAlong) - EPSILON
     && along <= Math.max(riverAlong, highAlong) + EPSILON);
 }
@@ -262,6 +280,37 @@ function clearSegment(start, end, bounds) {
   return !hit || hit.time >= 1;
 }
 
+const stairGraphs = new Map();
+
+function stairGraph(radius, bounds) {
+  if (stairGraphs.has(radius)) return stairGraphs.get(radius);
+  const clearance = radius + 2;
+  const nodes = stairs.flatMap(({ riverAlong, highAlong, across = 0, halfWidth }) => {
+    const side = Math.sign(highAlong);
+    const top = highAlong + side * clearance;
+    const edge = halfWidth + clearance;
+    return [
+      { along: riverAlong - side * clearance, across },
+      { along: top, across },
+      { along: top, across: across - edge },
+      { along: top, across: across + edge },
+    ];
+  });
+  const links = nodes.map(() => []);
+  for (const [i, from] of nodes.entries()) {
+    for (let j = i + 1; j < nodes.length; j++) {
+      const to = nodes[j];
+      if (!clearSegment(from, to, bounds)) continue;
+      const length = Math.hypot(to.along - from.along, to.across - from.across);
+      links[i].push([j + 2, length]);
+      links[j].push([i + 2, length]);
+    }
+  }
+  const graph = { nodes, links };
+  stairGraphs.set(radius, graph);
+  return graph;
+}
+
 export function buildPath(startX, startY, endX, endY, radius = 0) {
   const bounds = collisionBounds(radius);
   const start = closestOpenPoint(worldToLane(startX, startY), bounds, radius);
@@ -270,18 +319,15 @@ export function buildPath(startX, startY, endX, endY, radius = 0) {
   const target = end === requested ? { x: endX, y: endY } : laneToWorld(end.along, end.across);
   if (clearSegment(start, end, bounds)) return [target];
 
-  const clearance = radius + 2;
-  const nodes = [start, end, ...stairs.flatMap(({ riverAlong, highAlong, halfWidth }) => {
-    const side = Math.sign(highAlong);
-    const top = highAlong + side * clearance;
-    const edge = halfWidth + clearance;
-    return [
-      { along: riverAlong - side * clearance, across: 0 },
-      { along: top, across: 0 },
-      { along: top, across: -edge },
-      { along: top, across: edge },
-    ];
-  })];
+  const graph = stairGraph(radius, bounds);
+  const nodes = [start, end, ...graph.nodes];
+  const startLinks = [], endLinks = new Map();
+  for (const [index, node] of graph.nodes.entries()) {
+    if (clearSegment(start, node, bounds)) startLinks.push([index + 2,
+      Math.hypot(start.along - node.along, start.across - node.across)]);
+    if (clearSegment(node, end, bounds)) endLinks.set(index + 2,
+      Math.hypot(end.along - node.along, end.across - node.across));
+  }
 
   // Find the shortest connected route through the stair approaches and rail corners.
   const distance = nodes.map(() => Infinity);
@@ -294,11 +340,15 @@ export function buildPath(startX, startY, endX, endY, radius = 0) {
     if (distance[current] === Infinity) return [];
     if (current === 1) break;
     open.delete(current);
-    const from = nodes[current];
-    for (const i of open) {
-      const to = nodes[i];
-      const length = distance[current] + Math.hypot(to.along - from.along, to.across - from.across);
-      if (length >= distance[i] || !clearSegment(from, to, bounds)) continue;
+    const endDistance = distance[current] + (endLinks.get(current) ?? Infinity);
+    if (endDistance < distance[1]) {
+      distance[1] = endDistance;
+      parent[1] = current;
+    }
+    const links = current === 0 ? startLinks : graph.links[current - 2];
+    for (const [i, cost] of links) {
+      const length = distance[current] + cost;
+      if (length >= distance[i]) continue;
       distance[i] = length;
       parent[i] = current;
     }

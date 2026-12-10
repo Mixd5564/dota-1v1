@@ -2,7 +2,7 @@ import { prepareCast } from './abilities.js';
 import { createBotEconomy } from './botEconomy.js';
 import { createBotLane } from './botLane.js';
 import { BOT_PROFILES } from './botProfiles.js';
-import { attackOrigin, effectiveHealth, inTowerZone, siegeScreen, survivesDive, TOWER_BUFFER, towerCanTank, waveThreat } from './botSafety.js';
+import { attackOrigin, canFinishSiegeSwing, effectiveHealth, inTowerZone, siegeScreen, survivesDive, TOWER_BUFFER, towerCanTank, waveThreat } from './botSafety.js';
 import { createShadowFiendBot } from './botShadowFiend.js';
 import { createBotMapPlan } from './botMapPlan.js';
 import { CREEP_AGGRO_RANGE } from './creeps.js';
@@ -207,8 +207,8 @@ export function createBot(engine, team = 'dire', botDifficulty = engine.state.bo
       const sentry = id === 'ward_sentry';
       const range = getWardPlacementRange(id);
       const highGroundWard = lanePoint(highGround + 65, 125);
-      const sites = [...state.map.runeSpots, lanePoint(-highGround, 240), lanePoint(-highGround, -240)];
-      if (!state.creeps.length) sites.push(highGroundWard);
+      const flankSpots = state.map.wardSpots.filter((site) => site.side === side);
+      const sites = [highGroundWard, ...flankSpots, lanePoint(-highGround, 240), lanePoint(-highGround, -240)];
       sites.sort((a, b) => Number(distanceBetween(hero, a) > range) - Number(distanceBetween(hero, b) > range)
         || Number(a === highGroundWard) - Number(b === highGroundWard));
       for (const site of sites) {
@@ -263,7 +263,7 @@ export function createBot(engine, team = 'dire', botDifficulty = engine.state.bo
       nextThink -= dt;
       if (nextThink > 1e-8 || !hero.alive || hero.hp <= 0 || hero.modifiers.cyclone) return;
       nextThink = profile.think;
-      if (hero.modifiers.fear || hero.tpChannel || isRestrained(hero)) return;
+      if (hero.modifiers.fear || hero.modifiers.stun || hero.tpChannel || isRestrained(hero)) return;
       const hadUltimate = hero.abilities[pudge ? 'dismember' : 'requiem'];
       levelAbilities();
       if (!hadUltimate && hero.abilities[pudge ? 'dismember' : 'requiem']) powerSpikeUntil = state.matchTime + 32;
@@ -311,7 +311,8 @@ export function createBot(engine, team = 'dire', botDifficulty = engine.state.bo
         || hard && !opponent && allies.some((creep) => along(creep) < highGround - 150)
           && (!sighting || state.matchTime - sighting.time > 2)
         || finish && defenderFar));
-      const screen = enemyT1.alive && siegeScreen(state, hero, enemyT1, allies, hard);
+      const screen = enemyT1.alive && (siegeScreen(state, hero, enemyT1, allies, hard)
+        || pudge && pushWindow && defenderFar && canFinishSiegeSwing(state, hero, enemyT1));
       const siege = pushWindow && screen && !wave.kite && health > .45 && defenderFar
         && !isStructureInvulnerable(state, enemyT1) && !hasBackdoor(state, enemyT1);
 
@@ -480,6 +481,39 @@ export function createBot(engine, team = 'dire', botDifficulty = engine.state.bo
         return;
       }
 
+      if (hard && punish && !pushWindow && health > .48) {
+        const elevation = getElevation(hero.x, hero.y);
+        const rivalElevation = getElevation(rival.x, rival.y);
+        const distance = distanceBetween(hero, rival);
+        const approach = attackOrigin(hero, rival);
+        const safeHarass = (point) => canAdvance(point) && getElevation(point.x, point.y) >= rivalElevation
+          && enemies.every((creep) => creep.kind !== 'melee' || distanceBetween(creep, point) > CREEP_AGGRO_RANGE + 24);
+        if (!wave.unopposed && (rivalElevation <= elevation || distance < 240)) {
+          if (shadowFiend?.use([], rival, { velocity }) || pudge?.attack(rival, health, false, velocity)) return;
+          const followUp = shadowFiend?.followUp(rival, velocity, (point) =>
+            getElevation(point.x, point.y) >= elevation && safeHarass(point) && hasLineOfSight({ ...hero, ...point }, rival, state));
+          if (followUp) {
+            moveTo(followUp, 8);
+            return;
+          }
+          if (hero.cooldownRemaining <= hero.attackPoint + .05 && hero.projectileSpeed && safeHarass(approach)
+            && distance <= hero.attackRange + 42 && (elevation > rivalElevation || distance < hero.attackRange - 30)) {
+            attack(rival);
+            return;
+          }
+        }
+      }
+
+      if (pudge && pushWindow && defenderFar && !tower && health > .5 && !wave.unopposed
+        && !enemies.some((creep) => along(creep) > highGround - 250)
+        && allies.some((creep) => along(creep) < along(enemyT1) + 620)) {
+        const staging = lanePoint(along(enemyT1) + enemyT1.attackRange + TOWER_BUFFER + 12);
+        if (!siege && distanceBetween(hero, staging) > 24) {
+          moveTo(staging, 15);
+          return;
+        }
+      }
+
       const deny = !tower && farm.deny(allies, (creep) => canFarm(creep, true));
       if (deny) {
         attack(deny, true);
@@ -528,7 +562,8 @@ export function createBot(engine, team = 'dire', botDifficulty = engine.state.bo
           const { along: distance, across } = worldToLane(hero.x, hero.y);
           const destinations = [-1, 1].map((direction) => lanePoint(
             Math.max(distance * side, highGround - 70), across * side + direction * 135));
-          const flank = destinations.find((point) => canAdvance(point)
+          const forestEntrances = [-1, 1].map((direction) => lanePoint(highGround + 25, direction * 212));
+          const flank = [...destinations, ...forestEntrances].find((point) => canAdvance(point)
             && distanceBetween(point, rival) < getPudgeAbilityStats(hero, 'Q').range
             && !hasLineOfSight(rival, point, state) && hasLineOfSight({ ...hero, ...point }, rival, state));
           if (flank) { moveTo(flank); return; }
@@ -555,7 +590,8 @@ export function createBot(engine, team = 'dire', botDifficulty = engine.state.bo
 
       const advance = enemies.filter((creep) => inRange(hero, creep) && canFarm(creep))
         .sort((a, b) => a.hp - b.hp)[0];
-      if (pudge && unfair && wave.screened && !tower && health > .63) {
+      if (pudge && unfair && wave.screened && !tower && health > .69
+        && (!rival || pushing || wave.underOwnTower || enemies.length <= allies.length && wave.aggroedEnemyCreeps.length === 0)) {
         const center = advance ?? enemies.filter((creep) => canFarm(creep) && distanceBetween(hero, creep) < hero.attackRange + 120)
           .sort((a, b) => a.hp - b.hp)[0];
         if (center && (!rival || distanceBetween(rival, center) > 160 || pushing || wave.underOwnTower
@@ -588,7 +624,8 @@ export function createBot(engine, team = 'dire', botDifficulty = engine.state.bo
       const waveApproaching = allies.some((creep) => along(creep) > highGround && along(creep) < highGround + 550);
       const waveCanSiege = pushWindow && allies.some((creep) => along(creep) < along(enemyT1) + 620);
       if (!tower && !waveCanSiege && !plan.pushingForRune && (!pudge || !unfair || hero.level >= 5)
-        && plan.farmCamp({ urgent: urgent || laneThreat, waveApproaching, lane, health, rivalNearby }, (targets) => {
+        && plan.farmCamp({ urgent: urgent || laneThreat, waveApproaching, lane, health, rivalNearby,
+          wavePushed: !enemies.length || enemies.every((creep) => along(creep) < -highGround) }, (targets) => {
         const [target] = targets;
         if (pudge) {
           if (pudge.secureNeutral(target)) return;

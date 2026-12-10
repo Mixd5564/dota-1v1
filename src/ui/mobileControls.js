@@ -15,7 +15,7 @@ import { minimapToWorld } from './minimap.js';
 const STICK_RADIUS = 38;
 const ORDER_INTERVAL = 36;
 const COMMAND_GRACE = 180;
-const STORAGE = { inventory: 'Инвентарь', backpack: 'Рюкзак', stash: 'Стеш' };
+const STORAGE = { inventory: 'Инвентарь', backpack: 'Рюкзак', stash: 'Тайник' };
 
 export function createMobileControls(root, surface, engine, camera, hud) {
   const doc = root.ownerDocument;
@@ -27,7 +27,23 @@ export function createMobileControls(root, surface, engine, camera, hud) {
       <button type="button" class="mobile-stop" aria-label="Стоп (S)">Стоп</button>
       <button type="button" class="mobile-center">${MOBILE_ICONS.center}<span>Центр</span></button>
       <button type="button" class="mobile-pause" aria-label="Пауза">${MOBILE_ICONS.pause}</button>
-      <button type="button" class="mobile-pack" aria-label="Управление вещами">${MOBILE_ICONS.pack}<span>Вещи</span></button>
+      <button type="button" class="mobile-pack" aria-label="Управление вещами">${MOBILE_ICONS.pack}<span>Вещи</span><b class="stash-badge" hidden></b></button>
+      <section class="mobile-storage" aria-label="Вещи" hidden>
+        <header><strong>Вещи</strong><span data-pack-status></span><button type="button" data-pack-close aria-label="Закрыть">×</button></header>
+        ${Object.entries(STORAGE).map(([storage, label]) => `<div class="mobile-storage-row">
+          <span>${label}</span><div>${Array.from({ length: engine.state.hero[storage].length }, (_, slot) =>
+            `<button type="button" data-pack-storage="${storage}" data-pack-slot="${slot}"><img alt="" hidden><b></b></button>`).join('')}</div>
+        </div>`).join('')}
+        <div class="mobile-storage-actions">
+          <button type="button" data-pack-collect>Забрать всё</button>
+          <button type="button" data-pack-deliver>Доставить курьером</button>
+        </div>
+        <div class="mobile-storage-actions">
+          <button type="button" data-pack-transfer="inventory">В инвентарь</button>
+          <button type="button" data-pack-transfer="backpack">В рюкзак</button>
+          <button type="button" data-pack-sell>Продать</button>
+        </div>
+      </section>
       <div class="mobile-stick" aria-hidden="true" hidden><i></i></div>
       <div class="mobile-stick mobile-aim-stick" aria-hidden="true" hidden><i></i></div>
       <div class="mobile-quick-items" hidden>
@@ -69,6 +85,19 @@ export function createMobileControls(root, surface, engine, camera, hud) {
   const quickItems = layer.querySelector('.mobile-quick-items');
   const quickButtons = [...quickItems.children];
   const cancel = layer.querySelector('.mobile-cancel');
+  const pack = layer.querySelector('.mobile-pack');
+  const badge = pack.querySelector('.stash-badge');
+  const drawer = layer.querySelector('.mobile-storage');
+  const packStatus = drawer.querySelector('[data-pack-status]');
+  const packCollect = drawer.querySelector('[data-pack-collect]');
+  const packDeliver = drawer.querySelector('[data-pack-deliver]');
+  const packSell = drawer.querySelector('[data-pack-sell]');
+  const packTransfers = [...drawer.querySelectorAll('[data-pack-transfer]')];
+  const packSlots = [...drawer.querySelectorAll('[data-pack-storage]')].map((button) => ({
+    button, image: button.querySelector('img'), count: button.querySelector('b'),
+    storage: button.dataset.packStorage, slot: Number(button.dataset.packSlot),
+  }));
+  let selectedItem;
   const itemMenu = layer.querySelector('.mobile-item-menu');
   const destination = itemMenu.querySelector('select');
   const sell = itemMenu.querySelector('[data-item-sell]');
@@ -109,13 +138,95 @@ export function createMobileControls(root, surface, engine, camera, hud) {
       }
     });
   }
-  bindPress(layer.querySelector('.mobile-pack'), () => {
+  bindPress(pack, () => {
     if (!playable()) return;
     if (sandbox.open) sandbox.open = false;
     root.classList.toggle('mobile-items-open');
+    selectedItem = null;
     stopMovement();
+    endAim(true);
     closeItemMenu();
+    drawStorage();
   });
+  drawer.querySelector('[data-pack-close]').addEventListener('click', () => {
+    root.classList.remove('mobile-items-open');
+    drawStorage();
+  });
+  packCollect.addEventListener('click', () => engine.collectStash(engine.state.hero.id));
+  packDeliver.addEventListener('click', () => engine.commandCourierDeliver(engine.state.hero.team));
+  packSell.addEventListener('click', () => {
+    if (!selectedItem) return;
+    engine.sellItem(engine.state.hero.id, selectedItem.slot, selectedItem.storage);
+    selectedItem = null;
+    drawStorage();
+  });
+  function moveSelected(to) {
+    const { hero } = engine.state;
+    const { storage, slot } = selectedItem;
+    engine.moveItem(hero.id, { storage, slot }, to);
+    selectedItem = null;
+    drawStorage();
+  }
+  for (const button of packTransfers) {
+    button.addEventListener('click', () => {
+      if (!selectedItem) return;
+      const storage = button.dataset.packTransfer;
+      const slot = engine.state.hero[storage].indexOf(null);
+      if (slot >= 0) moveSelected({ storage, slot });
+    });
+  }
+  for (const { button, storage, slot } of packSlots) {
+    button.addEventListener('click', () => {
+      const { hero } = engine.state;
+      const item = hero[storage][slot];
+      if (selectedItem?.storage === storage && selectedItem.slot === slot) selectedItem = null;
+      else if (selectedItem && (isInBaseShop(hero) || storage !== 'stash' && selectedItem.storage !== 'stash')) {
+        moveSelected({ storage, slot });
+        return;
+      } else if (item) selectedItem = { storage, slot, id: item.id, instance: item.instance };
+      drawStorage();
+    });
+  }
+
+  function drawStorage() {
+    const { state } = engine;
+    const { hero } = state;
+    const count = hero.stash.filter(Boolean).length;
+    if (badge.textContent !== String(count)) badge.textContent = count;
+    badge.hidden = count === 0;
+    const open = root.classList.contains('mobile-items-open');
+    drawer.hidden = !open;
+    pack.setAttribute('aria-expanded', String(open));
+    pack.setAttribute('aria-label', count ? `Вещи, в тайнике ${count}` : 'Управление вещами');
+    if (!open) { selectedItem = null; return; }
+    const selected = selectedItem && hero[selectedItem.storage][selectedItem.slot];
+    if (selectedItem && (!selected || selected.id !== selectedItem.id || selected.instance !== selectedItem.instance)) selectedItem = null;
+    const courier = state.couriers[hero.team], atBase = isInBaseShop(hero);
+    const status = !courier.alive ? `Возродится через ${Math.ceil(courier.respawnTimer)} с`
+      : { idle_base: 'На базе', delivering: 'Доставляет', returning: 'Возвращается' }[courier.status];
+    const label = `Курьер · ${status}${courier.cargo.length ? ` · груз: ${courier.cargo.length}` : ''}`;
+    if (packStatus.textContent !== label) packStatus.textContent = label;
+    packCollect.disabled = !hero.alive || !atBase || !count;
+    packDeliver.disabled = !hero.alive || !courier.alive || !(count || courier.cargo.length) || courier.status === 'delivering';
+    packSell.disabled = !selectedItem || selected.id === 'aghanims_shard'
+      || (selectedItem.storage === 'stash' && !atBase) || isItemReserved(hero, selected, state);
+    for (const button of packTransfers) {
+      const storage = button.dataset.packTransfer;
+      button.disabled = !hero.alive || !selectedItem || selectedItem.storage === storage
+        || selectedItem.storage === 'stash' && !atBase || !hero[storage].includes(null);
+    }
+    for (const { button, image, count: charges, storage, slot } of packSlots) {
+      const item = hero[storage][slot];
+      const active = selectedItem?.storage === storage && selectedItem.slot === slot;
+      setIcon(image, getItemIcon(item));
+      const quantity = String(item?.charges ?? '');
+      if (charges.textContent !== quantity) charges.textContent = quantity;
+      const name = `${STORAGE[storage]} ${slot + 1} · ${item ? ITEMS[item.id].name : 'Свободно'}`;
+      if (button.getAttribute('aria-label') !== name) button.setAttribute('aria-label', name);
+      button.classList.toggle('selected', active);
+      button.classList.toggle('occupied', Boolean(item));
+    }
+  }
   sandbox.addEventListener('toggle', () => {
     if (!mobile || !sandbox.open) return;
     stopMovement();
@@ -510,6 +621,7 @@ export function createMobileControls(root, surface, engine, camera, hud) {
       }
       if (hero.alive && !pan && !exploringMap && now >= followAt) camera.follow(hero.x, hero.y, dt);
       drawItemMenu();
+      drawStorage();
     },
     get pointer() { return aim?.pointer; },
     get worldAim() {

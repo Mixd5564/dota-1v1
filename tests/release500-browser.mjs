@@ -32,7 +32,7 @@ const paths = (await readdir(assets, { recursive: true, withFileTypes: true }))
 assert.deepEqual(paths.filter((path) => path.endsWith('.wav')).sort(), SAMPLE_PATHS.map((path) => 'sounds/' + path).sort());
 assert.equal((await fetch(origin)).status, 200);
 const { ok, version } = await (await fetch(origin + '/health')).json();
-assert.deepEqual({ ok, version }, { ok: true, version: '5.0.0' });
+assert.deepEqual({ ok, version }, { ok: true, version: '5.1.0' });
 for (let index = 0; index < paths.length; index += 12) {
   await Promise.all(paths.slice(index, index + 12).map(async (path) => {
     const response = await fetch(origin + '/assets/' + path);
@@ -351,11 +351,12 @@ try {
     if (size) await shot(size, 'pick');
     await click('[data-local-pick] .pick-confirm');
     await dismissFullscreenPrompt();
-    await until(() => visible('.match-loading'), 'VS did not appear');
-    await bounds('.match-loading', '.vs-matchup');
+    const loader = mobile ? '.loading-screen[data-loading="match"]' : '.match-loading';
+    await until(() => visible(loader), 'VS did not appear');
+    await bounds(loader, mobile ? '.loading-matchup' : '.vs-matchup');
     if (size) await shot(size, 'vs');
     await until(() => visible(mobile ? '.resource.health' : '.hero-attributes'), 'HUD did not appear');
-    await until(async () => !await visible('.match-loading'), 'VS did not close');
+    await until(() => evaluate('document.querySelector(' + JSON.stringify(loader) + ').hidden'), 'VS did not close');
   };
   async function exercise(hero) {
     if (mobile) await click('.sandbox-panel summary');
@@ -825,7 +826,7 @@ try {
           clipped: [...panel.querySelectorAll('span')].some(el => el.clientWidth < el.scrollWidth),
         };
       })()`);
-      assert.equal(reading.version, 'v5.0.0');
+      assert.equal(reading.version, 'v5.1.0');
       assert.match(reading.fps, /^\d+\sFPS$/);
       assert.match(reading.ms, /^(?:\d+\.\d|—)\sms$/);
       assert.match(reading.drawCalls, /^\d+\sdc$/);

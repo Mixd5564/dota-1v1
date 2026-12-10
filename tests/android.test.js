@@ -13,9 +13,10 @@ import { getAndroidReleaseOpener, releasePageUrl } from '../src/platform/updater
 import { createUpdateDialog } from '../src/ui/updateDialog.js';
 
 test('Android versionCode uses androidVersion independently of the game version', () => {
-  assert.equal(packageInfo.version, '5.0.0');
-  assert.equal(packageInfo.androidVersion, '1.0.6');
-  assert.deepEqual(getAndroidBuildVersion(packageInfo.androidVersion), { versionName: '1.0.6', versionCode: 10006 });
+  assert.equal(packageInfo.version, '5.1.0');
+  assert.equal(packageInfo.androidVersion, '1.0.7');
+  assert.equal(packageInfo.minAndroidVersion, '1.0.7');
+  assert.deepEqual(getAndroidBuildVersion(packageInfo.androidVersion), { versionName: '1.0.7', versionCode: 10007 });
   assert.equal(androidVersionCode('1.0.1'), 10001);
   assert.equal(androidVersionCode('12.10.3-rc.2+sha'), 121003);
   for (const version of ['v5.0.0', '5.0.01', '5.100.0', '5.0.100', '999999.0.0', '0.0.0']) {

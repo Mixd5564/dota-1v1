@@ -333,6 +333,7 @@ test('shop, item hotkeys, rune click and rematch work through the HUD and input 
   const { state } = engine;
   const rune = { ...state.map.runeSpots[0], id: 'click-test', type: 'water' };
   state.runes[0] = rune;
+  Object.assign(state.hero, { x: rune.x + 98, y: rune.y });
   canvas.dispatchEvent(Object.assign(new Event('mousedown'), {
     button: 2, clientX: rune.x, clientY: rune.y,
   }));
@@ -614,7 +615,7 @@ test('telemetry shows the game version and one FPS reading without coordinate fi
   const hud = createHUD(root, engine);
   const version = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')).version;
   assert.equal(GAME_VERSION, version);
-  assert.match(root.innerHTML, /class="hud-telemetry"[\s\S]*data-field="debug-version">v5\.0\.0<\/span>/);
+  assert.match(root.innerHTML, /class="hud-telemetry"[\s\S]*data-field="debug-version">v5\.1\.0<\/span>/);
   assert.doesNotMatch(root.innerHTML, /data-field="debug-(mouse|hero)"|>MOUSE<|>HERO</);
   assert.ok(root.innerHTML.includes(escapeLabel(UI_LABELS.heroName)));
   const panel = root.querySelector('.debug-panel');

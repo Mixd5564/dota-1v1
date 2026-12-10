@@ -30,12 +30,12 @@ export function restoreMana(unit, amount) {
 }
 
 export function getMoveSpeed(unit) {
-  const { razeStack, requiemSlow, haste, blood_grenade, neutralSpeedAura, neutralFrost, phase, rotSlow } = unit.modifiers ?? {};
+  const { razeStack, requiemSlow, haste, blood_grenade, neutralSpeedAura, neutralFrost, phase, rotSlow, purge } = unit.modifiers ?? {};
   const slowScale = 1 - (unit.slowResistance ?? 0);
   const speed = haste?.fixedMoveSpeed ?? (unit.moveSpeed * (1 + (unit.moveSpeedRate ?? 0))
     * (1 - (razeStack?.slow ?? 0) * slowScale) * (1 - (requiemSlow?.slow ?? 0) * slowScale)
     * (1 - (blood_grenade?.slow ?? 0) * slowScale) * (1 - (neutralFrost ? .25 : 0) * slowScale)
-    * (1 - (rotSlow?.slow ?? 0) * slowScale) * (1 + (neutralSpeedAura?.bonus ?? 0)) * (1 + (phase?.moveSpeedRate ?? 0)));
+    * (1 - (purge?.slow ?? 0) * slowScale) * (1 - (rotSlow?.slow ?? 0) * slowScale) * (1 + (neutralSpeedAura?.bonus ?? 0)) * (1 + (phase?.moveSpeedRate ?? 0)));
   return Math.max(MIN_MOVE_SPEED, Math.min(MAX_MOVE_SPEED, speed));
 }
 
@@ -44,7 +44,9 @@ export function toWorldSpeed(dotaMoveSpeed) {
 }
 
 export function getAttackDamage(unit) {
-  return unit.attackDamage + (unit.modifiers.dd ? unit.baseAttackDamage * unit.modifiers.dd.attackBonus : 0);
+  const base = unit.baseAttackDamage ?? unit.attackDamage;
+  return unit.attackDamage + base * ((unit.modifiers.dd?.attackBonus ?? 0)
+    + (unit.modifiers.packleadersAura?.bonus ?? 0) - (unit.modifiers.intimidate?.reduction ?? 0));
 }
 
 export function tickModifiers(unit, dt) {
@@ -63,7 +65,7 @@ function regenerationAmount(hero, resource, dt) {
   const rateKey = health ? 'hpRate' : 'manaRate';
   const flatKey = health ? 'hpRegen' : 'manaRegen';
   const max = health ? hero.maxHp : hero.maxMana;
-  let amount = (hero[flatKey] + (health ? 0 : hero.modifiers.basilius?.manaRegen ?? 0)) * (dt ?? 1);
+  let amount = (hero[flatKey] + (health ? 0 : (hero.modifiers.basilius?.manaRegen ?? 0) + (hero.modifiers.manaAura?.manaPerSecond ?? 0))) * (dt ?? 1);
   for (const { regeneration, remaining } of Object.values(hero.modifiers)) {
     if (!regeneration) continue;
     const bonus = (regeneration[flatKey] ?? 0) + max * (regeneration[rateKey] ?? 0);

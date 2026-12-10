@@ -9,8 +9,8 @@ import { CHANGELOG } from '../src/ui/changelogData.js';
 const root = new URL('../', import.meta.url);
 const read = (path) => readFileSync(new URL(path, root));
 
-test('4.2.1 remains a patch in the changelog and current version metadata agrees', () => {
-  assert.equal(CHANGELOG.find(({ version }) => version === '4.2.1').type, 'patch');
+test('the 4.2.1 hotfix stays out of the global changelog and current metadata agrees', () => {
+  assert.equal(CHANGELOG.some(({ version }) => version === '4.2.1'), false);
   assert.equal(CHANGELOG[0].version, GAME_VERSION);
   assert.equal(JSON.parse(read('package.json')).version, GAME_VERSION);
   const lock = JSON.parse(read('package-lock.json'));

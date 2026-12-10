@@ -120,7 +120,7 @@ test('automatic graphics and interface preferences resolve and persist while man
   const settings = normalizeGraphics({ preset: 'auto' });
   assert.equal(resolveGraphics(settings, 'mobile').preset, 'low');
   assert.equal(resolveGraphics(settings, 'desktop').preset, 'high');
-  for (const [preset, ratio] of [['low', 1], ['medium', 1.25], ['high', 2]]) {
+  for (const [preset, ratio] of [['low', 1], ['medium', 1.5], ['high', 2]]) {
     const graphics = normalizeGraphics({ preset });
     assert.equal(resolveGraphics(graphics, 'mobile'), graphics);
     assert.equal(renderPixelRatio(graphics.renderScale, 3), ratio);

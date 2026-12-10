@@ -12,7 +12,7 @@ import { isRestrained, updatePudgeCombat } from './heroes/pudgeCombat.js';
 import { addItemEffect, blockMagicDamage, delayBlinkOnDamage, ITEMS, updateBasiliusAura, updateItems } from './items.js';
 import { awardGold, recordDamage, recordMatchEvent } from './matchStats.js';
 import { getElevation } from './map.js';
-import { aggroNeutralCamp, updateNeutral, updateNeutralAuras } from './neutrals.js';
+import { aggroNeutralCamp, MEDIUM_ABILITIES, updateNeutral, updateNeutralAuras } from './neutrals.js';
 import { advanceDirectionalMove, clearPath, distanceBetween, followPath, moveUnit, resolveAlliedHeroCollision, setPath, turnToward } from './movement.js';
 import { breakInvisibility, getAttackDamage, getMoveSpeed, interruptRegeneration, physicalDamage, restoreHealth, restoreMana, tickModifiers, toWorldSpeed, updateHeroRegeneration } from './modifiers.js';
 import { addCombatText, rewardCreepDeath } from './progression.js';
@@ -58,7 +58,9 @@ function aimAndAttack(state, unit, target, dt, random) {
   // The caller subtracts this step once after acting.
   unit.cooldownRemaining = unit.attackCooldown * getFrostAttackTimeFactor(unit) + dt;
   breakInvisibility(unit);
-  const damage = attackDamageAgainst(unit, target);
+  const { chance, multiplier } = MEDIUM_ABILITIES.criticalStrike;
+  const crit = unit.variant === 'alphaWolf' && random() < chance;
+  const damage = attackDamageAgainst(unit, target) * (crit ? multiplier : 1);
   aggroNeutralCamp(state, target, unit);
   revealAttacker(state, unit, target);
   if (unit.type === 'hero') {

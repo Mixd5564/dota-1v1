@@ -7,6 +7,9 @@ const BOOTS = ['power_treads', 'phase_boots', 'arcane_boots'];
 const COMBINED = ['kaya_and_sange', 'sange_and_yasha', 'yasha_and_kaya'];
 const INVENTORY_STORAGE = ['inventory', 'backpack'];
 const STARTER_COMPONENTS = ['iron_branch', 'circlet', 'gauntlets', 'slippers', 'mantle'];
+const LATE_REPLACEMENTS = [...STARTER_COMPONENTS, 'tango', 'infused_raindrops', 'wraith_band', 'bracer', 'null_talisman'];
+const LATE_SHOP_TIME = 14 * 60;
+const major = (id) => !ITEMS[id].recipeFor && ITEMS[id].cost >= 2000;
 export const BOT_SHOP_ITEMS = Object.freeze(Object.keys(ITEMS).filter((id) => id !== 'quelling_blade'));
 
 export function createBotShop(engine, hero, profile) {
@@ -48,6 +51,22 @@ export function createBotShop(engine, hero, profile) {
       });
     }
     return Boolean(cheapest && engine.sellItem(hero.id, cheapest.slot, cheapest.storage));
+  }
+
+  function replaceEarlyItems(id, owned) {
+    const keep = getRecipeComponents(id, owned) ?? [];
+    const disposable = state.matchTime >= 21 * 60 ? [...LATE_REPLACEMENTS, 'bottle'] : LATE_REPLACEMENTS;
+    const candidates = ['backpack', 'inventory'].flatMap((storage) => hero[storage].flatMap((item, slot) =>
+      item && disposable.includes(item.id) && !item.storedRune && !keep.includes(item.id)
+        && !isItemReserved(hero, item, state) ? [{ storage, slot, refund: getSellPrice(item) }] : []));
+    candidates.sort((a, b) => Number(a.storage === 'inventory') - Number(b.storage === 'inventory')
+      || b.refund - a.refund);
+    const price = getItemPrice(hero, id, state, true);
+    if (hero.gold + candidates.reduce((total, item) => total + item.refund, 0) < price) return;
+    for (const { storage, slot } of candidates) {
+      if (storage === 'inventory' && hero.gold >= price && hero.inventory.includes(null)) break;
+      engine.sellItem(hero.id, slot, storage);
+    }
   }
 
   function rank(id, owned, health, ahead) {
@@ -95,7 +114,7 @@ export function createBotShop(engine, hero, profile) {
   function buySupplies(has, health, threat) {
     const missingMana = hero.maxMana - hero.mana;
     const supplies = [];
-    if (health < .74 && !hero.modifiers.tango) supplies.push(['tango', 50]);
+    if (health < (profile.advanced && state.matchTime >= LATE_SHOP_TIME ? .44 : .74) && !hero.modifiers.tango) supplies.push(['tango', 50]);
     if (health < (profile.elite && has('bottle') ? .33 : .45) && !hero.modifiers.salve && !has('tango')) supplies.push(['salve', 70]);
     if (hero.mana < hero.maxMana * .32 && !has('bottle')) supplies.push(threat ? ['enchanted_mango', 55] : ['clarity', 60]);
     if (profile.advanced && state.matchTime >= 0) {
@@ -162,7 +181,8 @@ export function createBotShop(engine, hero, profile) {
         buySupplies(has, health, threat);
         return;
       }
-      if (magicPressure >= 230 && (has('boots') || BOOTS.some(has)) && !has('infused_raindrops')
+      const late = profile.advanced && state.matchTime >= LATE_SHOP_TIME;
+      if (!late && magicPressure >= 230 && (has('boots') || BOOTS.some(has)) && !has('infused_raindrops')
         && state.matchTime - (boughtAt.get('infused_raindrops') ?? -Infinity) >= 200
         && hero.gold >= ITEMS.infused_raindrops.cost + (pudge ? 220 : 180) && buy('infused_raindrops')) return;
       if (!profile.advanced && (has('boots') || BOOTS.some(has)) && hero.inventory.includes(null)) {
@@ -174,16 +194,23 @@ export function createBotShop(engine, hero, profile) {
         || rival && hero.level >= rival.level + 2);
       const choices = profile.advanced ? BOT_SHOP_ITEMS
         : ['bottle', 'boots', startingBand, 'power_treads', 'phase_boots', 'magic_stick', 'magic_wand'];
-      const ranked = choices.filter((id) => !has(id)).map((id) => [id, rank(id, ids, health, ahead)])
+      const priority = (id) => {
+        if (!late || BOOTS.includes(id) || id === 'boots') return rank(id, ids, health, ahead);
+        if (!major(id)) return 0;
+        const recipe = getRecipeComponents(id, ids) ?? [];
+        return 110 + rank(id, ids, health, ahead) + recipe.filter(has).length * 9;
+      };
+      const ranked = choices.filter((id) => !has(id)).map((id) => [id, priority(id)])
         .sort((a, b) => b[1] - a[1]);
       const [best, score] = ranked[0] ?? [];
-      const current = goal && !has(goal) ? rank(goal, ids, health, ahead) : 0;
+      const current = goal && !has(goal) ? priority(goal) : 0;
       const comboReady = best === 'cyclone' && !pudge && hero.abilities.requiem;
       if (!current || (ahead || magicPressure >= 200 || comboReady) && score >= current + 10) {
         goal = score > 0 ? best : null;
       }
       if (goal) {
         const recipe = getRecipeComponents(goal, ids) ?? [];
+        if (late && major(goal)) replaceEarlyItems(goal, ids);
         if (isInBaseShop(hero) && hero.gold >= getItemPrice(hero, goal, state, true)) makeSpace({ id: goal }, recipe);
         // Complete shop purchases credit components already owned, including those in transit.
         if (canBuyItem(hero, goal, state, true, true) && buy(goal, true)) {

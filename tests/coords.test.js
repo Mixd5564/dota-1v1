@@ -20,7 +20,7 @@ test('coordinates preserve map orientation and elevation', () => {
       const p = laneToWorld(sign * along, across);
       assert.ok(Math.abs(terrainHeight(p.x, p.y) - h) < 1e-8);
     }
-  assert.deepEqual(clampCamera(-2, WORLD.height + 600), { x: 0, y: WORLD.height });
+  assert.deepEqual(clampCamera(-2, WORLD.height + 600), { x: 540, y: WORLD.height - 540 });
   for (const { x, y } of map.bases) assert.deepEqual(clampCamera(x, y), { x, y });
 });
 

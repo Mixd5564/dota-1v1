@@ -53,7 +53,7 @@ test('ability scale uses every combat rank and marks the active value', () => {
 
 test('release details exist for every x.y.0 release from v4.0.0', () => {
   const versions = CHANGELOG.map(({ version }) => version).filter(hasReleaseDetails);
-  assert.deepEqual(versions, ['5.0.0', '4.5.0', '4.4.0', '4.3.0', '4.2.0', '4.1.0', '4.0.0']);
+  assert.deepEqual(versions, ['5.1.0', '5.0.0', '4.5.0', '4.4.0', '4.3.0', '4.2.0', '4.1.0', '4.0.0']);
   assert.deepEqual(Object.keys(RELEASE_DETAILS), versions);
   assert.equal(hasReleaseDetails('4.5.1'), false);
   assert.equal(hasReleaseDetails('3.6.0'), false);
