@@ -5,7 +5,7 @@ import { RUNES } from './runes.js';
 import { isStructure } from './structures.js';
 import { TREE_CELL_SIZE as BIN_SIZE, treeCellKey, treeCells } from './treeSpatial.js';
 
-const REVEAL_DURATION = 1.8;
+export const REVEAL_DURATION = 1.8;
 const REVEAL_RADIUS = 140;
 const EPSILON = 1e-8;
 

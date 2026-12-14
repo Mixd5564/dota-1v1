@@ -548,6 +548,7 @@ export function createEngine({ seed, random = createSeededRandom(seed), botEnabl
     for (const item of [...hero.inventory, ...hero.backpack]) if (item) item.cooldown = 0;
     hero.tpSlot.cooldown = 0;
     hero.grenadeReadyAt = state.matchTime;
+    hero.blinkDamageLock = 0;
   }
 
   function update(dt) {

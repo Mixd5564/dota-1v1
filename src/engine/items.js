@@ -298,6 +298,7 @@ function changeInventory(hero, change) {
   const before = inventoryStats(hero);
   const { maxHp, maxMana } = hero;
   change();
+  if (hero.blinkDamageLock > 0) applyBlinkLock(hero);
   const after = inventoryStats(hero);
   hero.maxMana = maxMana / (1 + (before.bonuses.maxManaRate ?? 0));
   for (const key of new Set([...Object.keys(before.bonuses), ...Object.keys(after.bonuses)])) {
@@ -701,12 +702,17 @@ export function blockMagicDamage(state, target, incoming, damage) {
   return Math.max(0, damage - 120);
 }
 
+function applyBlinkLock(hero) {
+  for (const item of hero.inventory) {
+    if (item?.id === 'blink_dagger') item.cooldown = Math.max(hero.blinkDamageLock, item.cooldown);
+  }
+}
+
 export function delayBlinkOnDamage(state, target, attacker, damage) {
   if (target.type !== 'hero' || attacker?.type !== 'hero' || target.team === attacker.team || damage <= 0) return;
   if (isWtfMode(state, target)) return;
-  for (const item of target.inventory) {
-    if (item?.id === 'blink_dagger' && isItemEnabled(item)) item.cooldown = Math.max(BLINK_DAMAGE_LOCK, item.cooldown);
-  }
+  target.blinkDamageLock = BLINK_DAMAGE_LOCK;
+  applyBlinkLock(target);
 }
 
 export function updateBasiliusAura(state) {
@@ -723,24 +729,26 @@ export function updateBasiliusAura(state) {
 
 export function updateItems(state, hero, dt) {
   const ready = [];
-  for (const item of hero.inventory) {
-    if (!item) continue;
-    item.cooldown = item.cooldown > dt + 1e-8 ? item.cooldown - dt : 0;
-    if (item.backpackCooldown > dt + 1e-8) item.backpackCooldown -= dt;
-    else if (item.backpackCooldown > 0) ready.push(item);
+  if (hero.blinkDamageLock) hero.blinkDamageLock = hero.blinkDamageLock > dt + 1e-8 ? hero.blinkDamageLock - dt : 0;
+  const cargo = state.couriers?.[hero.team]?.cargo ?? [];
+  for (const storage of [hero.inventory, hero.backpack, hero.stash, cargo]) {
+    const elapsed = storage === hero.backpack ? dt * BACKPACK_COOLDOWN_RATE : dt;
+    for (const item of storage) {
+      if (!item) continue;
+      item.cooldown = item.cooldown > elapsed + 1e-8 ? item.cooldown - elapsed : 0;
+      if (storage === hero.inventory) {
+        if (item.backpackCooldown > dt + 1e-8) item.backpackCooldown -= dt;
+        else {
+          if (item.backpackCooldown > 0) ready.push(item);
+          if (item.id === 'bottle' && hero.modifiers.fountainRejuvenation) item.charges = BOTTLE_CAPACITY;
+        }
+      }
+      if (!item.storedRune) continue;
+      item.storedRuneTimer = Math.max(0, item.storedRuneTimer - dt);
+      if (hero.alive && item.storedRuneTimer <= 1e-8) activateStoredRune(state, hero, item);
+    }
   }
   if (ready.length) changeInventory(hero, () => {
     for (const item of ready) item.backpackCooldown = 0;
   });
-  for (const item of hero.backpack) {
-    if (item) item.cooldown = item.cooldown > dt * BACKPACK_COOLDOWN_RATE + 1e-8
-      ? item.cooldown - dt * BACKPACK_COOLDOWN_RATE : 0;
-  }
-  for (const item of [...hero.inventory, ...hero.backpack]) {
-    if (item?.id !== 'bottle') continue;
-    if (isItemEnabled(item) && hero.modifiers.fountainRejuvenation) item.charges = BOTTLE_CAPACITY;
-    if (!item.storedRune) continue;
-    item.storedRuneTimer = Math.max(0, item.storedRuneTimer - dt);
-    if (hero.alive && item.storedRuneTimer <= 1e-8) activateStoredRune(state, hero, item);
-  }
 }

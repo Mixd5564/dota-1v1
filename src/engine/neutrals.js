@@ -1,4 +1,6 @@
 import { interruptChannels } from './channels.js';
+import { getAttackPoint, syncAttackCooldown } from './attributes.js';
+import { CREEP_AGGRO_RANGE } from './creeps.js';
 import { restoreMana } from './modifiers.js';
 import { queueVisual } from './visualEvents.js';
 import { createUnit } from './entities.js';
@@ -6,7 +8,7 @@ import { laneToWorld, worldToLane } from './map.js';
 import { distanceBetween, followPath } from './movement.js';
 import { inRange, setAttackTarget } from './targeting.js';
 import { queueSound } from './soundEvents.js';
-import { hasLineOfSight, isEntityVisible, isInvisible, isPointVisible } from './vision.js';
+import { hasLineOfSight, isEntityVisible, isInvisible, isPointVisible, REVEAL_DURATION } from './vision.js';
 
 export const MEDIUM_ABILITIES = {
   warStomp: { label: 'War Stomp', radius: 250, damage: 25, heroStun: 1.6, creepStun: 3, minEnemies: 3, cooldown: 12 },
@@ -168,13 +170,19 @@ export function updateNeutralSpawns(state, random) {
   state.nextNeutralAt += 60;
 }
 
-export function aggroNeutralCamp(state, target, attacker) {
+export function aggroNeutralCamp(state, target, attacker, damaged = false) {
   if (target.type !== 'neutral' || target.returning || !attacker?.alive || !isCombatant(attacker)
     || attacker.team === target.team) return;
   for (const unit of state.neutrals) {
     if (unit.campId !== target.campId || !unit.alive || unit.returning) continue;
+    // Alternating hits from a wave must not cancel every melee windup.
+    const current = state.entities[unit.aggroTargetId];
+    if (attacker.type === 'creep' && current?.type === 'creep' && current.alive
+      && !current.modifiers.cyclone && inRange(unit, current) && hasLineOfSight(unit, current, state)) continue;
+    const reveal = damaged ? REVEAL_DURATION : current === attacker ? unit.lastSeenAttackPoint?.reveal : 0;
     unit.campState = 'aggro';
     unit.aggroTargetId = attacker.id;
+    unit.lastSeenAttackPoint = { x: attacker.x, y: attacker.y, reveal };
   }
 }
 
@@ -184,6 +192,7 @@ function returnCamp(state, unit) {
     member.campState = 'returning';
     member.proximityBlockId = member.aggroTargetId;
     member.aggroTargetId = null;
+    member.lastSeenAttackPoint = null;
     member.outsideSince = null;
     member.returning = true;
     setAttackTarget(member);
@@ -272,9 +281,9 @@ function chainLightning(state, caster, target, dealMagicDamage) {
     target = null;
     for (const candidate of state.units) {
       if (!candidate.alive || candidate.team === caster.team || !isCombatant(candidate)
-        || candidate.modifiers.cyclone || hit.has(candidate)) continue;
+        || candidate.modifiers.cyclone || hit.has(candidate) || isInvisible(candidate)) continue;
       const distance = distanceBetween(start, candidate);
-      if (distance >= nearest) continue;
+      if (distance >= nearest || !hasLineOfSight(caster, candidate, state)) continue;
       nearest = distance;
       target = candidate;
     }
@@ -317,14 +326,34 @@ function useMediumAbility(state, unit, target, dealMagicDamage) {
     } else if (key === 'intimidate') {
       enemy.modifiers.intimidate = { remaining: spec.duration, reduction: spec.reduction };
     } else {
+      const oldPoint = enemy.modifiers.feast && getAttackPoint(enemy);
       for (const buff of POSITIVE_BUFFS) delete enemy.modifiers[buff];
+      if (oldPoint) {
+        syncAttackCooldown(enemy);
+        if (enemy.windupRemaining != null) enemy.windupRemaining *= getAttackPoint(enemy) / oldPoint;
+      }
       enemy.modifiers.purge = { remaining: spec.duration, slow: spec.slow };
     }
   }
 }
 
+function nearbyOpponent(state, unit, camp) {
+  let best, range = CREEP_AGGRO_RANGE;
+  for (const candidate of state.units) {
+    if (!candidate.alive || (candidate.type !== 'hero' && candidate.type !== 'creep')
+      || candidate.modifiers.cyclone || isInvisible(candidate)) continue;
+    const distance = distanceBetween(unit, candidate);
+    if (distance > range || distanceBetween(camp, candidate) > LEASH_RADIUS
+      || !hasLineOfSight(unit, candidate, state)) continue;
+    best = candidate;
+    range = distance;
+  }
+  return best;
+}
+
 export function updateNeutral(state, unit, dt, attack, dealMagicDamage) {
   const camp = state.map.camps.find(({ id }) => id === unit.campId);
+  if (unit.campState === 'idle' && state.dayNight?.phase === 'night') return;
   if (unit.campState === 'idle' && state.matchTime >= (unit.reaggroAt ?? -Infinity)) {
     let nearest, range = PROXIMITY_AGGRO;
     for (const id of ['radiantHero', 'direHero']) {
@@ -343,27 +372,40 @@ export function updateNeutral(state, unit, dt, attack, dealMagicDamage) {
     }
     if (nearest) aggroNeutralCamp(state, unit, nearest);
   }
-  const target = state.entities[unit.aggroTargetId];
+  let target = state.entities[unit.aggroTargetId];
   const inside = isInsideCamp(camp, unit.x, unit.y);
   if (unit.campState === 'aggro') {
     if (inside) unit.outsideSince = null;
     else unit.outsideSince ??= state.matchTime;
-    if (!target?.alive || isInvisible(target) || distanceBetween(camp, target) > LEASH_RADIUS
-      || (unit.outsideSince != null && state.matchTime - unit.outsideSince >= LEASH_TIME - EPSILON)) {
+    const valid = target?.alive && !target.modifiers.cyclone && !isInvisible(target)
+      && distanceBetween(camp, target) <= LEASH_RADIUS;
+    const reveal = Math.max(0, (unit.lastSeenAttackPoint?.reveal ?? 0) - dt);
+    if (unit.outsideSince != null && state.matchTime - unit.outsideSince >= LEASH_TIME - EPSILON) {
       returnCamp(state, unit);
+    } else if (valid && (reveal > 0 || hasLineOfSight(unit, target, state))) {
+      unit.lastSeenAttackPoint = { x: target.x, y: target.y, reveal };
+    } else {
+      const point = unit.lastSeenAttackPoint;
+      setAttackTarget(unit);
+      if (valid && point && distanceBetween(unit, point) > 8) {
+        followPath(unit, point.x, point.y, dt, 0, 0, state.trees);
+        return;
+      }
+      target = nearbyOpponent(state, unit, camp);
+      if (target) aggroNeutralCamp(state, unit, target);
+      else returnCamp(state, unit);
     }
   }
   if (!unit.returning && unit.variant === 'trollPriest') healCamp(state, unit);
   if (unit.campState === 'aggro') {
     useMediumAbility(state, unit, target, dealMagicDamage);
-    if (unit.variant === 'harpyStormcrafter') chainLightning(state, unit, target, dealMagicDamage);
-    if (target.alive && !target.modifiers.cyclone) {
-      setAttackTarget(unit, target.id);
-      // Pursue out of the box even if ranged attacks would otherwise keep the unit inside.
-      if (inRange(unit, target) && (!inside || isInsideCamp(camp, target.x, target.y))) {
-        attack(state, unit, target, dt);
-        return;
-      }
+    if (target.alive && unit.variant === 'harpyStormcrafter') chainLightning(state, unit, target, dealMagicDamage);
+    if (!target.alive) return;
+    setAttackTarget(unit, target.id);
+    // Pursue out of the box even if ranged attacks would otherwise keep the unit inside.
+    if (inRange(unit, target) && (!inside || isInsideCamp(camp, target.x, target.y))) {
+      attack(state, unit, target, dt);
+      return;
     }
     unit.windupRemaining = null;
     followPath(unit, target.x, target.y, dt, inside ? 0 : 28, 12, state.trees);

@@ -4,17 +4,18 @@ import { GAME_VERSION } from '../src/engine/config.js';
 import { CHANGELOG, RELEASE_DETAILS, hasReleaseDetails } from '../src/ui/changelogData.js';
 import { createChangelog } from '../src/ui/changelog.js';
 
-test('the changelog is complete, unique and limited to global releases since 4.0.0', () => {
+test('the changelog is complete and unique since 4.0.0', () => {
   assert.equal(CHANGELOG[0].version, GAME_VERSION);
   assert.deepEqual(CHANGELOG.map(({ version }) => version),
-    ['5.1.0', '5.0.0', '4.5.0', '4.4.0', '4.3.0', '4.2.0', '4.1.0', '4.0.0']);
+    ['5.1.1', '5.1.0', '5.0.0', '4.5.0', '4.4.0', '4.3.0', '4.2.0', '4.1.0', '4.0.0']);
   const versions = new Set();
   for (const { version, title, type, items } of CHANGELOG) {
-    assert.match(version, /^[4-9]\.\d+\.0$/);
+    assert.match(version, /^[4-9]\.\d+\.\d+$/);
     assert.ok(!versions.has(version));
     versions.add(version);
     assert.ok(title.trim());
-    assert.ok(['major', 'minor'].includes(type));
+    if (version.endsWith('.0')) assert.ok(['major', 'minor'].includes(type));
+    else assert.equal(type, 'patch');
     assert.ok(Array.isArray(items) && items.length >= 2 && items.length <= 4);
     assert.ok(items.every((item) => typeof item === 'string' && item.trim()));
   }

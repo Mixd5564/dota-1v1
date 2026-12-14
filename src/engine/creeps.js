@@ -10,6 +10,7 @@ import { isStructure, isStructureInvulnerable } from './structures.js';
 const WAVE_INTERVAL = 30;
 export const CREEP_AGGRO_RANGE = Math.round(500 * ITEM_RANGE_SCALE);
 const CHASE_RANGE = 440;
+const PULL_RANGE = CREEP_AGGRO_RANGE / 2;
 const AGGRO_DURATION = 2.3;
 const AGGRO_COOLDOWN = 3;
 const CREEP_STATS = {
@@ -84,7 +85,10 @@ function nearbyCreepTarget(state, creep, excludedId) {
     if (distance > CREEP_AGGRO_RANGE ** 2 + 1e-6) continue;
     const victim = state.entities[unit.attackTargetId];
     let priority;
-    if (unit.type === 'hero' || unit.type === 'creep') {
+    // Let a wave join a pull without diverting it into a camp being farmed inside its box.
+    const pulled = unit.type === 'neutral' && unit.campState === 'aggro'
+      && (victim?.type === 'creep' || (unit.outsideSince != null && distance <= PULL_RANGE ** 2));
+    if (unit.type === 'hero' || unit.type === 'creep' || pulled) {
       priority = 3;
       if (victim?.alive && victim.team === creep.team && inRange(unit, victim)) {
         if (victim.type === 'hero') priority = unit.type === 'hero' ? 0 : 1;
@@ -114,7 +118,8 @@ export function chooseCreepTarget(state, creep) {
     && inRange(candidate, victim);
   const current = state.entities[creep.attackTargetId];
   // Keep the wave in combat with its engaged target until it loses contact or a hero needs defense.
-  if (!defendingHero && current?.type === 'creep' && current.id !== excluded && isEnemy(creep, current)
+  const engaged = current?.type === 'creep' || (current?.type === 'neutral' && current.campState === 'aggro');
+  if (!defendingHero && engaged && current.id !== excluded && isEnemy(creep, current)
     && !current.modifiers?.cyclone && withinLeash(creep, current) && canSee(state, creep, current)) {
     return current;
   }

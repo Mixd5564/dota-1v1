@@ -335,7 +335,7 @@ function dealDamage(state, attacker, target, damage, minHp = 0) {
   target.hp -= damage;
   if (damage > 0) {
     target.hitAt = state.matchTime;
-    aggroNeutralCamp(state, target, attacker);
+    aggroNeutralCamp(state, target, attacker, true);
   }
   if (damage > 0 && target.type === 'hero' && attacker
     && (attacker.type === 'creep' || isStructure(attacker)

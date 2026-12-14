@@ -29,7 +29,7 @@ test('health advertises the game and minimum Android version', async (t) => {
   const response = await fetch('http://127.0.0.1:' + http.address().port + '/health');
   const { version, minOnlineVersion, androidVersion, minAndroidVersion } = await response.json();
   assert.deepEqual([GAME_VERSION, version, minOnlineVersion, androidVersion, minAndroidVersion],
-    ['5.1.0', '5.1.0', '5.1.0', '1.0.7', '1.0.7']);
+    ['5.1.1', '5.1.1', '5.1.1', '1.0.8', '1.0.8']);
 });
 
 test('far runes, cliffs, ramps, minimap and uphill vision share map coordinates', () => {

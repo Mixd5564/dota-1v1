@@ -5,7 +5,7 @@ export {
 } from './heroes/shadowFiend.js';
 
 export const GLYPH = { buildingDuration: 7, creepDuration: 3, maxCharges: 2, initialCharges: 1, rechargeTime: 360 };
-export const GAME_VERSION = '5.1.0';
+export const GAME_VERSION = '5.1.1';
 export const PREMATCH_DURATION = 90;
 export const BOT_THINK_INTERVALS = Object.fromEntries(Object.entries(BOT_PROFILES).map(([id, profile]) => [id, profile.think]));
 export const SANDBOX_RESPAWN_TIME = 3;

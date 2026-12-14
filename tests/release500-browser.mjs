@@ -32,7 +32,7 @@ const paths = (await readdir(assets, { recursive: true, withFileTypes: true }))
 assert.deepEqual(paths.filter((path) => path.endsWith('.wav')).sort(), SAMPLE_PATHS.map((path) => 'sounds/' + path).sort());
 assert.equal((await fetch(origin)).status, 200);
 const { ok, version } = await (await fetch(origin + '/health')).json();
-assert.deepEqual({ ok, version }, { ok: true, version: '5.1.0' });
+assert.deepEqual({ ok, version }, { ok: true, version: '5.1.1' });
 for (let index = 0; index < paths.length; index += 12) {
   await Promise.all(paths.slice(index, index + 12).map(async (path) => {
     const response = await fetch(origin + '/assets/' + path);
@@ -826,7 +826,7 @@ try {
           clipped: [...panel.querySelectorAll('span')].some(el => el.clientWidth < el.scrollWidth),
         };
       })()`);
-      assert.equal(reading.version, 'v5.1.0');
+      assert.equal(reading.version, 'v5.1.1');
       assert.match(reading.fps, /^\d+\sFPS$/);
       assert.match(reading.ms, /^(?:\d+\.\d|—)\sms$/);
       assert.match(reading.drawCalls, /^\d+\sdc$/);

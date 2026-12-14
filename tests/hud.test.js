@@ -615,7 +615,7 @@ test('telemetry shows the game version and one FPS reading without coordinate fi
   const hud = createHUD(root, engine);
   const version = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')).version;
   assert.equal(GAME_VERSION, version);
-  assert.match(root.innerHTML, /class="hud-telemetry"[\s\S]*data-field="debug-version">v5\.1\.0<\/span>/);
+  assert.match(root.innerHTML, /class="hud-telemetry"[\s\S]*data-field="debug-version">v5\.1\.1<\/span>/);
   assert.doesNotMatch(root.innerHTML, /data-field="debug-(mouse|hero)"|>MOUSE<|>HERO</);
   assert.ok(root.innerHTML.includes(escapeLabel(UI_LABELS.heroName)));
   const panel = root.querySelector('.debug-panel');
